@@ -3570,3 +3570,36 @@ no count given.
   weighted sum, and TunableOp's kernels in training (checked against the CPU; off for scoring), a step at batch 16
   takes 0.43 s. Round 1's 10,000 steps (P37's updates) take about 72 minutes, longer than 45 for the reason given in
   PLAN.
+
+## P38 round 1: decoded masks let the slots stay put; stopped at step 4,000 (18 November)
+
+Round 1 (PLAN P38 with both amendments: decoded masks, the profile starting as a fall-off, batch 16) was stopped at
+step 4,000 of 10,000 under the stop rule, and its step-4,000 checkpoint was scored:
+
+| | Found | Error of found | Identity | Held 8 steps | Agent | Count right |
+|---|---|---|---|---|---|---|
+| Slots, standard validation | 0.06% | 0.72 px | 0% | 0% | 0.06% | 0% (too few 91%) |
+| Slots, held-out (4-5 obstacles) | 0.07% | 0.67 px | 0% | 0% | 0.06% | 0% |
+| Blob tracker, standard | 95.5% | 0.142 px | 96.9% | 93.2% | by colour | 95.7% |
+| P37's detector, standard | 98.1% | 0.094 px | 98.1% | 97.3% | by colour | 97.0% |
+| Blob tracker, held-out | 89.6% | 0.158 px | 94.5% | 86.9% | by colour | 76.4% |
+| P37's detector, held-out | 94.7% | 0.103 px | 96.3% | 92.5% | by colour | 84.1% |
+| Bar (standard / held-out) | ≥ 95% / 90% | ≤ 0.2 px | ≥ 95% / 90% | ≥ 95% | ≥ 95% | ≥ 95% / 90% |
+
+- **Round 1 fails every bar.** The slots find nothing.
+- **Why** (checkpoints at steps 2,000 and 4,000, labels for diagnosis only):
+  - The slots stayed where they were drawn at random, tiling the frame (on average 22 px from their own centre).
+    Between steps 2,000 and 4,000 they moved under 0.5 px, and every object's nearest slot stayed about 8 px away.
+  - Each slot draws its mask relative to its own position, so the decoder can draw a disc at an offset. Nothing in
+    the loss pulls a slot's position onto its object.
+  - On a window's first frame the masks covered the whole frame (400-700 px a slot). On later frames they shrank to
+    about 4 px a slot, less than the discs, while the rebuilding error kept falling (0.00025). The decoder rebuilt
+    frame t from a faint leak of its own features, not from slots bound to objects.
+  - The slot attention's "nothing" never learned to take the background, since only the decoded masks reached the
+    rebuilding.
+- **The held-out comparators** are the first reading of the engineered and P37 estimators on 4-5 obstacles. Both
+  lose most on the count: touching discs make one detection. P37's detector would itself miss the held-out count bar
+  (84.1% against 90%).
+- **Round 2** (PLAN): the one change is masks from the slot attention, keeping the profile's fall-off start. In the
+  third smoke, attention masks gave the "nothing" the background cleanly (a mask of 0.001 off the discs), and failed
+  only through the flat start.

@@ -2961,6 +2961,23 @@ One GPU process, under 85% of the R9700's memory, as a systemd user service.
 - A fourth smoke of 1,000 steps checks this code end to end before round 1, on the same terms as before. The bars
   stand.
 
+**Round 2** (set 18 November after round 1, before its run; STATUS):
+- **Round 1 failed and was stopped at step 4,000** (stop rule). The decoded masks let the decoder draw each disc at
+  an offset from slots that never moved off their random starting points, and the rebuilding went through a faint
+  leak of frame t's features.
+- **The one change:** each slot's mask is its attention (`masks='attention'`), as in the third smoke, with the
+  profile's fall-off start kept.
+  - With attention masks, the "nothing" has to take the background for the rebuilding to work, as it did in the
+    third smoke (a mask of 0.001 off the discs).
+  - With the fall-off start, each slot's attention keeps to the moving pixels nearest its position, so its position
+    is their centre.
+  - A slot with no moving pixels nearby holds nothing, so a slot is in use without a count being given.
+- **What the change gives up:** the decoder's reason for one object a slot. Only the attention's competition, the
+  locality and the carry now part the slots.
+- **Length:** batch 16, 10,000 steps, about 52 minutes, P37's updates as before. The code is the third smoke's (CPU
+  checks after the fix) plus the fourth smoke's profile start, so no further smoke is run.
+- The bars stand. This is the last round P38 allows: if it fails, P38 is recorded and closed, and you decide.
+
 ## Compute and order
 
 | Phase | Compute |
