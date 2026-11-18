@@ -2985,6 +2985,51 @@ One GPU process, under 85% of the R9700's memory, as a systemd user service.
   checks after the fix) plus the fourth smoke's profile start, so no further smoke is run.
 - The bars stand. This is the last round P38 allows: if it fails, P38 is recorded and closed, and you decide.
 
+### P38b. All-or-nothing masks in the rebuilding (approved 18 November, after P38; set out before any run)
+
+**Why.**
+- **Where P38 ended:** its round-2 slots went to the objects and followed them, but each held about 7 px of a 38 px
+  disc and sat 2.3 px off centre.
+- **The likely cause:** the rebuilding depended on its masks' learned level (halved, the error was 200 times
+  larger). The mask and the feature map traded scale, so the mask cost shrank the masks without limit.
+- **Why not normalise the features** (option 1 as first worded): that would move the same trade into the decoder,
+  which can learn to amplify a faint mask's shift from the background.
+- **The fix:** here the rebuilding takes each pixel from frame t only where the mask is over 0.5, and from frame s
+  elsewhere. The gradient reaches the soft mask as if nothing were rounded (straight-through). A disc held at 0.3
+  is then not rebuilt at all, so the masks have to cover whole discs. It is a standard trick with no number of the
+  toy's own: 0.5 is the midpoint of a mask in [0, 1].
+
+**The one change** against P38 round 2: `hard_masks` in `models.object_slots`.
+- Everything else is as round 2: masks from the slot attention, the distance profile starting as a fall-off, batch
+  16, 10,000 steps.
+- The mask cost stays 0.02 x the soft mask's mean.
+
+**Capability tested:** as P38. None of the three directly: finding every object (the agent included, without its
+colour), keeping each through motion and under the bars, and not needing to be told how many there are. All three
+capabilities need this.
+
+**Measures and bars:** P38's items 3 and 6, unchanged, on the standard validation split and the held-out set of 4-5
+obstacles.
+
+**Before the run:**
+- A unit test: the rebuilding's masks are exactly 0 or 1, and gradients reach the attention.
+- The GPU against the CPU on one batch of the real shape, from the same draws.
+- No separate smoke: the code is round 2's plus one rounding step, and its speed is known.
+- Readings every 2,000 steps from checkpoints kept under their own names, as diagnosis only. The bars are read at
+  step 10,000.
+
+**Length:** about 46 minutes of training plus about 5 for the measures. That is over 45 minutes for P38's reason
+(P37's update count).
+
+**What could defeat it, known beforehand:**
+- At the start every pixel's mask is about 0.9 (8 slots against one "nothing"), so rounding gives 1 everywhere and
+  frame t is copied whole. The mask cost has to bring the background under 0.5 first. If it brings the discs under
+  too, only the straight-through gradient brings them back.
+- A disc's anti-aliased edge pixels are rounded one way or the other, so a small rebuilding error stays at the edges.
+- The 2.3 px offset may have another cause than thin masks.
+
+Two rounds at most, one change a round. If it fails, that is recorded and you decide.
+
 ## Compute and order
 
 | Phase | Compute |
