@@ -3030,7 +3030,7 @@ obstacles.
 
 Two rounds at most, one change a round. If it fails, that is recorded and you decide.
 
-**Round 2** (proposed 18 November after round 1; STATUS; runs only on your approval):
+**Round 2** (approved 18 November after round 1, before its run; STATUS):
 - **Round 1 was stopped at step 4,000.** Its masks covered a quarter to a half of each disc. The decoder painted
   the rest: unmarked disc pixels were rebuilt almost as well as marked ones (0.0086 against 0.0060, and 1.90 if
   frame s were copied).
