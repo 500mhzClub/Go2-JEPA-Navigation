@@ -105,3 +105,19 @@ def test_linear_layers_in_row_blocks_match_one_call():
     x = torch.randn(10, 7, 8)
     assert torch.allclose(by_rows(layer, x, rows=20), layer(x)) and by_rows(layer, x, rows=20).shape == (10, 7, 4)
     assert torch.equal(by_rows(layer, x[:1], rows=3), layer(x[:1]))           # a block is never under one leading row
+
+
+def test_decoded_masks_are_at_most_one_and_blocks_match_one_call():
+    import go2nav.models.object_slots as m
+    torch.manual_seed(0)
+    model = ObjectSlots(SMALL)
+    pixels, actions = window()
+    slots, positions, attention, _ = model(pixels, actions, torch.Generator().manual_seed(1))
+    masks = model.masks(slots, positions, attention)
+    assert masks.shape == attention.shape and torch.allclose(masks.sum(2), torch.ones_like(masks[:, :, 0]), atol=1e-5)
+    rows, m.ROWS = m.ROWS, SMALL.slots*16*16                  # one frame a block
+    try:
+        blocked = model.masks(slots, positions, attention)
+    finally:
+        m.ROWS = rows
+    assert torch.allclose(blocked, masks, atol=1e-6)

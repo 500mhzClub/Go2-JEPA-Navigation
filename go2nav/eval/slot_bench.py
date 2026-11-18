@@ -7,7 +7,7 @@ through whole episodes (diagnosis), each slot's position NaN where it is not in 
 
 **Windows** of 11 frames: the 2 history frames, the history's last frame t0, and 8 after, at every 4th t0 from 2
 (P33's moments), the windows P39's JEPA will use. The slots start fresh at each window's first frame, from a fixed
-seed. A slot is **in use** when its attention holds at least `IN_USE_PX` px (half a disc): a ruler for scoring only.
+seed. A slot is **in use** when its mask holds at least `IN_USE_PX` px (half a disc): a ruler for scoring only.
 - **Found:** of the obstacles that exist and are more than half visible, at every window frame, the share with a
   slot in use within 1 px; **error:** the found slots' mean distance; broken down as P37's misses were (the agent
   within 8 px, another obstacle within 8 px, partly under a bar, or in the open).
@@ -56,7 +56,8 @@ def slot_windows(model, frames, actions, e, t0, device, batch=32):
     for i in range(0, len(e), batch):
         t, ee = window_frames(t0[i:i+batch]), e[i:i+batch, None]
         px = to_pixels(torch.from_numpy(frames[ee, t]).to(device))
-        _, p, _, m = model(px, torch.from_numpy(actions[ee, t[:, :-1]]).to(device), g)
+        slots, p, att, _ = model(px, torch.from_numpy(actions[ee, t[:, :-1]]).to(device), g)
+        m = model.masks(slots, p, att)[:, :, 1:].sum(-1)
         pos.append(p.cpu().numpy()), mass.append(m.cpu().numpy())
     return np.concatenate(pos), np.concatenate(mass)
 
@@ -72,7 +73,8 @@ def slot_episodes(model, frames, actions, device, batch=25, chunk=10):
         for s in range(0, length, chunk):
             px = to_pixels(torch.from_numpy(frames[i:i+batch, s:s+chunk]).to(device))
             a = actions[i:i+batch, s:s+chunk-1] if state is None else actions[i:i+batch, s-1:s+chunk-1]
-            slots, p, _, m = model(px, torch.from_numpy(np.ascontiguousarray(a)).to(device), g, state)
+            slots, p, att, _ = model(px, torch.from_numpy(np.ascontiguousarray(a)).to(device), g, state)
+            m = model.masks(slots, p, att)[:, :, 1:].sum(-1)
             state = (slots[:, -1], p[:, -1])
             ps.append(p.cpu().numpy()), ms.append(m.cpu().numpy())
         pos.append(np.concatenate(ps, 1)), mass.append(np.concatenate(ms, 1))

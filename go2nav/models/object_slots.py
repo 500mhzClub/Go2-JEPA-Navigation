@@ -10,7 +10,9 @@ Here slots do all of that, and nothing is told how many objects there are: `slot
   translation): each slot is a vector and a position in pixels.
   - Each pixel's attention is a softmax over the slots and one learned "nothing" query, which is neither carried nor
     counted; a slot's logit is its query against the pixel's key plus a learned function of the pixel's distance from
-    the slot's position (`profile`: piecewise linear over 0-`reach` px, starting flat, so locality is learned).
+    the slot's position (`profile`: piecewise linear over 0-`reach` px). It starts as -d^2 / (2 x `profile_init_px`^2)
+    (P38's amendment: from a flat start every slot's first attention was the same, and all 8 fell on one point).
+    The PLAN's relative position encoding in the keys is replaced by this profile, which costs K x N, not K x N x D.
   - A slot's position is the attention-weighted mean of the pixel centres: a centre of mass, with no threshold. Its
     vector is updated by a GRU and a residual MLP.
 - **Carried** (`Carry`): each later frame's slots start from the last frame's through a transformer block over the
@@ -18,9 +20,16 @@ Here slots do all of that, and nothing is told how many objects there are: `slot
   kernel, P23's trap). It predicts each slot's new vector and its step; the new position is the old plus the step.
 - **A window's first slots** are drawn from a learned Gaussian, at positions uniform over the frame (Slot Attention's;
   a generator makes them repeat).
-- **Rebuilding** (`rebuild`, P37's): M is the slots' attention summed (one minus the nothing's), and frame t is rebuilt
-  from the window's first frame s: F <- (1 - M_s)(1 - M_t) F_s + M_t F_t, then P37's decoder. Since the mask is the
-  slots' own attention, every pixel of it gets a gradient, and only what changed needs a slot.
+- **Each slot's mask** (`MaskDecoder`, the PLAN's): decoded from the slot's vector over each pixel's offset from the
+  slot's position (an MLP of 2 hidden layers of `decoder_hidden`), a softmax over the slots and a fixed "nothing" logit
+  of 0. Since the mask comes from the slot alone, the slot has to hold where its object is and its shape. Run in
+  blocks of at most `ROWS` rows (K x N a frame).
+  `masks='attention'` takes the slot attention itself, as the first smokes did: the rebuilding then sees only the
+  masks' sum, and nothing asks the slots to divide the objects (the third smoke: every slot held an even share of
+  every disc).
+- **Rebuilding** (`rebuild`, P37's): M is the slots' masks summed (one minus the nothing's), and frame t is rebuilt
+  from the window's first frame s: F <- (1 - M_s)(1 - M_t) F_s + M_t F_t, then P37's decoder. Every pixel of M gets a
+  gradient, and only what changed needs a slot.
 - No labels, no colours and no count. Float32 throughout (P23: bf16 autocast in slot attention gave illegal memory
   accesses on this ROCm build); the LayerNorms are `models.norm`'s (affine gradients are wrong in this torch build's).
 - **Per-pixel linear layers run in blocks of at most `ROWS` rows** (`by_rows`): on this build (torch 2.12, ROCm 7.2) a
@@ -59,6 +68,10 @@ class SlotConfig:
     iterations: int = 1
     reach: float = 32.           # px: the distance profile's extent (flat beyond)
     knots: int = 65
+    profile_init_px: float = 8.  # the profile starts as -d^2 / (2 s^2); 0: flat (the first smokes)
+    masks: str = 'decoded'       # 'decoded' (the PLAN's) or 'attention' (the first smokes)
+    decoder_hidden: int = 64
+    offset_px: float = 8.        # the decoder's offsets are in units of this
     heads: int = 4
     mlp: int = 256               # the carry block's
     size: int = 64
@@ -108,7 +121,9 @@ class PositionalSlotAttention(nn.Module):
         self.norm_inputs, self.norm_slots, self.norm_mlp = LayerNorm(d), LayerNorm(d), LayerNorm(d)
         self.q, self.k, self.v = (nn.Linear(d, d, bias=False) for _ in range(3))
         self.nothing = nn.Parameter(torch.randn(d)*d**-.5)
-        self.profile = nn.Parameter(torch.zeros(c.knots))
+        knots = torch.linspace(0, c.reach, c.knots)
+        start = -knots.square()/(2*c.profile_init_px**2) if c.profile_init_px else torch.zeros(c.knots)
+        self.profile = nn.Parameter(start)
         self.gru = nn.GRUCell(d, d)
         self.mlp = nn.Sequential(nn.Linear(d, c.hidden), nn.ReLU(), nn.Linear(c.hidden, d))
 
@@ -163,6 +178,29 @@ class Carry(nn.Module):
         return slots+self.to_vector(x), positions+self.to_step(x)
 
 
+class MaskDecoder(nn.Module):
+    """Slots (M, K, D) and positions (M, K, 2) px to mask logits (M, K, N) over the pixel centres (N, 2)."""
+
+    def __init__(self, c):
+        super().__init__()
+        h, self.scale = c.decoder_hidden, c.offset_px
+        self.from_slot, self.from_offset = nn.Linear(c.dim, h), nn.Linear(2, h, bias=False)
+        self.mid, self.out = nn.Linear(h, h), nn.Linear(h, 1)
+
+    def block(self, slots, positions, centres):
+        """The first layer on the offset (c - p) / scale is folded into a slot term and a pixel term (the same sums
+        without a (m, K, N, 2) tensor), and the last layer is a weighted sum, not a matrix product with one column
+        (P38: 311 against 203 ms a forward and backward for 144 frames, the same values)."""
+        w = self.from_offset.weight                                                             # (H, 2)
+        per_slot = self.from_slot(slots)-(positions/self.scale)@w.T                             # (m, K, H)
+        h = F.relu(per_slot[:, :, None]+((centres/self.scale)@w.T)[None, None])                 # (m, K, N, H)
+        return (F.relu(self.mid(h))*self.out.weight[0]).sum(-1)+self.out.bias[0]
+
+    def forward(self, slots, positions, centres):
+        per = max(1, ROWS//(slots.shape[1]*len(centres)))
+        return torch.cat([self.block(slots[i:i+per], positions[i:i+per], centres) for i in range(0, len(slots), per)])
+
+
 class ObjectSlots(nn.Module):
     def __init__(self, config=SlotConfig()):
         super().__init__()
@@ -174,6 +212,8 @@ class ObjectSlots(nn.Module):
         self.encoder_mlp = nn.Sequential(LayerNorm(d), nn.Linear(d, d), nn.ReLU(), nn.Linear(d, d))
         self.attention = PositionalSlotAttention(c)
         self.carry = Carry(c)
+        if c.masks == 'decoded':
+            self.mask_decoder = MaskDecoder(c)
         self.mu = nn.Parameter(torch.randn(1, 1, d)*.02)
         self.log_sigma = nn.Parameter(torch.zeros(1, 1, d))
         self.features = nn.Sequential(conv(c.channels, w), nn.ReLU(), conv(w, w), nn.ReLU(), conv(w, c.features))
@@ -216,12 +256,24 @@ class ObjectSlots(nn.Module):
                 out.append((slots, positions, attention, mass))
             return tuple(torch.stack(z, 1) for z in zip(*out))
 
-    def rebuild(self, pixels, attention):
-        """P37's rebuilding of frames 1.. of each window from its frame 0: frames (B, T, 3, H, W) and attention
-        (B, T, 1 + K, N) to the rebuilt frames (B, T - 1, 3, H, W) and the masks M (B, T, 1, H, W)."""
+    def masks(self, slots, positions, attention):
+        """Each slot's mask (B, T, 1 + K, N), the nothing's first: decoded from the slots (B, T, K, D) and positions
+        (B, T, K, 2) (`masks='decoded'`), or the attention itself."""
+        if self.config.masks != 'decoded':
+            return attention
+        with torch.autocast(device_type=slots.device.type, enabled=False):
+            b, t = slots.shape[:2]
+            logits = self.mask_decoder(slots.flatten(0, 1).float(), positions.flatten(0, 1).float(),
+                                       grid(self.config.size, slots.device))
+            logits = torch.cat((torch.zeros_like(logits[:, :1]), logits), 1)
+            return logits.softmax(1).unflatten(0, (b, t))
+
+    def rebuild(self, pixels, masks):
+        """P37's rebuilding of frames 1.. of each window from its frame 0: frames (B, T, 3, H, W) and the slots' masks
+        (B, T, 1 + K, N) to the rebuilt frames (B, T - 1, 3, H, W) and M (B, T, 1, H, W)."""
         with torch.autocast(device_type=pixels.device.type, enabled=False):
             b, t, _, h, w = pixels.shape
-            m = (1-attention[:, :, 0]).reshape(b, t, 1, h, w)
+            m = (1-masks[:, :, 0]).reshape(b, t, 1, h, w)
             f = self.features(pixels.flatten(0, 1).float()).unflatten(0, (b, t))
             mixed = (1-m[:, :1])*(1-m[:, 1:])*f[:, :1]+m[:, 1:]*f[:, 1:]
             return self.decoder(mixed.flatten(0, 1)).unflatten(0, (b, t-1)), m

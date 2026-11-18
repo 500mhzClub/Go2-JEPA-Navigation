@@ -2943,6 +2943,24 @@ One GPU process, under 85% of the R9700's memory, as a systemd user service.
 - **Why it may run past 45 minutes:** the run matches its reference's step count, as your rule allows.
 - Everything else, and the bars, stand.
 
+**Second amendment, before round 1** (18 November, from the second and third smokes; STATUS):
+- **A fault on this machine, fixed:** a linear layer with 64 outputs over more than 2^19 rows returns wrong rows on
+  this ROCm build. The per-pixel layers now run in blocks of 2^18 rows. The loss and every gradient were checked
+  against the CPU, from the same draws.
+- **What I had built differed from item 1, now corrected:**
+  - **The masks:** I took each slot's mask from its attention, not decoded from its vector. The rebuilding then saw
+    only the masks' sum, and in the third smoke all 8 slots fell on one point, each holding an even share of every
+    disc. The masks are now decoded as item 1 says.
+  - **The position term:** I replaced item 1's relative position encoding in the keys with a learned function of
+    the distance to the slot's position (piecewise linear over 0-32 px). It does the same job for K x N values a
+    frame, not K x N x 64. It now starts as -d^2 / (2 x 8^2) rather than flat. From a flat start every slot's first
+    attention is the same, and nothing parts them. It is still learned from there.
+- **Speed and length:** with the decoder, a step at batch 16 takes 0.43 s with TunableOp's matrix kernels during
+  training (checked against the CPU; off for scoring). So 10,000 steps take about 72 minutes, plus about 3 for the
+  measures. The reason for running past 45 minutes is the one given above: P37's update count.
+- A fourth smoke of 1,000 steps checks this code end to end before round 1, on the same terms as before. The bars
+  stand.
+
 ## Compute and order
 
 | Phase | Compute |
