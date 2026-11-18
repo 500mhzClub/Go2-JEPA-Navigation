@@ -24,7 +24,8 @@ from go2nav.models.object_slots import ObjectSlots, SlotConfig
 from go2nav.training.balls import schedule, to_pixels
 
 DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., mask_weight=.02, in_use_px=14.,
-                log_every=250, checkpoint_every=2000, memory_fraction=.5, policy='interactive', model={})
+                log_every=250, checkpoint_every=2000, keep_checkpoints=False, memory_fraction=.5, policy='interactive',
+                model={})
 
 
 def windows(frames, actions, e, s, length):
@@ -101,6 +102,8 @@ def train(root, out, seed=0, overrides=None):
             torch.save(dict(model=model.state_dict(), optimiser=optimiser.state_dict(), scheduler=scheduler.state_dict(),
                             step=step), partial)
             os.replace(partial, checkpoint)
+            if cfg['keep_checkpoints']:                    # P38b: each kept under its step, for readings on the way
+                torch.save(dict(config=config.to_dict(), model=model.state_dict(), step=step), out/f'slots_step{step}.pt')
     torch.save(dict(config=config.to_dict(), model=model.state_dict(), step=step), out/'slots.pt')
     print(f'done: {out}/slots.pt at step {step}', flush=True)
 

@@ -30,6 +30,9 @@ Here slots do all of that, and nothing is told how many objects there are: `slot
 - **Rebuilding** (`rebuild`, P37's): M is the slots' masks summed (one minus the nothing's), and frame t is rebuilt
   from the window's first frame s: F <- (1 - M_s)(1 - M_t) F_s + M_t F_t, then P37's decoder. Every pixel of M gets a
   gradient, and only what changed needs a slot.
+- **All-or-nothing masks** (`hard_masks`, P38b): the rebuilding uses M rounded at 0.5, so each pixel comes wholly from
+  frame s or frame t, and the gradient reaches the soft M as if unrounded (straight-through). P38 round 2's soft masks
+  held about 0.3 of each disc, the feature map making up the scale.
 - No labels, no colours and no count. Float32 throughout (P23: bf16 autocast in slot attention gave illegal memory
   accesses on this ROCm build); the LayerNorms are `models.norm`'s (affine gradients are wrong in this torch build's).
 - **Per-pixel linear layers run in blocks of at most `ROWS` rows** (`by_rows`): on this build (torch 2.12, ROCm 7.2) a
@@ -72,6 +75,7 @@ class SlotConfig:
     masks: str = 'decoded'       # 'decoded' (the PLAN's) or 'attention' (the first smokes)
     decoder_hidden: int = 64
     offset_px: float = 8.        # the decoder's offsets are in units of this
+    hard_masks: bool = False     # P38b: the rebuilding's masks rounded at 0.5, straight-through
     heads: int = 4
     mlp: int = 256               # the carry block's
     size: int = 64
@@ -274,6 +278,7 @@ class ObjectSlots(nn.Module):
         with torch.autocast(device_type=pixels.device.type, enabled=False):
             b, t, _, h, w = pixels.shape
             m = (1-masks[:, :, 0]).reshape(b, t, 1, h, w)
+            used = m+((m > .5).to(m.dtype)-m).detach() if self.config.hard_masks else m
             f = self.features(pixels.flatten(0, 1).float()).unflatten(0, (b, t))
-            mixed = (1-m[:, :1])*(1-m[:, 1:])*f[:, :1]+m[:, 1:]*f[:, 1:]
+            mixed = (1-used[:, :1])*(1-used[:, 1:])*f[:, :1]+used[:, 1:]*f[:, 1:]
             return self.decoder(mixed.flatten(0, 1)).unflatten(0, (b, t-1)), m

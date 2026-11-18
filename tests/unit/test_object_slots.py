@@ -121,3 +121,21 @@ def test_decoded_masks_are_at_most_one_and_blocks_match_one_call():
     finally:
         m.ROWS = rows
     assert torch.allclose(blocked, masks, atol=1e-6)
+
+
+def test_all_or_nothing_masks_round_the_rebuilding_but_pass_gradients():
+    from dataclasses import replace
+    torch.manual_seed(0)
+    hard = ObjectSlots(replace(SMALL, masks='attention', hard_masks=True))
+    pixels, actions = window()
+    slots, positions, attention, _ = hard(pixels, actions, torch.Generator().manual_seed(1))
+    seen = {}
+    hook = hard.decoder[0].register_forward_hook(lambda mod, inp, out: seen.update(mixed=inp[0].detach()))
+    rebuilt, m = hard.rebuild(pixels, hard.masks(slots, positions, attention))
+    hook.remove()
+    f = hard.features(pixels.flatten(0, 1)).unflatten(0, pixels.shape[:2])
+    used = (m > .5).float()
+    expected = ((1-used[:, :1])*(1-used[:, 1:])*f[:, :1]+used[:, 1:]*f[:, 1:]).flatten(0, 1)
+    assert torch.allclose(seen['mixed'], expected, atol=1e-6)                   # the decoder sees rounded masks
+    rebuilt.square().mean().backward()
+    assert hard.attention.q.weight.grad is not None and float(hard.attention.q.weight.grad.abs().sum()) > 0
