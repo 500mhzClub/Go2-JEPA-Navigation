@@ -3666,3 +3666,45 @@ model, 384 validation windows):
 - On this machine, a linear layer with 64 outputs over more than 2^19 rows returns wrong rows.
 - The held-out reading for the engineered and P37 estimators: with 4-5 obstacles they find 89.6% and 94.7%, and get
   the count right in 76% and 84% of frames.
+
+## P38b round 1: all-or-nothing masks do not help; the decoder paints discs from part of them (18 November)
+
+P38b (PLAN: masks rounded at 0.5 in the rebuilding, straight-through; otherwise P38 round 2) was stopped at step
+4,000 under the stop rule. It read no better than P38 round 2 at the same steps (checkpoints kept under their steps,
+read on the standard windows):
+
+| Step | Found (any slot) | Identity (any slot) | Held 8 (any slot) | Slots in use a frame | Nearest slot, first / last frame |
+|---|---|---|---|---|---|
+| P38b 2,000 | 0.9% (34.7%) | 77% (77%) | 72% (67%) | 0.14 | 1.9 / 3.0 px |
+| P38b 4,000 | 0.9% (34.6%) | 100% of very few (73%) | 0% (67%) | 0.15 | 1.9 / 3.1 px |
+| P38 round 2, 4,000-10,000 | 0.6-0.7% (35%) | (82-84%) | (68-70%) | 0.06 | 2.3-2.4 / 3.1-3.2 px |
+
+At step 4,000 on the held-out set it found 0.9%, with the count right 0.5%.
+
+**Why** (`outputs/learned_slots/diagnosis/p38_edges.py` and `p38_complete.py`; labels only to locate the discs; windows
+of 9 frames rebuilt from frame s = 0, read at t = 8, where the obstacles have moved a median 8.8 px, more than a disc's
+7 px):
+- **The masks sit in the right places but cover only part of each disc.**
+
+| Mask at... | Disc's leading part | Part covered at both frames | Trailing part |
+|---|---|---|---|
+| Frame t, P38b step 2,000 | 0.38 (34% of pixels over 0.5) | 0.40 (37%) | 0.00 |
+| Frame t, P38b step 4,000 | 0.23 (21%) | 0.24 (22%) | 0.01 |
+| Frame s, P38b step 4,000 | 0.01 | 0.52 (42%) | 0.49 (40%) |
+| Frame t, P38 round 2 final | 0.28 (28%) | 0.28 (29%) | 0.00 |
+
+  So the masks do not favour what changed (my crescent idea was wrong); they mark a part of every disc.
+- **The decoder paints in the rest:** on disc pixels at t that the rounded mask leaves unmarked, the rebuilding sees
+  only frame s's features, which show background there. Yet it rebuilds them almost as well as marked ones.
+
+| Disc pixels at t | Pixels | Rebuilding error |
+|---|---|---|
+| Marked | 7,702 | 0.0060 |
+| Not marked | 12,294 | 0.0086 |
+| Not marked, if frame s were copied | 12,294 | 1.90 |
+| Background | 1.5 million | 0.0003 |
+
+- **The cause, now measured:** P37's decoder (three 3 x 3 convolutions, a reach of 7 x 7 px) paints a whole disc from
+  a marked part, so the mask cost shrinks the masks to markers. This replaces the scale-trade reading of P38 round 2
+  as the root cause. The two can coexist, but rounding the masks removed the scale trade and changed nothing.
+- **Round 2 of P38b** (PLAN, proposed): one change, a decoder that sees each pixel alone.

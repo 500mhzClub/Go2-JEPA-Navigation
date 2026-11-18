@@ -3030,6 +3030,20 @@ obstacles.
 
 Two rounds at most, one change a round. If it fails, that is recorded and you decide.
 
+**Round 2** (proposed 18 November after round 1; STATUS; runs only on your approval):
+- **Round 1 was stopped at step 4,000.** Its masks covered a quarter to a half of each disc. The decoder painted
+  the rest: unmarked disc pixels were rebuilt almost as well as marked ones (0.0086 against 0.0060, and 1.90 if
+  frame s were copied).
+- **The one change:** the rebuilding's decoder sees each pixel alone. Its three convolutions become 1 x 1, keeping
+  their widths. A disc pixel that is not marked then has only frame s's features, so it cannot be rebuilt, and every
+  pixel that changed has to be marked. The feature map keeps its 3 x 3 convolutions, so a marked pixel still carries
+  its own neighbourhood.
+- **Kept from round 1:** the all-or-nothing masks, and everything else.
+- **Length:** batch 16, 10,000 steps, at most about 46 minutes plus 5 for the measures (1 x 1 convolutions are
+  cheaper).
+- **Before the run:** the CPU check, and readings every 2,000 steps.
+- **The bars stand.** If it fails, P38b closes and you decide.
+
 ## Compute and order
 
 | Phase | Compute |
