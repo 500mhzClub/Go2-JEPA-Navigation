@@ -2828,6 +2828,13 @@ one after the other; stage 2 after both if stage 1 passes. One GPU process at a 
 
 ### P38. Learned slots carried by the world model, on the hard toy (approved 18 November; set out before any run)
 
+**Closed 18 November: failed after two rounds** (STATUS).
+- **Round 1** (decoded masks) was stopped at step 4,000: the slots never left their random starting points.
+- **Round 2** (masks from the attention): the slots went to the objects and followed them over the history frames 82%
+  of the time. But each held about 7 px of a 38 px disc and sat about 2.3 px off centre, so they found 0.7% and the
+  count was never right.
+- **The likely cause:** the mask and the rebuilding's feature map trade scale, so the mask cost shrinks the masks.
+
 **Why.** P37 learned where identical obstacles are, but hand rules still turn its mask into objects (a peak
 threshold, local maxima, at most 6), follow them over time (the nearest within 5 px), hold a lost one where it was
 last seen, and find the agent by its colour. Each rule is the toy's own and would have to be set again in another

@@ -3603,3 +3603,66 @@ step 4,000 of 10,000 under the stop rule, and its step-4,000 checkpoint was scor
 - **Round 2** (PLAN): the one change is masks from the slot attention, keeping the profile's fall-off start. In the
   third smoke, attention masks gave the "nothing" the background cleanly (a mask of 0.001 off the discs), and failed
   only through the flat start.
+
+## P38 round 2: slots find the objects but hold too little of them; P38 closed (18 November)
+
+Round 2 (PLAN: masks from the slot attention, the profile's fall-off start kept; batch 16, 10,000 steps, 46 minutes)
+ran to the end.
+
+**Scored at step 10,000:**
+
+| | Found | Error of found | Identity | Held 8 steps | Agent | Count right |
+|---|---|---|---|---|---|---|
+| Slots, standard validation | 0.7% | 0.28 px | 0% | 0% | 0.2% | 0.01% (too few in 99.99% of frames) |
+| Slots, held-out (4-5 obstacles) | 0.9% | 0.37 px | 22% | 9% | 0.4% | 0.2% |
+| Bar (standard / held-out) | ≥ 95% / 90% | ≤ 0.2 px | ≥ 95% / 90% | ≥ 95% | ≥ 95% | ≥ 95% / 90% |
+
+**Round 2 fails every bar.** The comparators read as in round 1.
+
+**The intermediate checks** (each checkpoint scored as it was written, on the standard windows; diagnosis). "Any slot"
+counts a slot whatever its mass, so it separates a disc held thinly from a slot off its object. The step-4,000 check
+was lost: my checker stalled, and the checkpoint was replaced before I noticed.
+
+| Step | Found (any slot) | Identity (any slot) | Held 8 (any slot) | Slots in use a frame (of 3 objects) | Nearest slot, first / last frame |
+|---|---|---|---|---|---|
+| 2,000 | 5.4% (36.3%) | 73% (70%) | 71% (67%) | 0.41 | 1.8 / 3.2 px |
+| 6,000 | 0.6% (35.3%) | 50% (84%) | 0% (68%) | 0.06 | 2.4 / 3.1 px |
+| 8,000 | 0.7% (35.0%) | 0% (83%) | 0% (69%) | 0.06 | 2.4 / 3.2 px |
+| 10,000 | 0.7% (35.0%) | 0% (82%) | 0% (70%) | 0.06 | 2.3 / 3.2 px |
+
+- **Unlike round 1, the slots go to the objects:** about one slot within 2 px of each object at every step, and a
+  slot follows the same obstacle over the history frames 82% of the time.
+- **But each slot holds too little of its object.** The largest slot holds 7.2 px on average, against 38 px for a
+  disc and 14 px for "in use". So almost nothing counts as found, and the count is short in almost every frame.
+- **The positions are about 2.3 px off the objects' centres,** where finding needs 1 px. Only 35% of objects have
+  any slot within 1 px.
+
+**Why the masks are small** (`outputs/learned_slots/diagnosis/p38_leak.py`, labels only to locate the discs; final
+model, 384 validation windows):
+- The masks cover the moving discs at 0.30 on average, and 0.00002 elsewhere: 34.5 px a frame against 113 px of disc.
+- The rebuilding depends on exactly that level:
+
+| Masks used in the rebuilding | Error |
+|---|---|
+| As learned | 0.00009 |
+| Doubled (clipped at 1) | 0.0003 |
+| Halved | 0.019 |
+| None (frame s copied) | 0.055 |
+
+- **Reading:** the mask and the feature map trade scale. A smaller mask over a stronger feature map rebuilds as well,
+  so the mask cost (0.02 x the mask's mean) shrinks the masks without limit. P37's mask shrank the same way, which is
+  why its fixed peak threshold found nothing in round 1. P37's peaks did not care about scale; P38's "in use"
+  threshold and its centres of mass do.
+- **Not explained:** why the slots sit about 2.3 px off centre. A check of whether the masks favour the parts of a
+  disc that moved did not support that idea: 0.28 on the part covered at both frames, against 0.14 on the parts
+  covered at only one.
+- **A correction to round 1's section:** "the decoder rebuilt frame t from a faint leak of its own features" was my
+  inference, not a measurement. Round 2's check points instead to the scale trade between masks and features.
+
+**P38 closes, failed after its two rounds.** What it showed:
+- With attention masks and a local start, learned slots go to the objects, identical obstacles included, with no
+  count given. They follow them over the history frames 82% of the time, and nothing parts them otherwise.
+- The rebuilding signal does not make them hold whole objects: the masks shrink, and the positions sit off centre.
+- On this machine, a linear layer with 64 outputs over more than 2^19 rows returns wrong rows.
+- The held-out reading for the engineered and P37 estimators: with 4-5 obstacles they find 89.6% and 94.7%, and get
+  the count right in 76% and 84% of frames.
