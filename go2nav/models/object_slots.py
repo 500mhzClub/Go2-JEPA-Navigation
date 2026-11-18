@@ -33,6 +33,9 @@ Here slots do all of that, and nothing is told how many objects there are: `slot
 - **All-or-nothing masks** (`hard_masks`, P38b): the rebuilding uses M rounded at 0.5, so each pixel comes wholly from
   frame s or frame t, and the gradient reaches the soft M as if unrounded (straight-through). P38 round 2's soft masks
   held about 0.3 of each disc, the feature map making up the scale.
+- **A decoder that sees each pixel alone** (`decoder_kernel=1`, P38b round 2): P37's 3 x 3 decoder painted a whole
+  disc from a marked part, so the mask cost shrank the masks to markers. With 1 x 1 convolutions, an unmarked pixel
+  has only frame s's features and cannot be rebuilt.
 - No labels, no colours and no count. Float32 throughout (P23: bf16 autocast in slot attention gave illegal memory
   accesses on this ROCm build); the LayerNorms are `models.norm`'s (affine gradients are wrong in this torch build's).
 - **Per-pixel linear layers run in blocks of at most `ROWS` rows** (`by_rows`): on this build (torch 2.12, ROCm 7.2) a
@@ -76,6 +79,7 @@ class SlotConfig:
     decoder_hidden: int = 64
     offset_px: float = 8.        # the decoder's offsets are in units of this
     hard_masks: bool = False     # P38b: the rebuilding's masks rounded at 0.5, straight-through
+    decoder_kernel: int = 3      # P38b round 2: 1, a decoder that sees each pixel alone
     heads: int = 4
     mlp: int = 256               # the carry block's
     size: int = 64
@@ -221,7 +225,9 @@ class ObjectSlots(nn.Module):
         self.mu = nn.Parameter(torch.randn(1, 1, d)*.02)
         self.log_sigma = nn.Parameter(torch.zeros(1, 1, d))
         self.features = nn.Sequential(conv(c.channels, w), nn.ReLU(), conv(w, w), nn.ReLU(), conv(w, c.features))
-        self.decoder = nn.Sequential(conv(c.features, 2*w), nn.ReLU(), conv(2*w, 2*w), nn.ReLU(), conv(2*w, c.channels))
+        k = c.decoder_kernel
+        self.decoder = nn.Sequential(conv(c.features, 2*w, k), nn.ReLU(), conv(2*w, 2*w, k), nn.ReLU(),
+                                     conv(2*w, c.channels, k))
 
     def encode(self, pixels):
         """Frames (N, 3, H, W) in [-1, 1] to inputs (N, H * W, D)."""
@@ -281,4 +287,7 @@ class ObjectSlots(nn.Module):
             used = m+((m > .5).to(m.dtype)-m).detach() if self.config.hard_masks else m
             f = self.features(pixels.flatten(0, 1).float()).unflatten(0, (b, t))
             mixed = (1-used[:, :1])*(1-used[:, 1:])*f[:, :1]+used[:, 1:]*f[:, 1:]
-            return self.decoder(mixed.flatten(0, 1)).unflatten(0, (b, t-1)), m
+            frames = mixed.flatten(0, 1)
+            per = max(1, ROWS//(h*w))            # 1 x 1 convolutions may run as matrix products: keep under 2^19 rows
+            rebuilt = torch.cat([self.decoder(frames[i:i+per]) for i in range(0, len(frames), per)])
+            return rebuilt.unflatten(0, (b, t-1)), m

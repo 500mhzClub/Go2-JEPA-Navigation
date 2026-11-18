@@ -139,3 +139,14 @@ def test_all_or_nothing_masks_round_the_rebuilding_but_pass_gradients():
     assert torch.allclose(seen['mixed'], expected, atol=1e-6)                   # the decoder sees rounded masks
     rebuilt.square().mean().backward()
     assert hard.attention.q.weight.grad is not None and float(hard.attention.q.weight.grad.abs().sum()) > 0
+
+
+def test_the_per_pixel_decoder_rebuilds_each_pixel_from_its_own_features():
+    from dataclasses import replace
+    torch.manual_seed(0)
+    model = ObjectSlots(replace(SMALL, masks='attention', hard_masks=True, decoder_kernel=1))
+    mixed = torch.randn(2, SMALL.features, 16, 16, requires_grad=True)
+    out = model.decoder(mixed)
+    out[0, :, 5, 7].sum().backward()
+    reach = mixed.grad[0].abs().sum(0)
+    assert float(reach[5, 7]) > 0 and float(reach.sum()-reach[5, 7]) == 0 and float(mixed.grad[1].abs().sum()) == 0
