@@ -2826,6 +2826,114 @@ settings are not changed by what it shows unless it shows a fault (recorded if s
 detector about 15-25 minutes; tracks and measures a few minutes), then stage 0 (about 28 minutes), in one service,
 one after the other; stage 2 after both if stage 1 passes. One GPU process at a time, under 85% of the R9700's memory.
 
+### P38. Learned slots carried by the world model, on the hard toy (approved 18 November; set out before any run)
+
+**Why.** P37 learned where identical obstacles are, but hand rules still turn its mask into objects (a peak
+threshold, local maxima, at most 6), follow them over time (the nearest within 5 px), hold a lost one where it was
+last seen, and find the agent by its colour. Each rule is the toy's own and would have to be set again in another
+world; P31 copied the ring tracker's join to the scan and failed. Your direction (18 November): the next steps go
+towards an entirely learned, generic recipe that is not told how many objects there are. P38 replaces those rules
+with slots: a set of learned object vectors that compete for the frame, each started from the world model's forecast
+of it from the frame before. Finding, following and holding objects are then learned, and the agent is one more slot.
+Branch `feature/learned-slots`, from `main` once P30-P37 are merged.
+
+**What earlier slots showed.** P25's slots, rebuilding whole RGB frames, bound 0 of 20,000 balls: the small discs
+went to the background. P23's video slots on DINOv2 features bound 84.9% of walkers against a bar of 90%. What worked
+in P37 was rebuilding frame t from frame s, so that only what changed needs explaining and the background costs
+nothing. P38 keeps that signal and gives it to slots.
+
+**Stages, and the capability each tests:**
+
+| Stage | What | Capability tested |
+|---|---|---|
+| 1 (P38) | Slots carried through time, trained by rebuilding only | None of the three directly: finding every object (the agent included, without its colour), keeping each through motion and under the bars, and not needing to be told how many there are. All three capabilities need this |
+| 2 (P39, set out after P38, bars before its run) | The JEPA's latent loss on the same slots, trained together | All three |
+
+**1. The model** (`models.object_slots`; round 1's settings):
+- **Encoder:** P30's five 3 x 3 convolutions at full resolution (width 32) to 64 features a pixel, then a LayerNorm
+  (`models.norm`) and an MLP.
+- **Slots with a position** (Invariant Slot Attention, Biza et al., ICML 2023, translation only): K = 8 slots, each a
+  vector of 64 and a position in pixels.
+  - Attention over the 4,096 pixels is a softmax over the 8 slots and one learned "nothing" slot, which is neither
+    carried nor counted.
+  - A slot's keys are the pixels' features plus an encoding of each pixel's position relative to the slot's own.
+  - Its position is the attention-weighted mean of the pixel centres: a centre of mass that the network computes,
+    with no threshold. Its vector is updated by a GRU and an MLP.
+  - 3 iterations on a window's first frame, 1 on each later frame.
+  - **8 is a ceiling, not a count.** The agent and 1-3 obstacles need 2-4 slots; the held-out set (item 5) needs up
+    to 6.
+- **Carried:** each later frame's slots start from the last frame's through the predictor: a transformer block over
+  the slots (the math attention kernel, P23's trap), conditioned on the action by AdaLN-zero. It predicts each slot's
+  new vector and its step (the new position is the old plus the step). In P38 it learns only through the frames it
+  starts; in P39 it becomes the JEPA's predictor.
+- **A window's first slots** are drawn from a learned Gaussian (Slot Attention's), with a fixed seed when scoring.
+- **Rebuilding** (P37's, per slot): each slot's mask is decoded from its vector over the pixels' positions relative to
+  its own (a broadcast MLP, 2 hidden layers of 64). The masks are a softmax over the slots and a fixed "nothing" logit
+  of 0, and M is their sum. Frame t is rebuilt from the window's first frame s: F <- (1 - M_s)(1 - M_t) F_s + M_t F_t,
+  then P37's decoder. The loss is the pixel error plus 0.02 x the mean of M (P37's weight). The masks come from the
+  slots' vectors alone, so each slot has to hold where its object is and what shape it has. One slot drawing two discs
+  that move apart is harder than two slots drawing one each.
+- No labels, no colours, no count. Float32 throughout (P23: bf16 autocast in slot attention gave illegal memory
+  accesses on this ROCm build). The broadcast decoder runs in blocks of at most 2^26 elements (wrong gradients above
+  about 1e8).
+
+**2. Training:** windows of 9 frames from the hard toy's training split. Frames 1-8 are each rebuilt from frame 0, so
+the gaps are 1-8 frames, as in P37's pairs. Batch 32; Adam at 4e-4 with 1,000 steps of warm-up, then cosine. The
+step count is set from the smoke run's speed to fit about 30 minutes, and written in STATUS before round 1 runs.
+
+**3. Measures** (`eval.slot_bench`; labels for scoring only). They are read on the validation split's windows of 11
+frames (2 history frames, the history's last frame t0, and 8 after), the windows P39's JEPA will use. There is one
+window at every 4th frame from 2 (P33's moments), with slots started fresh at the window's first frame.
+- **In use** (a ruler for scoring, not part of the model): a slot whose mask holds at least half a disc's area
+  (14 px). P39's JEPA sees all 8 slots, empty ones included, with no threshold.
+- **Found:** of the obstacles at least half visible, the share with a slot in use within 1 px. **Error:** the found
+  slots' mean distance.
+- **Identity** (P33's): of the obstacles found at t0, the share whose slot is within 1 px of the same obstacle at both
+  earlier frames where it is visible.
+- **Held 8 steps** (P37's diagnosis): of the obstacles found at t0, the share whose slot is within 1 px of the same
+  obstacle at t0 + 8, where it is at least half visible there.
+- **The agent:** the share of frames with a slot in use within 1 px of it.
+- **Count:** of the frames where every object is at least half visible, the share where the slots in use equal the
+  objects, the agent included.
+- Reported beside, on the same windows: the blob tracker and P37's detector (their chains, with the agent by its
+  colour), and the slots carried through whole episodes (diagnosis only).
+
+**4. Tracks:** `data.hard_tracks slots` writes each slot's position, NaN where not in use. A slot follows itself, so
+there is no nearest-neighbour join.
+
+**5. A held-out count set:** 200 validation episodes with 4-5 obstacles, never seen in training, the rules otherwise
+unchanged (outputs/data/reactive_balls_hard_many). `sim.reactive_balls` gains a count range; the default is 1-3, and
+the existing data must come out unchanged byte for byte (checked).
+
+**6. Bars** (set before any run):
+- **Standard validation split (1-3 obstacles):** found at least 95%; mean error at most 0.2 px; identity at least
+  95%; held 8 steps at least 95%; the agent found at least 95%; count right at least 95%. P37's detector reads 98.2%,
+  0.093 px, 98.2% and 97.3% held.
+- **Held-out set (4-5 obstacles):** found at least 90%, identity at least 90%, count right at least 90%. The bars are
+  lower because touching discs are commoner there. P37's detector and the blob tracker are reported on it.
+- Two rounds at most, one change a round. If P38 passes, P39 is set out with its own bars before any run. If it fails
+  twice, that is recorded and you decide.
+
+**7. What could defeat it, known beforehand:**
+- One slot takes two touching discs, or two slots split one (the count shows it).
+- The "nothing" slot takes the small discs, as P25's background did. Rebuilding from frame s is meant to prevent
+  this, since the background costs nothing unowned.
+- A slot's position is the centre of mass of soft attention, softer than P37's mask, so the error may exceed 0.2 px.
+- Under a bar, only the forecast holds a slot, which may drift or let go.
+- A window's first frame is bound from random slots with no history, and a wrong first binding may persist.
+- The agent is unlike the obstacles (red), so it may be bound by colour. That is allowed, because the binding is
+  learned, but it says nothing yet about telling "me" apart in a world where the agent looks like the rest.
+
+**8. Order and compute:**
+1. The sim's count range and the held-out data (minutes, CPU workers).
+2. The code, with unit tests: positions are centres of mass, the masks sum to at most 1, gradients reach every slot,
+   and scoring repeats exactly with a fixed seed.
+3. A smoke run of 1,000 steps for the code and the speed. It is not scored, and its settings are not changed by what
+   it shows unless it shows a fault (recorded if so).
+4. Round 1: about 30 minutes of training plus the measures, under 45 minutes.
+
+One GPU process, under 85% of the R9700's memory, as a systemd user service.
+
 ## Compute and order
 
 | Phase | Compute |
