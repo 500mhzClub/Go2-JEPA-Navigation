@@ -3050,6 +3050,43 @@ Two rounds at most, one change a round. If it fails, that is recorded and you de
 - **Before the run:** the CPU check, and readings every 2,000 steps.
 - **The bars stand.** If it fails, P38b closes and you decide.
 
+### P38c. A per-pixel decoder with soft masks (approved 18 November, after P38b; set out before any run)
+
+**Why.**
+- **What P38b measured:** the cause of P38's thin masks. Its 3 x 3 decoder paints a disc from a marked part, so the
+  mask cost shrinks the masks to markers.
+- **What P38b round 2 showed:** with a per-pixel decoder the slots' masses grew to a disc's size (42 px by step 750).
+  Then the run collapsed into a dead state: all-or-nothing masks of 1 on first frames and 0 on carried frames, with
+  a saturated softmax that passes no gradient.
+- **What P38c tests:** the per-pixel decoder alone, on the run that trained stably (P38 round 2, soft masks).
+
+**The one change** against P38 round 2: `decoder_kernel=1` (the rebuilding's decoder sees each pixel alone).
+Everything else is as P38 round 2:
+- masks from the slot attention, soft;
+- the distance profile starting as a fall-off;
+- batch 16, 10,000 steps, the mask cost at 0.02.
+
+**Capability tested:** as P38. None of the three directly: finding every object (the agent included, without its
+colour), keeping each through motion and under the bars, and not needing to be told how many there are. All three
+capabilities need this.
+
+**Measures and bars:** P38's items 3 and 6, unchanged, on the standard validation split and the held-out set of 4-5
+obstacles.
+
+**Before and during the run:**
+- The GPU against the CPU on one batch of the real shape.
+- Checkpoints kept every 500 steps.
+- Readings at steps 500, 1,000, 2,000, 4,000, 6,000 and 8,000, as diagnosis only. The bars are read at step 10,000.
+
+**Length:** about 45 minutes of training plus about 5 for the measures (P38's reason for going past 45).
+
+**What could defeat it, known beforehand:**
+- With soft masks the mask and the feature map can again trade scale (P38 round 2's reading), though rounding them
+  in P38b round 1 changed nothing.
+- The collapse at the warm-up's peak may come from the per-pixel decoder rather than the rounding.
+
+Two rounds at most, one change a round. If it fails, that is recorded and you decide.
+
 ## Compute and order
 
 | Phase | Compute |
