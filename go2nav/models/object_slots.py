@@ -23,6 +23,9 @@ Here slots do all of that, and nothing is told how many objects there are: `slot
   slots' own attention, every pixel of it gets a gradient, and only what changed needs a slot.
 - No labels, no colours and no count. Float32 throughout (P23: bf16 autocast in slot attention gave illegal memory
   accesses on this ROCm build); the LayerNorms are `models.norm`'s (affine gradients are wrong in this torch build's).
+- **Per-pixel linear layers run in blocks of at most `ROWS` rows** (`by_rows`): on this build (torch 2.12, ROCm 7.2) a
+  linear layer with 64 outputs over more than 2^19 rows returns wrong rows, from the first on (P38's smoke: 144 frames
+  of 4,096 pixels made 131,072 of 589,824 rows wrong; 2^19 rows and 128 outputs are right).
 """
 from dataclasses import asdict, dataclass
 
@@ -36,6 +39,13 @@ from go2nav.models.lewm import ConditionalBlock
 from go2nav.models.norm import LayerNorm
 
 MAX_ACTION = 3.
+ROWS = 2**18
+
+
+def by_rows(f, x, rows=ROWS):
+    """f over x (N, ..., D) in blocks along N of at most `rows` rows (everything but the last dimension)."""
+    per = max(1, rows//max(1, x[0, ..., 0].numel()))
+    return f(x) if len(x) <= per else torch.cat([f(x[i:i+per]) for i in range(0, len(x), per)])
 
 
 @dataclass(frozen=True)
@@ -110,8 +120,8 @@ class PositionalSlotAttention(nn.Module):
         """inputs (B, N, D), slots (B, K, D), positions (B, K, 2) px, centres (N, 2) px to slots, positions, attention
         (B, 1 + K, N), the nothing's first (each pixel's sums to 1), and each slot's mass (B, K) in pixels."""
         b, k, d = slots.shape
-        x = self.norm_inputs(inputs)
-        keys, values = self.k(x), self.v(x)
+        x = by_rows(self.norm_inputs, inputs)
+        keys, values = by_rows(self.k, x), by_rows(self.v, x)
         nothing = torch.einsum('d,bnd->bn', self.nothing, keys)[:, None]*self.scale
         for _ in range(iterations):
             q = self.q(self.norm_slots(slots))
@@ -174,19 +184,23 @@ class ObjectSlots(nn.Module):
         x = self.convs(pixels.float()).flatten(2).transpose(1, 2)
         centres = grid(self.config.size, x.device)/self.config.size
         x = x+self.embed(torch.cat((centres, 1-centres), -1))
-        return self.encoder_mlp(x)
+        return by_rows(self.encoder_mlp, x)
 
-    def forward(self, pixels, actions, generator=None, state=None):
+    def forward(self, pixels, actions, generator=None, state=None, initial=None):
         """A window's frames (B, T, 3, H, W) in [-1, 1] and actions (B, T - 1, 2) px to the slots (B, T, K, D),
         positions (B, T, K, 2) px, attention (B, T, 1 + K, N) and masses (B, T, K) px. `state` (slots, positions)
         continues from an earlier frame (whole episodes in chunks); `actions` (B, T, 2) then holds the one before each
-        frame."""
+        frame. `initial` (noise (B, K, D), positions (B, K, 2) px) gives the first frame's draw (checks across
+        devices)."""
         with torch.autocast(device_type=pixels.device.type, enabled=False):
             b, t = pixels.shape[:2]
             c = self.config
             inputs = self.encode(pixels.flatten(0, 1)).unflatten(0, (b, t))
             centres = grid(c.size, pixels.device)
-            if state is None:
+            if state is None and initial is not None:
+                noise, positions = initial
+                slots = self.mu+self.log_sigma.exp()*noise
+            elif state is None:
                 noise = torch.randn(b, c.slots, c.dim, device=pixels.device, generator=generator)
                 slots = self.mu+self.log_sigma.exp()*noise
                 positions = torch.rand(b, c.slots, 2, device=pixels.device, generator=generator)*c.size

@@ -33,8 +33,8 @@ def windows(frames, actions, e, s, length):
     return to_pixels(frames[e[:, None], t]), actions[e[:, None], t[:, :-1]]
 
 
-def losses(model, pixels, actions, mask_weight, generator=None):
-    slots, positions, attention, mass = model(pixels, actions, generator)
+def losses(model, pixels, actions, mask_weight, generator=None, initial=None):
+    slots, positions, attention, mass = model(pixels, actions, generator, initial=initial)
     rebuilt, m = model.rebuild(pixels, attention)
     rebuild = F.mse_loss(rebuilt, pixels[:, 1:].float())
     cover = m.mean()

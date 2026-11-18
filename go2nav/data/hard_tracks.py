@@ -106,8 +106,8 @@ def chain(xy, ahead, back, e, t0, before=2, after=8):
     return pos, seen, present
 
 
-def save_blobs(root, workers=16):
-    for split in ('train', 'val'):
+def save_blobs(root, workers=16, splits=('train', 'val')):
+    for split in splits:
         folder = Path(root)/'interactive'/split
         path = folder/'frames_t2.npy'
         frames = np.load(path, mmap_mode='r')
@@ -142,7 +142,7 @@ def save_keypoints(root, locator, batch=1024, name='keypoints'):
 
 
 @torch.no_grad()
-def save_detector(root, detector, batch=1024, name='detector', peak=None, frames_for_peak=20000):
+def save_detector(root, detector, batch=1024, name='detector', peak=None, frames_for_peak=20000, splits=('train', 'val')):
     """P37: the shared detector's detections (`models.shared_detector.detect`), the agent's dropped by its colour.
     `peak`: the peak threshold (round 1: the module's 0.5); 'auto' (round 2) sets it from the mask itself, without
     labels: half the median, over `frames_for_peak` training frames drawn once, of each frame's highest smoothed value."""
@@ -164,7 +164,7 @@ def save_detector(root, detector, batch=1024, name='detector', peak=None, frames
         peak = float(highs.median())/2
         print(f'peak threshold from the mask: {peak:.4f} (half the median of {len(pick)} training frames\' highest)', flush=True)
     peak = PEAK if peak is None else float(peak)
-    for split in ('train', 'val'):
+    for split in splits:
         folder = Path(root)/'interactive'/split
         frames = np.load(folder/'frames_t2.npy', mmap_mode='r')
         agent = agents(frames, device)
@@ -188,6 +188,7 @@ def main():
     b = sub.add_parser('blobs')
     b.add_argument('--data', required=True)
     b.add_argument('--workers', type=int, default=16)
+    b.add_argument('--splits', nargs='+', default=['train', 'val'], help="P38's held-out set has only 'val'")
     k = sub.add_parser('keypoints')
     k.add_argument('--data', required=True)
     k.add_argument('--locator', required=True)
@@ -198,12 +199,13 @@ def main():
     d.add_argument('--name', default='detector')
     d.add_argument('--peak', default=None, help="the peak threshold: a number, or 'auto' (P37 round 2); default 0.5")
     d.add_argument('--batch', type=int, default=1024)
+    d.add_argument('--splits', nargs='+', default=['train', 'val'], help="P38's held-out set has only 'val'")
     args = parser.parse_args()
     torch.cuda.set_per_process_memory_fraction(.2)
     if args.command == 'blobs':
-        save_blobs(args.data, args.workers)
+        save_blobs(args.data, args.workers, tuple(args.splits))
     elif args.command == 'detector':
-        save_detector(args.data, args.detector, batch=args.batch, name=args.name, peak=args.peak)
+        save_detector(args.data, args.detector, batch=args.batch, name=args.name, peak=args.peak, splits=tuple(args.splits))
     else:
         save_keypoints(args.data, args.locator, name=args.name)
 

@@ -77,3 +77,31 @@ def test_the_distance_profile_interpolates():
         attention.profile.copy_(torch.arange(9.))                 # one a knot: 1 px a knot over 0-8 px
     d = torch.tensor([0., .5, 3.25, 8., 20.])
     assert torch.allclose(attention.locality(d), torch.tensor([0., .5, 3.25, 8., 8.]))
+
+
+def test_the_measures_score_the_truth_as_perfect():
+    import numpy as np
+    from go2nav.eval import slot_bench as sb
+    from go2nav.sim import reactive_balls as world
+    ep, _ = world.episodes(np.random.default_rng(3), 6, 40, hard=True, obstacles=5, counts=(1, 5))
+    e, t0 = sb.moments(6, 40)
+    truth = sb.truth_of(ep, e, sb.window_frames(t0))
+    obstacles = np.where(truth[1][:, None, :, None], truth[0], np.nan)
+    as_slots = np.concatenate((truth[3][:, :, None], obstacles), 2)
+    perfect = sb.measure(as_slots, np.isfinite(as_slots[..., 0]), as_slots, *truth)
+    for key in ('found', 'identity', 'held_8', 'agent_found', 'count_right'):
+        assert perfect[key] == 1., (key, perfect[key])
+    tracker = sb.measure(obstacles, np.isfinite(obstacles[..., 0]), obstacles, *truth,
+                         agent_found=np.ones(truth[3].shape[:2], bool))
+    assert tracker['found'] == 1. and tracker['count_right'] == 1. and tracker['in_use_a_frame'] == perfect['in_use_a_frame']
+    blind = sb.measure(as_slots+200., np.isfinite(as_slots[..., 0]), as_slots+200., *truth)   # off the frame
+    assert blind['found'] == 0. and blind['agent_found'] == 0.
+
+
+def test_linear_layers_in_row_blocks_match_one_call():
+    from go2nav.models.object_slots import by_rows
+    torch.manual_seed(0)
+    layer = torch.nn.Sequential(torch.nn.Linear(8, 16), torch.nn.ReLU(), torch.nn.Linear(16, 4))
+    x = torch.randn(10, 7, 8)
+    assert torch.allclose(by_rows(layer, x, rows=20), layer(x)) and by_rows(layer, x, rows=20).shape == (10, 7, 4)
+    assert torch.equal(by_rows(layer, x[:1], rows=3), layer(x[:1]))           # a block is never under one leading row
