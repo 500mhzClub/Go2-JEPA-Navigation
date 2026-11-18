@@ -58,6 +58,32 @@ class SlotConfig:
         return asdict(self)
 
 
+class ProfileLookup(torch.autograd.Function):
+    """The profile, piecewise linear over 0-`reach` px and flat beyond, at each distance. The same values and gradients
+    as indexing the profile, but its gradient is a histogram (`bincount`): indexing's backward put a million updates
+    into 65 bins one at a time on this ROCm build (9 ms a call against 1, checked equal in float64)."""
+
+    @staticmethod
+    def forward(ctx, profile, distance, reach):
+        n = len(profile)
+        scaled = distance/reach*(n-1)
+        at = scaled.clamp(0, n-1)
+        lo = at.floor().clamp(max=n-2)
+        frac = at-lo
+        lo = lo.long()
+        a, b = profile[lo], profile[lo+1]
+        ctx.save_for_backward(lo, frac, (b-a)*((scaled > 0) & (scaled < n-1))*((n-1)/reach))
+        ctx.n = n
+        return a*(1-frac)+b*frac
+
+    @staticmethod
+    def backward(ctx, g):
+        lo, frac, slope = ctx.saved_tensors
+        f, gf = lo.flatten(), (g*frac).flatten()
+        grad = torch.bincount(f, g.flatten()-gf, ctx.n)+torch.bincount(f+1, gf, ctx.n)
+        return grad.to(g.dtype), g*slope, None
+
+
 def grid(size, device):
     """Pixel centres (size * size, 2) px, (x, y), row-major."""
     c = torch.arange(size, dtype=torch.float32, device=device)+.5
@@ -77,13 +103,8 @@ class PositionalSlotAttention(nn.Module):
         self.mlp = nn.Sequential(nn.Linear(d, c.hidden), nn.ReLU(), nn.Linear(c.hidden, d))
 
     def locality(self, distance):
-        """The learned profile at each distance (px), piecewise linear, flat beyond `reach`."""
-        n = len(self.profile)
-        at = (distance/self.reach*(n-1)).clamp(0, n-1)
-        lo = at.floor().clamp(max=n-2)
-        frac = at-lo
-        lo = lo.long()
-        return self.profile[lo]*(1-frac)+self.profile[lo+1]*frac
+        """The learned profile at each distance (px), piecewise linear, flat beyond `reach` (`ProfileLookup`)."""
+        return ProfileLookup.apply(self.profile, distance, self.reach)
 
     def forward(self, inputs, slots, positions, centres, iterations):
         """inputs (B, N, D), slots (B, K, D), positions (B, K, 2) px, centres (N, 2) px to slots, positions, attention
@@ -155,23 +176,29 @@ class ObjectSlots(nn.Module):
         x = x+self.embed(torch.cat((centres, 1-centres), -1))
         return self.encoder_mlp(x)
 
-    def forward(self, pixels, actions, generator=None):
+    def forward(self, pixels, actions, generator=None, state=None):
         """A window's frames (B, T, 3, H, W) in [-1, 1] and actions (B, T - 1, 2) px to the slots (B, T, K, D),
-        positions (B, T, K, 2) px, attention (B, T, 1 + K, N) and masses (B, T, K) px."""
+        positions (B, T, K, 2) px, attention (B, T, 1 + K, N) and masses (B, T, K) px. `state` (slots, positions)
+        continues from an earlier frame (whole episodes in chunks); `actions` (B, T, 2) then holds the one before each
+        frame."""
         with torch.autocast(device_type=pixels.device.type, enabled=False):
             b, t = pixels.shape[:2]
             c = self.config
             inputs = self.encode(pixels.flatten(0, 1)).unflatten(0, (b, t))
             centres = grid(c.size, pixels.device)
-            noise = torch.randn(b, c.slots, c.dim, device=pixels.device, generator=generator)
-            slots = self.mu+self.log_sigma.exp()*noise
-            positions = torch.rand(b, c.slots, 2, device=pixels.device, generator=generator)*c.size
+            if state is None:
+                noise = torch.randn(b, c.slots, c.dim, device=pixels.device, generator=generator)
+                slots = self.mu+self.log_sigma.exp()*noise
+                positions = torch.rand(b, c.slots, 2, device=pixels.device, generator=generator)*c.size
+            else:
+                slots, positions = state
             out = []
             for i in range(t):
-                if i:
-                    slots, positions = self.carry(slots, positions, actions[:, i-1].float())
+                if i or state is not None:
+                    slots, positions = self.carry(slots, positions, actions[:, i-1 if state is None else i].float())
+                first = i == 0 and state is None
                 slots, positions, attention, mass = self.attention(inputs[:, i], slots, positions, centres,
-                                                                   c.first_iterations if i == 0 else c.iterations)
+                                                                   c.first_iterations if first else c.iterations)
                 out.append((slots, positions, attention, mass))
             return tuple(torch.stack(z, 1) for z in zip(*out))
 

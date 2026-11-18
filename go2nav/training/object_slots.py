@@ -23,7 +23,7 @@ from go2nav.data import reactive_balls as data
 from go2nav.models.object_slots import ObjectSlots, SlotConfig
 from go2nav.training.balls import schedule, to_pixels
 
-DEFAULTS = dict(steps=10000, batch=32, window=9, lr=4e-4, warmup=1000, clip=1., mask_weight=.02, in_use_px=14.,
+DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., mask_weight=.02, in_use_px=14.,
                 log_every=250, checkpoint_every=2000, memory_fraction=.5, policy='interactive', model={})
 
 

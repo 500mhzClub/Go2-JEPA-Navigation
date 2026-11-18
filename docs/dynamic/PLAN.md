@@ -2934,6 +2934,15 @@ the existing data must come out unchanged byte for byte (checked).
 
 One GPU process, under 85% of the R9700's memory, as a systemd user service.
 
+**Amended before round 1** (18 November, from the smoke's speed; STATUS):
+- **The measured speed:** a step at batch 32 takes 0.62 s once the distance profile's gradient is a histogram. That
+  change gives the same values and gradients, checked in float64. So 30 minutes would give 2,900 updates, under a
+  third of P37's detector's 10,000.
+- **Round 1 runs batch 16 for 10,000 steps**, about 52 minutes of training plus a few for the measures. That matches
+  P37's updates and rebuilds 1.28 million frames, against P37's 640,000.
+- **Why it may run past 45 minutes:** the run matches its reference's step count, as your rule allows.
+- Everything else, and the bars, stand.
+
 ## Compute and order
 
 | Phase | Compute |
