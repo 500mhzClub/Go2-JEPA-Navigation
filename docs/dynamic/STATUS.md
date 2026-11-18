@@ -3708,3 +3708,37 @@ of 9 frames rebuilt from frame s = 0, read at t = 8, where the obstacles have mo
   a marked part, so the mask cost shrinks the masks to markers. This replaces the scale-trade reading of P38 round 2
   as the root cause. The two can coexist, but rounding the masks removed the scale trade and changed nothing.
 - **Round 2 of P38b** (PLAN, proposed): one change, a decoder that sees each pixel alone.
+
+## P38b round 2: a per-pixel decoder grows the masks, then training collapses; P38b closed (18 November)
+
+Round 2 (PLAN: the decoder's convolutions 1 x 1, all-or-nothing masks kept) was stopped at about step 2,300 under the
+stop rule.
+
+**Training log:**
+
+| Step | Rebuilding error | Mask cover | Slots in use a frame | Largest slot | Gradient norm |
+|---|---|---|---|---|---|
+| 500 | 0.0055 | 12.6% | 6.4 | 102 px | 0.037 |
+| 750 | 0.0127 | 5.0% | 6.8 | 42 px | 0.043 |
+| 1,000 | 0.052 | 11.1% | 0.9 | 89 px | 0.009 |
+| 1,250-2,000 | 0.050-0.055 | 11.1% | 0.9 | about 90 px | 0.001-0.009 |
+
+- **Before the collapse,** the per-pixel decoder grew the slots' masses up to a disc's size: the largest slot held
+  42 px at step 750, against about 8 px in P38 round 2. That is what the change was meant to do. No checkpoint was
+  kept before step 2,000, so whether those slots sat on the objects was not measured.
+- **Around step 1,000, the end of the warm-up where the learning rate peaks, training collapsed into a dead state**
+  (step-2,000 checkpoint):
+  - On a window's first frame the masks are 1 everywhere: the fresh slots take the whole frame.
+  - On every carried frame they are exactly 0: the "nothing" takes everything.
+  - The rebuilding therefore sees zeros. Its error sits at the level of copying frame s (0.055), and the saturated
+    softmax passes almost no gradient back, so it does not recover.
+- **Step 2,000 reading:** found 0.1%; any slot within 1 px of only 0.6% of objects; the nearest slot 9 px away on the
+  first frame and 19 px on the last.
+
+**P38b closes, failed after its two rounds.**
+- Round 1 (all-or-nothing masks) measured the root cause: the 3 x 3 decoder paints a disc from a marked part, so the
+  masks shrink to markers.
+- Round 2 (a per-pixel decoder) removed that, and the masses grew towards whole discs. Then the run collapsed into a
+  state where rounding and a saturated softmax pass no gradient.
+- Not yet tested: the per-pixel decoder with soft masks (P38 round 2 plus this one change). The rounding may be what
+  let the run fall into a state with no way back.

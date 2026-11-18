@@ -2987,6 +2987,12 @@ One GPU process, under 85% of the R9700's memory, as a systemd user service.
 
 ### P38b. All-or-nothing masks in the rebuilding (approved 18 November, after P38; set out before any run)
 
+**Closed 18 November: failed after two rounds** (STATUS).
+- **Round 1** (all-or-nothing masks) was stopped at step 4,000: the masks marked a quarter to a half of each disc,
+  and the 3 x 3 decoder painted the rest.
+- **Round 2** (a per-pixel decoder) grew the masses to a disc's size by step 750, then collapsed near step 1,000 into
+  a dead state. The masks were 1 everywhere on first frames and 0 on carried ones, with no gradient back.
+
 **Why.**
 - **Where P38 ended:** its round-2 slots went to the objects and followed them, but each held about 7 px of a 38 px
   disc and sat 2.3 px off centre.
