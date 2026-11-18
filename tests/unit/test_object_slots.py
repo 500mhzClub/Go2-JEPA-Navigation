@@ -1,0 +1,79 @@
+"""P38's slots (`models.object_slots`): positions are centres of mass, masks are at most 1, every parameter learns
+once woken, scoring repeats with a fixed seed, and the carry starts as the identity."""
+import torch
+
+from go2nav.models.object_slots import ObjectSlots, PositionalSlotAttention, SlotConfig, grid
+from go2nav.training.object_slots import losses
+
+SMALL = SlotConfig(slots=3, dim=16, width=8, features=8, hidden=16, first_iterations=2, iterations=1, reach=8.,
+                   knots=9, heads=2, mlp=32, size=16)
+
+
+def window(b=2, t=4, seed=0):
+    g = torch.Generator().manual_seed(seed)
+    return torch.rand(b, t, 3, 16, 16, generator=g)*2-1, torch.randn(b, t-1, 2, generator=g)
+
+
+def test_positions_are_the_attention_centres_of_mass():
+    torch.manual_seed(0)
+    model = ObjectSlots(SMALL)
+    pixels, actions = window()
+    _, positions, attention, mass = model(pixels, actions, torch.Generator().manual_seed(1))
+    own = attention[:, :, 1:]
+    centres = grid(16, pixels.device)
+    expected = torch.einsum('btkn,nc->btkc', own, centres)/own.sum(-1, keepdim=True)
+    assert torch.allclose(positions, expected, atol=1e-3)
+    assert torch.allclose(mass, own.sum(-1))
+
+
+def test_attention_sums_to_one_and_masks_stay_in_range():
+    torch.manual_seed(0)
+    model = ObjectSlots(SMALL)
+    pixels, actions = window()
+    _, _, attention, _ = model(pixels, actions)
+    assert torch.allclose(attention.sum(2), torch.ones_like(attention[:, :, 0]), atol=1e-5)
+    rebuilt, m = model.rebuild(pixels, attention)
+    assert rebuilt.shape == pixels[:, 1:].shape
+    assert float(m.min()) >= 0 and float(m.max()) <= 1
+
+
+def test_every_parameter_learns_once_woken():
+    torch.manual_seed(0)
+    model = ObjectSlots(SMALL)
+    optimiser = torch.optim.Adam(model.parameters(), lr=1e-2)
+    for step in range(4):                    # AdaLN-zero and the zero-initialised carry heads wake after a step
+        pixels, actions = window(seed=step)
+        loss, _ = losses(model, pixels, actions, .02, torch.Generator().manual_seed(step))
+        optimiser.zero_grad()
+        loss.backward()
+        if step < 3:
+            optimiser.step()
+    dead = [n for n, p in model.named_parameters() if p.grad is None or not torch.isfinite(p.grad).all()
+            or float(p.grad.abs().max()) == 0]
+    assert not dead, dead
+
+
+def test_scoring_repeats_with_a_fixed_seed():
+    torch.manual_seed(0)
+    model = ObjectSlots(SMALL).eval()
+    pixels, actions = window()
+    with torch.no_grad():
+        a = model(pixels, actions, torch.Generator().manual_seed(7))
+        b = model(pixels, actions, torch.Generator().manual_seed(7))
+    assert all(torch.equal(x, y) for x, y in zip(a, b))
+
+
+def test_the_carry_starts_as_the_identity():
+    torch.manual_seed(0)
+    model = ObjectSlots(SMALL)
+    slots, positions = torch.randn(2, 3, 16), torch.rand(2, 3, 2)*16
+    new_slots, new_positions = model.carry(slots, positions, torch.randn(2, 2))
+    assert torch.equal(new_slots, slots) and torch.equal(new_positions, positions)
+
+
+def test_the_distance_profile_interpolates():
+    attention = PositionalSlotAttention(SMALL)
+    with torch.no_grad():
+        attention.profile.copy_(torch.arange(9.))                 # one a knot: 1 px a knot over 0-8 px
+    d = torch.tensor([0., .5, 3.25, 8., 20.])
+    assert torch.allclose(attention.locality(d), torch.tensor([0., .5, 3.25, 8., 8.]))

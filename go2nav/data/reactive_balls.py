@@ -2,6 +2,7 @@
 `sim.reactive_balls` per policy, with exact branches (3 moments a training episode, 6 a validation one).
 
     python -m go2nav.data.reactive_balls build --out OUT [--policy interactive confounded] [--workers N]
+    python -m go2nav.data.reactive_balls build --out OUT --hard --policy interactive --splits val --counts 4 5   # P38
 
 OUT/<policy>/<split>/ holds frames_t2.npy and frames_t1.npy (E, 100, 64, 64, 3) uint8 (kinds hidden and shown, the same
 episodes); labels.npz (the actions, kinds and per-frame states); branches.npz (t0, target, actions and states of the 4
@@ -29,18 +30,26 @@ def with_branch_frames(policy, split):
 
 
 def chunk(args):
-    policy, split, index, count, *hard = args
-    hard = bool(hard and hard[0])
+    policy, split, index, count, *rest = args
+    hard = bool(rest and rest[0])
+    counts = tuple(rest[1]) if len(rest) > 1 and rest[1] is not None else None
     key = (SEED, INDEX[policy], INDEX[split], index)+((33,) if hard else ())          # P33: the hard variant's own seeds
+    key += (38, *counts) if counts else ()                                  # P38: a held-out count range's own seeds
     rng = np.random.default_rng(key)
+    more = dict(obstacles=counts[1], counts=counts) if counts else {}
     return index, world.episodes(rng, count, FRAMES, policy, MOMENTS[split],
-                                 with_branch_frames(policy, split) and not hard, hard=hard)
+                                 with_branch_frames(policy, split) and not hard, hard=hard, **more)
 
 
-def build(out, policies=('interactive', 'confounded'), workers=16, hard=False):
+def build(out, policies=('interactive', 'confounded'), workers=16, hard=False, splits=None, counts=None):
+    """`splits`: the splits to build (all by default); `counts` (the hard variant only): the inclusive range of
+    obstacles that exist, with as many slots as its top (P38's held-out set: 4-5); None keeps P33's 1-3."""
     out = Path(out)
+    assert counts is None or hard, 'a count range is for the hard variant'
     for policy in policies:
         for split, episodes in SPLITS.items():
+            if splits and split not in splits:
+                continue
             folder = out/policy/split
             folder.mkdir(parents=True, exist_ok=True)
             names = dict(frames='frames_t2', frames_t1='frames_t1')
@@ -54,7 +63,8 @@ def build(out, policies=('interactive', 'confounded'), workers=16, hard=False):
             else:
                 branch_maps = {}
             labels, branches = {}, {}
-            jobs = [(policy, split, i, min(CHUNK, episodes-i*CHUNK), hard) for i in range((episodes+CHUNK-1)//CHUNK)]
+            jobs = [(policy, split, i, min(CHUNK, episodes-i*CHUNK), hard, counts)
+                    for i in range((episodes+CHUNK-1)//CHUNK)]
             with ProcessPoolExecutor(workers) as pool:
                 for index, (episode, branch) in pool.map(chunk, jobs):
                     rows = slice(index*CHUNK, index*CHUNK+len(episode['frames']))
@@ -72,7 +82,8 @@ def build(out, policies=('interactive', 'confounded'), workers=16, hard=False):
                 partial.rename(partial.with_suffix(''))
             np.savez(folder/'labels.npz', **{k: np.concatenate(v) for k, v in labels.items()})
             np.savez(folder/'branches.npz', **{k: np.concatenate(v) for k, v in branches.items()})
-            meta = dict(schema='go2nav_reactive_balls.v1', hard=hard, policy=policy, split=split, episodes=episodes, frames=FRAMES,
+            meta = dict(schema='go2nav_reactive_balls.v1', hard=hard, counts=list(counts or (1, world.K)) if hard else None,
+                        policy=policy, split=split, episodes=episodes, frames=FRAMES,
                         moments=MOMENTS[split], seed=SEED, react=world.REACT, flee=world.FLEE, speed=list(world.SPEED),
                         delay=list(world.DELAY), tapes=list(world.TAPES), kinds=list(world.KINDS))
             (folder/'meta.json').write_text(json.dumps(meta, indent=1))
@@ -99,8 +110,10 @@ def main():
     b.add_argument('--policy', nargs='+', default=['interactive', 'confounded'])
     b.add_argument('--workers', type=int, default=16)
     b.add_argument('--hard', action='store_true', help="P33's hard variant: one colour, 1-3 obstacles, bars")
+    b.add_argument('--splits', nargs='+', choices=sorted(SPLITS), default=None)
+    b.add_argument('--counts', nargs=2, type=int, default=None, help='the hard variant: obstacles that exist, LO HI')
     args = parser.parse_args()
-    build(args.out, tuple(args.policy), args.workers, args.hard)
+    build(args.out, tuple(args.policy), args.workers, args.hard, args.splits, args.counts)
 
 
 if __name__ == '__main__':

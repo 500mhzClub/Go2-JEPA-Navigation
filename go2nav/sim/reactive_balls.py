@@ -58,14 +58,16 @@ class State:
         return State(**{k: None if v is None else v[index].copy() for k, v in vars(self).items()})
 
 
-def reset(rng, batch):
+def reset(rng, batch, obstacles=K):
+    """`obstacles`: the state's obstacle slots (P38's held-out set: 5); the default draws exactly as before."""
+    n = obstacles
     agent = rng.uniform(LOW, HIGH, (batch, 2))
-    obstacle = rng.uniform(LOW, HIGH, (batch, K, 2))
-    speed, angle = rng.uniform(*SPEED, (batch, K)), rng.uniform(0, 2*np.pi, (batch, K))
+    obstacle = rng.uniform(LOW, HIGH, (batch, n, 2))
+    speed, angle = rng.uniform(*SPEED, (batch, n)), rng.uniform(0, 2*np.pi, (batch, n))
     cruise = np.stack((speed*np.cos(angle), speed*np.sin(angle)), -1)
-    flags = np.zeros((batch, K), bool)
-    return State(agent, obstacle, cruise, cruise.copy(), rng.integers(0, 3, (batch, K)), np.zeros((batch, K), int),
-                 rng.integers(DELAY[0], DELAY[1]+1, (batch, K, DELAYS)), np.zeros((batch, K), int), flags, flags.copy(),
+    flags = np.zeros((batch, n), bool)
+    return State(agent, obstacle, cruise, cruise.copy(), rng.integers(0, 3, (batch, n)), np.zeros((batch, n), int),
+                 rng.integers(DELAY[0], DELAY[1]+1, (batch, n, DELAYS)), np.zeros((batch, n), int), flags, flags.copy(),
                  flags.copy())
 
 
@@ -96,7 +98,7 @@ def step(state, actions):
     normal = np.where((distance > 1e-9)[..., None], away/np.maximum(distance, 1e-9)[..., None], np.array((1., 0.)))
     pushed = np.clip(agent[:, None]+2*RADIUS*normal, LOW, HIGH)
     obstacle = np.where(contact[..., None], pushed, obstacle)
-    for k in range(K):                                                   # the agent backs off an obstacle held by a wall
+    for k in range(obstacle.shape[1]):                                   # the agent backs off an obstacle held by a wall
         gap = obstacle[:, k]-agent
         d = np.linalg.norm(gap, axis=-1)
         back = contact[:, k] & (d < 2*RADIUS-1e-9)
@@ -163,14 +165,14 @@ class Interactive:
         self.hold, self.action = np.zeros(batch, int), np.zeros((batch, 2))
 
     def __call__(self, state):
-        rng, n = self.rng, len(self.left)
+        rng, n, k = self.rng, len(self.left), state.obstacle.shape[1]
         new = self.left <= 0
         self.left = np.where(new, rng.integers(5, 21, n), self.left)-1
         self.chase = np.where(new, rng.random(n) < .5, self.chase)
         if state.active is None:
-            self.target = np.where(new, rng.integers(0, K, n), self.target)
+            self.target = np.where(new, rng.integers(0, k, n), self.target)
         else:                            # P33: a random obstacle among those that exist
-            pick = np.argmax(rng.random((n, K))*state.active, -1)
+            pick = np.argmax(rng.random((n, k))*state.active, -1)
             self.target = np.where(new, pick, self.target)
         self.speed = np.where(new, rng.uniform(1., MAX_ACTION, n), self.speed)
         redraw = new | (self.hold <= 0)
@@ -254,12 +256,13 @@ def branches(rng, state, steps=BRANCH_STEPS):
     return np.stack(actions, 1), target, {k: np.stack([r[k] for r in rows], 1) for k in rows[0]}
 
 
-def harden(rng, state):
-    """P33's hard variant: 1-3 obstacles exist (uniform), the rest parked out of reach; 2 bars of 4 x 16-28 px,
-    horizontal or vertical at random, anywhere in the frame. Returns the bars (B, 2, 4)."""
+def harden(rng, state, counts=(1, K)):
+    """P33's hard variant: `counts` obstacles exist (uniform over the inclusive range; 1-3 by default, P38's held-out
+    set 4-5), the rest parked out of reach; 2 bars of 4 x 16-28 px, horizontal or vertical at random, anywhere in the
+    frame. Returns the bars (B, 2, 4)."""
     n = len(state.agent)
-    count = rng.integers(1, K+1, n)
-    state.active = np.arange(K)[None] < count[:, None]
+    count = rng.integers(counts[0], counts[1]+1, n)
+    state.active = np.arange(state.obstacle.shape[1])[None] < count[:, None]
     state.obstacle = np.where(state.active[..., None], state.obstacle, PARK)
     state.cruise = np.where(state.active[..., None], state.cruise, 0.)
     state.velocity = state.cruise.copy()
@@ -284,16 +287,18 @@ def visible(obstacle, occluders):
     return np.stack(out, -1)
 
 
-def episodes(rng, batch, frames, policy='interactive', moments=0, branch_frames=False, hard=False):
-    """`batch` episodes of `frames` frames under a policy, with `moments` branch moments each.
+def episodes(rng, batch, frames, policy='interactive', moments=0, branch_frames=False, hard=False, obstacles=K,
+             counts=(1, K)):
+    """`batch` episodes of `frames` frames under a policy, with `moments` branch moments each. `obstacles` and
+    `counts` (the hard variant's): the obstacle slots and the range that exist (P38's held-out set: 5 and 4-5).
 
     Returns (episode, branch). `episode`: the T2 frames `frames` and T1 frames `frames_t1` (B, T, 64, 64, 3) uint8, the
     actions (B, T-1, 2) as executed, `kind` (B, K), and per frame the agent (B, T, 2), obstacle and velocity (B, T, K,
     2), and timer, contact, bounce and near (B, T, K). `branch` (None without moments): `t0` (B, M), the frame each
     branch starts from, sorted; `target` (B, M); `actions` (B, M, 4, 16, 2); the states after each step (B, M, 4, 16,
     ...); and with `branch_frames`, the frames of both variants (B, M, 4, 16, 64, 64, 3)."""
-    state, drive = reset(rng, batch), POLICIES[policy](rng, batch)
-    bars = harden(rng, state) if hard else None
+    state, drive = reset(rng, batch, obstacles), POLICIES[policy](rng, batch)
+    bars = harden(rng, state, counts) if hard else None
     t0 = np.sort(np.stack([rng.choice(np.arange(3, frames-BRANCH_STEPS), moments, replace=False) for _ in range(batch)]),
                  -1) if moments else None
     rows, actions, parts = [record(state)], [], [[None]*moments for _ in range(batch)]
@@ -317,7 +322,7 @@ def episodes(rng, batch, frames, policy='interactive', moments=0, branch_frames=
         live, cover = np.repeat(state.active, frames, 0), np.repeat(bars, frames, 0)
         images = render(flat(ep['agent']), flat(ep['obstacle']), active=live, occluders=cover, colour=SAME).reshape(shape)
         extra = dict(active=state.active, bars=bars.astype(np.float32),
-                     visible=visible(flat(ep['obstacle']), cover).reshape(batch, frames, K).astype(np.float32))
+                     visible=visible(flat(ep['obstacle']), cover).reshape(batch, frames, obstacles).astype(np.float32))
         episode = dict(frames=images, actions=np.stack(actions, 1).astype(np.float32), kind=state.kind.astype(np.int8),
                        **extra, **{k: v.astype(np.float32) if v.dtype == np.float64 else v for k, v in ep.items()})
     else:
@@ -331,7 +336,7 @@ def episodes(rng, batch, frames, policy='interactive', moments=0, branch_frames=
     branch = {k: np.stack([np.stack([parts[b][m][k] for m in range(moments)]) for b in range(batch)])
               for k in parts[0][0]}
     if branch_frames and not hard:
-        a, o = branch['agent'].reshape(-1, 2), branch['obstacle'].reshape(-1, K, 2)
+        a, o = branch['agent'].reshape(-1, 2), branch['obstacle'].reshape(-1, obstacles, 2)
         shape = (*branch['agent'].shape[:-1], SIZE, SIZE, 3)
         kinds = np.repeat(state.kind, moments*len(TAPES)*BRANCH_STEPS, 0)
         branch['frames'], branch['frames_t1'] = render(a, o).reshape(shape), render(a, o, kinds).reshape(shape)

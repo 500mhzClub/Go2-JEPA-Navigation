@@ -1,0 +1,127 @@
+"""P38's slots (docs/dynamic/PLAN.md P38): `models.object_slots.ObjectSlots` trained on windows of the hard toy.
+
+    python -m go2nav.training.object_slots train --data ROOT --out DIR [--seed S] [--set k=v ...]
+
+A step draws `batch` windows of `window` frames (and their actions) from the interactive training split, from (seed,
+step). The slots run through each window, carried frame to frame; frames 1.. are each rebuilt from frame 0 (gaps 1 to
+`window` - 1, as P37's pairs). The loss is the rebuilt frames' mean squared pixel error plus `mask_weight` times the
+masks' mean over the window's frames (P37's weight). Adam with warm-up then cosine, gradients clipped at `clip`,
+float32, on the GPU. DIR/checkpoint.pt every `checkpoint_every` steps (rerunning resumes); at the end DIR/slots.pt.
+No labels are read: only the frames and the actions.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import time
+
+import numpy as np
+import torch
+from torch.nn import functional as F
+
+from go2nav.data import reactive_balls as data
+from go2nav.models.object_slots import ObjectSlots, SlotConfig
+from go2nav.training.balls import schedule, to_pixels
+
+DEFAULTS = dict(steps=10000, batch=32, window=9, lr=4e-4, warmup=1000, clip=1., mask_weight=.02, in_use_px=14.,
+                log_every=250, checkpoint_every=2000, memory_fraction=.5, policy='interactive', model={})
+
+
+def windows(frames, actions, e, s, length):
+    """Episodes e (B,) from frames s (B,): pixels (B, length, 3, H, W) and actions (B, length - 1, 2)."""
+    t = s[:, None]+torch.arange(length, device=s.device)
+    return to_pixels(frames[e[:, None], t]), actions[e[:, None], t[:, :-1]]
+
+
+def losses(model, pixels, actions, mask_weight, generator=None):
+    slots, positions, attention, mass = model(pixels, actions, generator)
+    rebuilt, m = model.rebuild(pixels, attention)
+    rebuild = F.mse_loss(rebuilt, pixels[:, 1:].float())
+    cover = m.mean()
+    return rebuild+mask_weight*cover, dict(rebuild=rebuild, cover=cover, mass=mass, positions=positions)
+
+
+def train(root, out, seed=0, overrides=None):
+    cfg = DEFAULTS | (overrides or {})
+    device = torch.device('cuda')
+    torch.cuda.set_per_process_memory_fraction(cfg['memory_fraction'])
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    run_seed = 2026111838+seed
+    torch.manual_seed(run_seed)
+    config = SlotConfig(**cfg['model'])
+    model = ObjectSlots(config).to(device)
+    frames, labels, _ = data.load(root, cfg['policy'], 'train', 't2', mmap=False)
+    frames = torch.from_numpy(frames).to(device)
+    actions = torch.from_numpy(labels['actions'].astype(np.float32)).to(device)
+    episodes, length = frames.shape[:2]
+    optimiser = torch.optim.Adam(model.parameters(), lr=cfg['lr'])
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimiser, schedule(cfg['warmup'], cfg['steps']))
+    step, checkpoint, metrics = 0, out/'checkpoint.pt', out/'metrics.jsonl'
+    if checkpoint.exists():
+        state = torch.load(checkpoint, map_location='cpu', weights_only=False)
+        model.load_state_dict(state['model'])
+        optimiser.load_state_dict(state['optimiser'])
+        scheduler.load_state_dict(state['scheduler'])
+        step = state['step']
+        if metrics.exists():
+            rows = [r for r in metrics.read_text().splitlines() if json.loads(r).get('step', 0) <= step]
+            metrics.write_text(''.join(r+'\n' for r in rows))
+    (out/'config.json').write_text(json.dumps(dict(train=cfg, model=config.to_dict(), seed=seed, run_seed=run_seed),
+                                              indent=1))
+    log, started = metrics.open('a'), time.time()
+    model.train()
+    while step < cfg['steps']:
+        g = torch.Generator(device=device).manual_seed(run_seed*10_000_000+step)
+        e = torch.randint(0, episodes, (cfg['batch'],), generator=g, device=device)
+        s = torch.randint(0, length-cfg['window']+1, (cfg['batch'],), generator=g, device=device)
+        pixels, acts = windows(frames, actions, e, s, cfg['window'])
+        loss, terms = losses(model, pixels, acts, cfg['mask_weight'], g)
+        optimiser.zero_grad(set_to_none=True)
+        loss.backward()
+        norm = torch.nn.utils.clip_grad_norm_(model.parameters(), cfg['clip'])
+        optimiser.step()
+        scheduler.step()
+        step += 1
+        if step % cfg['log_every'] == 0:
+            mass = terms['mass'].detach()
+            log.write(json.dumps(dict(
+                step=step, loss=round(float(loss.detach()), 6), rebuild=round(float(terms['rebuild'].detach()), 6),
+                mask_mean=round(float(terms['cover'].detach()), 5), grad_norm=round(float(norm), 4),
+                in_use=round(float((mass >= cfg['in_use_px']).float().sum(-1).mean()), 3),
+                largest_px=round(float(mass.max(-1).values.mean()), 2),
+                profile=[round(float(v), 3) for v in model.attention.profile.detach()[::8]],
+                lr=scheduler.get_last_lr()[0], steps_per_s=round(cfg['log_every']/(time.time()-started), 2)))+'\n')
+            log.flush()
+            started = time.time()
+        if step % cfg['checkpoint_every'] == 0 and step < cfg['steps']:
+            partial = checkpoint.with_suffix('.partial')
+            torch.save(dict(model=model.state_dict(), optimiser=optimiser.state_dict(), scheduler=scheduler.state_dict(),
+                            step=step), partial)
+            os.replace(partial, checkpoint)
+    torch.save(dict(config=config.to_dict(), model=model.state_dict(), step=step), out/'slots.pt')
+    print(f'done: {out}/slots.pt at step {step}', flush=True)
+
+
+def load(path, device):
+    state = torch.load(path, map_location='cpu', weights_only=False)
+    model = ObjectSlots(SlotConfig(**state['config'])).to(device)
+    model.load_state_dict(state['model'])
+    return model.eval()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest='command', required=True)
+    t = sub.add_parser('train')
+    t.add_argument('--data', required=True)
+    t.add_argument('--out', required=True)
+    t.add_argument('--seed', type=int, default=0)
+    t.add_argument('--set', action='append', default=[], help='key=value (a DEFAULTS key; the value parsed as JSON)')
+    args = parser.parse_args()
+    overrides = {k: json.loads(v) for k, v in (s.split('=', 1) for s in args.set)}
+    train(args.data, args.out, args.seed, overrides)
+
+
+if __name__ == '__main__':
+    main()

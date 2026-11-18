@@ -1,0 +1,186 @@
+"""P38 (docs/dynamic/PLAN.md P38): learned slots carried by the world model, for scenes with any number of objects.
+
+P37's detector learned where identical obstacles are, but hand rules still made objects of its mask (a peak threshold,
+local maxima, at most 6), followed them (the nearest within 5 px), held a lost one, and found the agent by its colour.
+Here slots do all of that, and nothing is told how many objects there are: `slots` is a ceiling.
+
+- **Encoder** (`encoder`): P30's five 3 x 3 convolutions at full resolution to `dim` features a pixel, plus Slot
+  Attention's position embedding (a linear map of each pixel's [x, y, 1 - x, 1 - y]), then a LayerNorm and an MLP.
+- **Slots with a position** (`PositionalSlotAttention`, after Invariant Slot Attention, Biza et al., ICML 2023, for
+  translation): each slot is a vector and a position in pixels.
+  - Each pixel's attention is a softmax over the slots and one learned "nothing" query, which is neither carried nor
+    counted; a slot's logit is its query against the pixel's key plus a learned function of the pixel's distance from
+    the slot's position (`profile`: piecewise linear over 0-`reach` px, starting flat, so locality is learned).
+  - A slot's position is the attention-weighted mean of the pixel centres: a centre of mass, with no threshold. Its
+    vector is updated by a GRU and a residual MLP.
+- **Carried** (`Carry`): each later frame's slots start from the last frame's through a transformer block over the
+  slots, conditioned on the frame's action by AdaLN-zero (`models.lewm.ConditionalBlock`, on the math attention
+  kernel, P23's trap). It predicts each slot's new vector and its step; the new position is the old plus the step.
+- **A window's first slots** are drawn from a learned Gaussian, at positions uniform over the frame (Slot Attention's;
+  a generator makes them repeat).
+- **Rebuilding** (`rebuild`, P37's): M is the slots' attention summed (one minus the nothing's), and frame t is rebuilt
+  from the window's first frame s: F <- (1 - M_s)(1 - M_t) F_s + M_t F_t, then P37's decoder. Since the mask is the
+  slots' own attention, every pixel of it gets a gradient, and only what changed needs a slot.
+- No labels, no colours and no count. Float32 throughout (P23: bf16 autocast in slot attention gave illegal memory
+  accesses on this ROCm build); the LayerNorms are `models.norm`'s (affine gradients are wrong in this torch build's).
+"""
+from dataclasses import asdict, dataclass
+
+import torch
+from torch import nn
+from torch.nn import functional as F
+from torch.nn.attention import SDPBackend, sdpa_kernel
+
+from go2nav.models.keypoints import conv
+from go2nav.models.lewm import ConditionalBlock
+from go2nav.models.norm import LayerNorm
+
+MAX_ACTION = 3.
+
+
+@dataclass(frozen=True)
+class SlotConfig:
+    slots: int = 8               # a ceiling, not a count
+    dim: int = 64
+    width: int = 32              # the encoder's first convolutions (P30's)
+    features: int = 32           # the rebuilding's feature map (P37's)
+    hidden: int = 128            # slot attention's residual MLP
+    first_iterations: int = 3
+    iterations: int = 1
+    reach: float = 32.           # px: the distance profile's extent (flat beyond)
+    knots: int = 65
+    heads: int = 4
+    mlp: int = 256               # the carry block's
+    size: int = 64
+    channels: int = 3
+
+    def to_dict(self):
+        return asdict(self)
+
+
+def grid(size, device):
+    """Pixel centres (size * size, 2) px, (x, y), row-major."""
+    c = torch.arange(size, dtype=torch.float32, device=device)+.5
+    y, x = torch.meshgrid(c, c, indexing='ij')
+    return torch.stack((x.flatten(), y.flatten()), -1)
+
+
+class PositionalSlotAttention(nn.Module):
+    def __init__(self, c, eps=1e-8):
+        super().__init__()
+        d, self.eps, self.scale, self.reach = c.dim, eps, c.dim**-.5, c.reach
+        self.norm_inputs, self.norm_slots, self.norm_mlp = LayerNorm(d), LayerNorm(d), LayerNorm(d)
+        self.q, self.k, self.v = (nn.Linear(d, d, bias=False) for _ in range(3))
+        self.nothing = nn.Parameter(torch.randn(d)*d**-.5)
+        self.profile = nn.Parameter(torch.zeros(c.knots))
+        self.gru = nn.GRUCell(d, d)
+        self.mlp = nn.Sequential(nn.Linear(d, c.hidden), nn.ReLU(), nn.Linear(c.hidden, d))
+
+    def locality(self, distance):
+        """The learned profile at each distance (px), piecewise linear, flat beyond `reach`."""
+        n = len(self.profile)
+        at = (distance/self.reach*(n-1)).clamp(0, n-1)
+        lo = at.floor().clamp(max=n-2)
+        frac = at-lo
+        lo = lo.long()
+        return self.profile[lo]*(1-frac)+self.profile[lo+1]*frac
+
+    def forward(self, inputs, slots, positions, centres, iterations):
+        """inputs (B, N, D), slots (B, K, D), positions (B, K, 2) px, centres (N, 2) px to slots, positions, attention
+        (B, 1 + K, N), the nothing's first (each pixel's sums to 1), and each slot's mass (B, K) in pixels."""
+        b, k, d = slots.shape
+        x = self.norm_inputs(inputs)
+        keys, values = self.k(x), self.v(x)
+        nothing = torch.einsum('d,bnd->bn', self.nothing, keys)[:, None]*self.scale
+        for _ in range(iterations):
+            q = self.q(self.norm_slots(slots))
+            distance = (positions[:, :, None]-centres[None, None]).norm(dim=-1)                     # (B, K, N)
+            logits = torch.einsum('bkd,bnd->bkn', q, keys)*self.scale+self.locality(distance)
+            attention = torch.cat((nothing, logits), 1).softmax(1)
+            own = attention[:, 1:]
+            mass = own.sum(-1)
+            weights = (own+self.eps)/(mass[..., None]+own.shape[-1]*self.eps)
+            slots = self.gru(torch.einsum('bkn,bnd->bkd', weights, values).reshape(b*k, d),
+                             slots.reshape(b*k, d)).reshape(b, k, d)
+            slots = slots+self.mlp(self.norm_mlp(slots))
+            positions = torch.einsum('bkn,nc->bkc', weights, centres)
+        return slots, positions, attention, mass
+
+
+class Carry(nn.Module):
+    """The last frame's slots, positions and action to the next frame's starting slots and positions."""
+
+    def __init__(self, c):
+        super().__init__()
+        d, self.size = c.dim, c.size
+        self.position = nn.Sequential(nn.Linear(2, d), nn.GELU(), nn.Linear(d, d))
+        self.action = nn.Sequential(nn.Linear(2, d), nn.SiLU(), nn.Linear(d, d))
+        self.block = ConditionalBlock(d, c.heads, d//c.heads, c.mlp)
+        self.to_vector, self.to_step = nn.Linear(d, d), nn.Linear(d, 2)
+        for layer in (self.to_vector, self.to_step):
+            nn.init.zeros_(layer.weight)
+            nn.init.zeros_(layer.bias)
+
+    def forward(self, slots, positions, action):
+        """slots (B, K, D), positions (B, K, 2) px, action (B, 2) px to slots and positions."""
+        k = slots.shape[1]
+        x = slots+self.position(positions/self.size*2-1)
+        c = self.action(action/MAX_ACTION)[:, None].expand(-1, k, -1)
+        everyone = torch.ones(k, k, dtype=torch.bool, device=slots.device)
+        with sdpa_kernel(SDPBackend.MATH):
+            x = self.block(x, c, everyone)
+        return slots+self.to_vector(x), positions+self.to_step(x)
+
+
+class ObjectSlots(nn.Module):
+    def __init__(self, config=SlotConfig()):
+        super().__init__()
+        self.config = c = config
+        w, d = c.width, c.dim
+        self.convs = nn.Sequential(conv(c.channels, w), nn.ReLU(), conv(w, w), nn.ReLU(), conv(w, 2*w), nn.ReLU(),
+                                   conv(2*w, 2*w), nn.ReLU(), conv(2*w, d))
+        self.embed = nn.Linear(4, d)
+        self.encoder_mlp = nn.Sequential(LayerNorm(d), nn.Linear(d, d), nn.ReLU(), nn.Linear(d, d))
+        self.attention = PositionalSlotAttention(c)
+        self.carry = Carry(c)
+        self.mu = nn.Parameter(torch.randn(1, 1, d)*.02)
+        self.log_sigma = nn.Parameter(torch.zeros(1, 1, d))
+        self.features = nn.Sequential(conv(c.channels, w), nn.ReLU(), conv(w, w), nn.ReLU(), conv(w, c.features))
+        self.decoder = nn.Sequential(conv(c.features, 2*w), nn.ReLU(), conv(2*w, 2*w), nn.ReLU(), conv(2*w, c.channels))
+
+    def encode(self, pixels):
+        """Frames (N, 3, H, W) in [-1, 1] to inputs (N, H * W, D)."""
+        x = self.convs(pixels.float()).flatten(2).transpose(1, 2)
+        centres = grid(self.config.size, x.device)/self.config.size
+        x = x+self.embed(torch.cat((centres, 1-centres), -1))
+        return self.encoder_mlp(x)
+
+    def forward(self, pixels, actions, generator=None):
+        """A window's frames (B, T, 3, H, W) in [-1, 1] and actions (B, T - 1, 2) px to the slots (B, T, K, D),
+        positions (B, T, K, 2) px, attention (B, T, 1 + K, N) and masses (B, T, K) px."""
+        with torch.autocast(device_type=pixels.device.type, enabled=False):
+            b, t = pixels.shape[:2]
+            c = self.config
+            inputs = self.encode(pixels.flatten(0, 1)).unflatten(0, (b, t))
+            centres = grid(c.size, pixels.device)
+            noise = torch.randn(b, c.slots, c.dim, device=pixels.device, generator=generator)
+            slots = self.mu+self.log_sigma.exp()*noise
+            positions = torch.rand(b, c.slots, 2, device=pixels.device, generator=generator)*c.size
+            out = []
+            for i in range(t):
+                if i:
+                    slots, positions = self.carry(slots, positions, actions[:, i-1].float())
+                slots, positions, attention, mass = self.attention(inputs[:, i], slots, positions, centres,
+                                                                   c.first_iterations if i == 0 else c.iterations)
+                out.append((slots, positions, attention, mass))
+            return tuple(torch.stack(z, 1) for z in zip(*out))
+
+    def rebuild(self, pixels, attention):
+        """P37's rebuilding of frames 1.. of each window from its frame 0: frames (B, T, 3, H, W) and attention
+        (B, T, 1 + K, N) to the rebuilt frames (B, T - 1, 3, H, W) and the masks M (B, T, 1, H, W)."""
+        with torch.autocast(device_type=pixels.device.type, enabled=False):
+            b, t, _, h, w = pixels.shape
+            m = (1-attention[:, :, 0]).reshape(b, t, 1, h, w)
+            f = self.features(pixels.flatten(0, 1).float()).unflatten(0, (b, t))
+            mixed = (1-m[:, :1])*(1-m[:, 1:])*f[:, :1]+m[:, 1:]*f[:, 1:]
+            return self.decoder(mixed.flatten(0, 1)).unflatten(0, (b, t-1)), m

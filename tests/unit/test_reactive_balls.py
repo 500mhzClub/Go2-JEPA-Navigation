@@ -93,6 +93,17 @@ def test_a_data_chunk_is_a_pure_function_of_its_seed():
     assert not np.array_equal(a[1][0]['agent'], data.chunk(('confounded', 'val', 1, 2))[1][0]['agent'])
 
 
+def test_a_held_out_count_range_draws_its_own_counts_and_seeds():
+    """P38: the hard variant with 5 obstacle slots and 4-5 existing; the default chunk keys are unchanged."""
+    from go2nav.data import reactive_balls as data
+    _, (ep, _) = data.chunk(('interactive', 'val', 0, 20, True, (4, 5)))
+    assert ep['obstacle'].shape[2] == 5 and ep['visible'].shape[2] == 5
+    assert set(ep['active'].sum(1)) <= {4, 5} and len(set(ep['active'].sum(1))) == 2
+    _, (default, _) = data.chunk(('interactive', 'val', 0, 20, True))
+    assert set(default['active'].sum(1)) <= {1, 2, 3} and not np.array_equal(default['agent'], ep['agent'])
+    assert np.array_equal(default['frames'], data.chunk(('interactive', 'val', 0, 20, True, None))[1][0]['frames'])
+
+
 def bench_of(episodes=30, frames=60, moments=3):
     from go2nav.eval import recipe_bench as rb
     ep, branch = world.episodes(np.random.default_rng(11), episodes, frames, moments=moments)
