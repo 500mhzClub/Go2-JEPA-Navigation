@@ -3512,3 +3512,61 @@ mean of three seeds (spread across seeds in brackets, one standard deviation):
 - **P37 closes, passed.** Learned objects now work where they look alike, on the toy: found 98.2% within 1 px without
   labels, and the dynamics over them better than over the engineered tracker. What stays engineered is the join
   (nearest within 5 px), the peak rule, and the agent found by its colour.
+
+## P38 set out, and what its smokes found before round 1 (18 November)
+
+P30-P37 were merged (#26-#29). P38 (PLAN) was set out on `feature/learned-slots`, from `main`. It replaces P37's
+remaining hand rules with slots: learned object vectors with positions, carried by an action-conditioned block, with
+no count given.
+
+**Built:**
+- `models.object_slots`, `training.object_slots`, `eval.slot_bench`, and tests.
+- The sim's obstacle slots and count range are now parameters. The existing data comes out unchanged byte for byte:
+  the first chunk of the hard toy's training and validation splits, and of the standard toy's interactive training
+  split (branch frames included) and confounded validation split.
+- The held-out set: 200 validation episodes, 97 with 4 obstacles and 103 with 5
+  (outputs/data/reactive_balls_hard_many). The blob tracker and P37's detector, at its own threshold of 0.1739, were
+  run on it.
+- **The measures' code checked against the earlier figures.** On P38's windows the comparators read:
+
+| | Found | Error | Identity | Held 8 steps |
+|---|---|---|---|---|
+| Blob tracker | 95.5% | 0.142 px | 96.9% | 93.2% |
+| P37's detector | 98.1% | 0.094 px | 98.1% | 97.3% |
+
+  Earlier figures: P33's 95.6%, 0.14 px and 97.0% for the blob tracker; P37's 98.2%, 0.093 px and 98.2%, with 97.3%
+  and 93.2% held.
+
+**What the four smokes found** (not scored; their numbers are not results):
+
+| Smoke | What it ran | What it showed |
+|---|---|---|
+| 1 | Batch 32, as first set out | 0.73 s a step: 15% in the distance profile's gradient, 41% in the convolutions. Stopped after 300 steps. The gradient is now a histogram, exact in float64 and 8 times faster |
+| 2 | Batch 16, the first amendment | All 1,000 steps ran. Slot outputs then turned out to depend on the batch size: windows past the 14th in a call came out with every slot at the frame's centre |
+| 3 | The fault fixed | Clean masks: 0.66 on discs and 0.001 off them. But all 8 slots fell on one point, each holding an even share of every disc |
+| 4 | The PLAN's decoded masks, the profile's start, TunableOp | Running now |
+
+- **The fault (smoke 2):** on this machine (torch 2.12, ROCm 7.2) a linear layer with 64 outputs over more than 2^19
+  rows returns wrong rows, from the first row on:
+
+| Rows | Wrong rows |
+|---|---|
+| 2^19 | none |
+| 528,384 | 8,192 |
+| 589,824 | 131,072 |
+| 2^20 | all |
+
+  With 128 outputs every size is right. Smoke 2's encoder MLP ran over 144 frames x 4,096 pixels, so it had trained
+  on wrong rows. The per-pixel layers now run in blocks of 2^18 rows. The whole loss and every gradient were then
+  checked against the CPU from the same draws: the loss equal, and the gradients as close to float64 as the CPU's own
+  float32 (worst 0.9% on both, in the carry's step head). This is the check the machine's notes ask for before any
+  run with a new shape. I ran it only after smoke 2; it now runs before every smoke.
+- **My deviation from the plan (smoke 3):** PLAN item 1 decodes each slot's mask from its own vector. I had taken the
+  masks from the slot attention, and had replaced the relative position encoding in the keys with a learned distance
+  profile that started flat. The rebuilding then saw only the masks' sum, and nothing parted the slots. The second
+  amendment (PLAN) restores the decoded masks, starts the profile as a fall-off (-d^2 / 2 x 8^2, still learned), and
+  records the profile in place of the encoding.
+- **Speed:** the decoder's matrix products ran on slow default kernels. With its first layer folded, its last as a
+  weighted sum, and TunableOp's kernels in training (checked against the CPU; off for scoring), a step at batch 16
+  takes 0.43 s. Round 1's 10,000 steps (P37's updates) take about 72 minutes, longer than 45 for the reason given in
+  PLAN.
