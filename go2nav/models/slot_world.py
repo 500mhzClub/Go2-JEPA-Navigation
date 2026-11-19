@@ -118,7 +118,7 @@ class SlotWorldModel(nn.Module):
 
 
 def world_losses(world, slots, positions, mass, actions, sigreg, lam, rollout_steps, generator=None,
-                 position_weight=0.):
+                 position_weight=0., position_by_spread=False):
     """Q3's objective on slot tokens over a window of T >= history + rollout_steps frames: `pred` (teacher-forced over
     the history), `rollout` (the next `rollout_steps` frames rolled out), each slot's squared error weighted by the
     mass it holds in the target frame; `sigreg` on every token; `world` = pred + rollout + lam x sigreg. `head`: the
@@ -137,7 +137,10 @@ def world_losses(world, slots, positions, mass, actions, sigreg, lam, rollout_st
                  sigreg=sigreg(z.float().flatten(1, 2).transpose(0, 1), generator))
     terms['world'] = terms['pred']+terms['rollout']+lam*terms['sigreg']
     if position_weight:                  # P40b: the slots' own (future) positions read from real and predicted tokens
-        size, own = world.config.size, positions.detach()
+        own = positions.detach()
+        # the frame's size (P40b-c), or (`position_by_spread`) the positions' own spread, as P39's latent loss: the
+        # frame's size under-weighted position about 12 times (64 px against about 18 px)
+        size = (own.var()+1e-8).sqrt() if position_by_spread else world.config.size
         terms['position'] = (weighted(world.place(z)/size, own/size, w)
                              + weighted(world.place(pred)/size, own[:, 1:n+1]/size, w[:, 1:n+1])
                              + weighted(world.place(rolled)/size, own[:, n:n+rollout_steps]/size,

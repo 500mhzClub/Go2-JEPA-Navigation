@@ -40,7 +40,7 @@ DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., 
                 in_use_px=14.,
                 carried=False, slot_cost_weight=0., start_from=None, start_allow=(), latent_weight=0.,
                 world_weight=0., world={}, world_lr=3e-4, world_rollout=8, sigreg_weight=.09, sigreg_projections=128,
-                position_weight=0., world_detach=False,
+                position_weight=0., world_detach=False, position_by_spread=False,
                 log_every=250, checkpoint_every=2000, keep_checkpoints=False, memory_fraction=.5, policy='interactive',
                 model={})
 
@@ -114,7 +114,8 @@ def latent_loss(forecast, slots, positions, mass):
 
 def losses(model, pixels, actions, mask_weight, generator=None, initial=None, boundary_weight=0., sharing_weight=0.,
            both_ways=False, state=None, slot_cost_weight=0., latent_weight=0., world=None, world_weight=0.,
-           sigreg=None, sigreg_weight=.09, world_rollout=8, position_weight=0., world_detach=False):
+           sigreg=None, sigreg_weight=.09, world_rollout=8, position_weight=0., world_detach=False,
+           position_by_spread=False):
     """`state` (P38i): the last window's slots, positions and scales, detached; `actions` (B, T, 2) then holds the one
     before each frame. The terms include `carry`, this window's last slots, positions and scales, detached."""
     out = model(pixels, actions, generator, state=state, initial=initial, predictions=bool(latent_weight))
@@ -149,7 +150,7 @@ def losses(model, pixels, actions, mask_weight, generator=None, initial=None, bo
         between = actions if state is None else actions[:, 1:]        # the action between each pair of frames
         given = (slots.detach(), positions.detach(), mass.detach()) if world_detach else (slots, positions, mass)
         terms.update(world_losses(world, *given, between, sigreg, sigreg_weight, world_rollout, generator,
-                                  position_weight))        # P40b: detached, the world loss does not reshape the slots
+                                  position_weight, position_by_spread))        # P40b: detached, the world loss does not reshape the slots
         loss = loss+world_weight*terms['world']+terms['head']
     return loss, terms
 
@@ -218,7 +219,8 @@ def train(root, out, seed=0, overrides=None):
                              state=carried if cfg['carried'] else None, slot_cost_weight=cfg['slot_cost_weight'],
                              latent_weight=cfg['latent_weight'], world=world, world_weight=cfg['world_weight'],
                              sigreg=sigreg, sigreg_weight=cfg['sigreg_weight'], world_rollout=cfg['world_rollout'],
-                             position_weight=cfg['position_weight'], world_detach=cfg['world_detach'])
+                             position_weight=cfg['position_weight'], world_detach=cfg['world_detach'],
+                             position_by_spread=cfg['position_by_spread'])
         if cfg['carried']:
             carried = terms['carry']
         optimiser.zero_grad(set_to_none=True)
