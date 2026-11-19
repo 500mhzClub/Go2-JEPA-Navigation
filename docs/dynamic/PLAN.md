@@ -4169,6 +4169,13 @@ otherwise; about 35 minutes each; two GPU processes, at about 3% of memory each)
 **Amendment, 23:35:** in parallel each run took about 70 minutes (0.56 steps a second each, as they share the GPU),
 over the 45-minute limit. P41b was stopped at step 250 and is rerun after P41a, unchanged.
 
+**A check beside P41b (set out at 23:55, after P41a's miss):** P40f's per-slot model B, with pairing built in and
+L1, now also reads the slot's last vector and its masses over the history, so it can tell an obstacle slot from the
+agent and from spare slots (`pairing_check.py` with `MODELS=B KIND=1 LOSS=l1`). It runs as a second, light GPU process.
+- **If B then nears constant velocity** (obstacles at 8 steps, 5 px or less): pairing plus the kind plus L1 suffice,
+  and the predictor is what must change.
+- **If not:** something upstream (the slot states as inputs, or their history) blocks it, whatever the predictor.
+
 **After a pass:** the JEPA loss back into the encoder (joint training, not detached, the rebuild as the anchor) with
 the winning predictor and loss, read on the slot bars, obstacles first, and on the forecasts.
 
