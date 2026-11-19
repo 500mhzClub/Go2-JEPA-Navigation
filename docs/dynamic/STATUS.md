@@ -3862,3 +3862,39 @@ literature (memory: iterate, then literature).
 - **Why a slot can reach two objects 11 px apart:** the learned distance profile barely moved from its start
   (-d^2 / 128). At 11 px it is still only about -1, a down-weighting of e^-1.
 - **Next** (PLAN P38e): each slot's reach scaled by its own spread.
+
+## P38e: scaled reach puts slots on centre, but the first frame is held thinly and carried masks grow; stopped (19 November)
+
+P38e (PLAN: P38c round 1 plus each slot's reach scaled by its own spread) was stopped after its step-4,000 reading
+under the stop rule. It is the second failure in a row.
+
+| Step | Found (any slot) | Error | Identity | Held 8 | Agent | Count right (too many) | Slots in use a frame | Nearest slot, first / last frame |
+|---|---|---|---|---|---|---|---|---|
+| 500 | 17.3% (24.5%) | 0.53 | 49% | 3% | 13% | 5.5% (85%) | 5.6 | 0.78 / 4.63 px |
+| 1,000 | 24.1% (31.6%) | 0.52 | 50% | 9% | 17% | 3.4% (87%) | 5.7 | 0.40 / 3.35 px |
+| 2,000 | 29.9% (37.8%) | 0.49 | 56% | 12% | 29% | 4.9% (85%) | 5.2 | 0.36 / 2.46 px |
+| 4,000 | 20.9% (27.1%) | 0.57 | 58% | 3% | 18% | 3.7% (87%) | 5.0 | 0.77 / 3.25 px |
+
+- **What the scale fixed (step 2,000):**
+  - On the first frame each object's largest holder sat a median 0.36 px from its centre (P38c final: 1.45 px), 64%
+    within 1 px.
+  - No slot held objects more than 16 px apart.
+  - Found and the agent rose faster than in any earlier run.
+- **What went wrong** (`p38_edges.py`, labels only to locate the discs; windows rebuilt from frame s = 0):
+
+| Mask at the... | Leading part | Part covered at both frames | Trailing part (at s, not at t) |
+|---|---|---|---|
+| Frame t, P38e step 4,000 | 0.98 | 0.99 | 0.49 |
+| Frame s, P38e step 4,000 | 0.00 | 0.07 | 0.06 |
+| Frame t, P38c final | 0.93 | 0.94 | 0.01 |
+| Frame s, P38c final | 0.00 | 0.94 | 0.92 |
+
+- **In P38c each frame's masks covered its own discs and nothing else.** In P38e the first frame's masks almost
+  vanished: on the first frame a slot's scale starts at 8 px and three iterations shrank it below a disc. So
+  frame t's masks also covered where the discs had been at frame s, which is enough for the rebuilding, since
+  either frame's mask can remove frame s's disc.
+- **The carried masks therefore grow with the gap from frame s:** all slots' mass 208 px on frame 1 and 468 px on
+  frame 10, against about 114 px of disc. The scales grow with them (2.8 to 4.1 px), which loosens the reach. Held 8
+  steps fell to 3%.
+- **Next** (PLAN P38f, the third and last fix before the literature): rebuild in both directions, so that each
+  frame's masks must cover that frame's own discs.

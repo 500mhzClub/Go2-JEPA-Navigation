@@ -3168,6 +3168,12 @@ Two rounds at most, one change a round. If it fails, that is recorded and you de
 
 ### P38e. Each slot's reach scaled by its own spread (19 November, after P38d; set out before any run; run without waiting, as you asked)
 
+**Stopped 19 November after its step-4,000 reading: failed** (STATUS).
+- Positions on the first frame were the best yet (0.36 px from the centre at step 2,000).
+- But the first frame's masks almost vanished, and the carried frames' masks took over removing frame s's discs,
+  growing with the gap.
+- The second failure in a row.
+
 **Why.**
 - **What P38c and P38d measured:** half the slots in use held two or more objects, whose centres lay a median 11 px
   apart.
@@ -3205,6 +3211,37 @@ capabilities need this.
 - Soft sharing (P38c's other failure) is not touched.
 
 The second failure in a row would be counted if it fails.
+
+### P38f. Rebuilding in both directions (19 November, after P38e; set out before any run; the third fix before the literature)
+
+**Why.**
+- **What P38e measured:** with scaled reach, the first frame's masks almost vanished (0.07 on its own discs at step
+  4,000). Frame t's masks covered where frame s's discs had been as well as their own (0.49 there), since the
+  rebuilding of t from s lets either frame's mask remove s's disc. The carried masks grew with the gap (208 to 468
+  px a frame against 114 of disc), and the slots lost their objects.
+- **What P38c showed:** each frame's masks covered only that frame's own discs (0.92-0.94).
+- **The change:** frame s is also rebuilt from frame t, with the same masks. Each frame's masks must then cover
+  that frame's own discs to paste them, so neither frame can hand the other its work. The two directions are
+  treated alike, as P37's single mask network did by construction.
+
+**The one change** against P38e: the rebuilding loss is the mean of rebuilding t from s (as before) and s from t:
+F' <- (1 - M_t)(1 - M_s) F_t + M_s F_s, then the same decoder, against frame s. Everything else is as P38e, scaled
+reach included.
+
+**Capability tested, measures and bars:** as P38 (items 3 and 6, unchanged). Beside them, the edge, split, sharing
+and merge checks at steps 2,000 and 4,000 and on the final model.
+
+**Before and during the run:** unit tests, the CPU check, checkpoints every 500 steps, readings at 500, 1,000,
+2,000, 4,000, 6,000 and 8,000.
+
+**Length:** about 50 minutes plus 5 for the measures (the decoder runs twice; it is per-pixel and cheap).
+
+**What could defeat it, known beforehand:**
+- Soft sharing and merges (P38c's failures) are not touched by it.
+- The first frame's thin scale may persist for another reason.
+
+**If it fails,** that is the third failure in a row. I then stop iterating and go back to the literature from first
+principles before anything else is built (your instruction of 19 November).
 
 ## Compute and order
 
