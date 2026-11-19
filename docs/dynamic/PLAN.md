@@ -3416,6 +3416,66 @@ sharing and merge checks at steps 2,000 and 4,000 and on the final model.
 **If it fails,** that is the second failure since the review (P38g, P38h). I record it and come back to you with the
 results before anything else is built, since A and B were what you approved.
 
+### P38i. Slots trained as they are run: carried through whole episodes (approved 19 November, option 1 after P38h; set out before any run)
+
+**The measurement changes, by your decision of 19 November** ("continuously").
+- From P38i on, the bars (P38's item 6, values unchanged) are read on slots carried continuously through each
+  validation episode. Fresh slots start at the episode's frame 0 only, as a robot would run them.
+- The measures are taken at the same moments and frames as before. This is the bench's "whole episodes" row,
+  until now a diagnosis.
+- Fresh windows (the old reading) are reported beside.
+- **On this reading P38h scores found 11.3%,** against 79.1% on fresh windows. Its carried masks grow about 10% a
+  frame from frame 9 (STATUS), so its slots lose their objects by frame 16.
+
+**Why** (P38h's drift).
+- Training windows were 9 frames, so nothing ever asked the slots to stay right beyond 8 carried steps.
+- The measured horizon is now the whole episode (100 frames). Backpropagating through 100-frame windows would cost
+  about 11 times a step.
+
+**The one change** against P38h: training carries the slots as they are run (`carried=true`).
+- Each sweep draws 16 episodes and walks them from frame 0 in 11 consecutive windows of 9 frames (frames 0-8,
+  9-17, up to 90-98).
+- Each window's slots continue from the last window's final slots, positions and scales. The carry uses the action
+  between them, and the gradient is cut at the boundary (truncated backpropagation through time).
+- Fresh slots start only at an episode's frame 0.
+- Each window is rebuilt from its own first frame as before, with moving layers, both ways.
+- A step costs the same as before. Everything else is as P38h.
+
+**What it should show if it works:**
+- The slots' total mask stays flat across the episode, against P38h's 80 px at frames 1-9 and 1,400 px at frames
+  50-99.
+- Found holds from frame 10 on.
+- The carried reading approaches P38h's fresh-window one (found 79%, identity 86%).
+
+**Capability tested, measures and bars:** as P38 (items 3 and 6, values unchanged), now read on continuously carried
+slots. None of the three directly, but all three need it: a world model's slots have to stay on their objects for as
+long as it runs.
+- Beside the bars: fresh windows, found and the slots' total mask by part of the episode, and the edge, split,
+  sharing and merge checks at steps 2,000 and 4,000 and on the final model.
+
+**Before and during the run:**
+- Unit tests: a sweep walks an episode in whole windows from frame 0; a carried window continues the last slots,
+  with no gradient into them.
+- The CPU check on a carried window, with the noise off and the warp's displacement detached as in P38h:
+  - The loss is equal on both devices, and every gradient agrees within 8.2e-4.
+  - Only the fresh-slot draw (`mu`, `log_sigma`) gets no gradient, as expected in a carried window.
+- A 50-step smoke across four sweeps.
+- A new checker (`outputs/learned_slots/diagnosis/p38i_checks.py`), tried on P38h's step 8,000. It reproduced the
+  fresh-window reading (found 81.3%), and carried it read found 13.4%.
+- Checkpoints every 500 steps, readings at 500, 1,000, 2,000, 4,000, 6,000 and 8,000, and the stop rule.
+
+**Length:** 0.59 s a step as P38h, so about 98 minutes plus 3 for the measures. That is past 45 minutes for the
+reason every P38 rung gave: 10,000 steps, so the readings compare.
+
+**What could defeat it, known beforehand:**
+- Only 1 window in 11 starts fresh, so the first frame's binding gets an eleventh of the practice it had. P38h's
+  weakest frame was the first (found 68%).
+- Consecutive steps see the same 16 episodes, so the gradients are correlated within a sweep.
+- The boundary pair (the last frame of one window to the first of the next) is never rebuilt.
+- P38h's duplicates (two slots on one disc) are not touched: that is option 2, next if this fails.
+
+**If it fails,** option 2 (a MESH step normalised per pixel, approved with this one) is set out here before its run.
+
 ## Compute and order
 
 | Phase | Compute |

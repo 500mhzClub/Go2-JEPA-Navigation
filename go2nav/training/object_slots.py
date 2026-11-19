@@ -9,6 +9,11 @@ masks' mean over the window's frames (P37's weight), plus `boundary_weight` time
 P38c round 2), plus `sharing_weight` times each pixel's sharing between slots (`sharing`, P38d). Adam with warm-up then cosine, gradients clipped at `clip`,
 float32, on the GPU. DIR/checkpoint.pt every `checkpoint_every` steps (rerunning resumes); at the end DIR/slots.pt.
 No labels are read: only the frames and the actions.
+
+With `carried` (P38i), the slots are trained as they are run and measured, carried through whole episodes: each sweep
+draws `batch` episodes and walks them from frame 0 in consecutive windows of `window` frames (`sweep`), each window's
+slots continuing from the last window's (detached at the boundary: truncated backpropagation through time), fresh
+slots only at an episode's frame 0. A step costs the same as a drawn window; on resuming, a new sweep starts.
 """
 import argparse
 import json
@@ -27,8 +32,14 @@ from go2nav.training.balls import schedule, to_pixels
 DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., mask_weight=.02, boundary_weight=0.,
                 sharing_weight=0., both_ways=False,
                 in_use_px=14.,
+                carried=False,
                 log_every=250, checkpoint_every=2000, keep_checkpoints=False, memory_fraction=.5, policy='interactive',
                 model={})
+
+
+def sweep(length, window):
+    """P38i: the first frames of an episode's consecutive windows, from frame 0, while a whole window fits."""
+    return list(range(0, length-window+1, window))
 
 
 def windows(frames, actions, e, s, length):
@@ -58,8 +69,10 @@ def sharing(masks, eps=1e-8):
 
 
 def losses(model, pixels, actions, mask_weight, generator=None, initial=None, boundary_weight=0., sharing_weight=0.,
-           both_ways=False):
-    slots, positions, attention, mass = model(pixels, actions, generator, initial=initial)
+           both_ways=False, state=None):
+    """`state` (P38i): the last window's slots, positions and scales, detached; `actions` (B, T, 2) then holds the one
+    before each frame. The terms include `carry`, this window's last slots, positions and scales, detached."""
+    slots, positions, attention, mass = model(pixels, actions, generator, state=state, initial=initial)
     masks = model.masks(slots, positions, attention)
     mass = masks[:, :, 1:].sum(-1)
     rebuild_with = model.rebuild if model.config.rebuild == 'paste' else (            # P38h: moving layers
@@ -71,7 +84,8 @@ def losses(model, pixels, actions, mask_weight, generator=None, initial=None, bo
         rebuilt, m = rebuild_with(pixels, masks)
         rebuild = F.mse_loss(rebuilt, pixels[:, 1:].float())
     cover = m.mean()
-    terms = dict(rebuild=rebuild, cover=cover, mass=mass, positions=positions)
+    terms = dict(rebuild=rebuild, cover=cover, mass=mass, positions=positions,
+                 carry=(slots[:, -1].detach(), positions[:, -1].detach(), getattr(model, 'last_scales', None)))
     loss = rebuild+mask_weight*cover
     if boundary_weight:
         terms['boundary'] = boundary(masks, model.config.size)
@@ -112,13 +126,26 @@ def train(root, out, seed=0, overrides=None):
                                               indent=1))
     log, started = metrics.open('a'), time.time()
     model.train()
+    starts, at, carried = sweep(length, cfg['window']), None, None      # P38i: the sweep's place and the slots carried
     while step < cfg['steps']:
         g = torch.Generator(device=device).manual_seed(run_seed*10_000_000+step)
-        e = torch.randint(0, episodes, (cfg['batch'],), generator=g, device=device)
-        s = torch.randint(0, length-cfg['window']+1, (cfg['batch'],), generator=g, device=device)
-        pixels, acts = windows(frames, actions, e, s, cfg['window'])
+        if not cfg['carried']:
+            e = torch.randint(0, episodes, (cfg['batch'],), generator=g, device=device)
+            s = torch.randint(0, length-cfg['window']+1, (cfg['batch'],), generator=g, device=device)
+            pixels, acts = windows(frames, actions, e, s, cfg['window'])
+        else:
+            at = 0 if at is None or at+1 >= len(starts) else at+1
+            if at == 0:                                    # a new sweep: new episodes, fresh slots at frame 0
+                e, carried = torch.randint(0, episodes, (cfg['batch'],), generator=g, device=device), None
+            s = torch.full_like(e, starts[at])
+            pixels, acts = windows(frames, actions, e, s, cfg['window'])
+            if carried is not None:                        # the action before each frame, the first from the last window
+                acts = torch.cat((actions[e, s-1][:, None], acts), 1)
         loss, terms = losses(model, pixels, acts, cfg['mask_weight'], g, boundary_weight=cfg['boundary_weight'],
-                             sharing_weight=cfg['sharing_weight'], both_ways=cfg['both_ways'])
+                             sharing_weight=cfg['sharing_weight'], both_ways=cfg['both_ways'],
+                             state=carried if cfg['carried'] else None)
+        if cfg['carried']:
+            carried = terms['carry']
         optimiser.zero_grad(set_to_none=True)
         loss.backward()
         norm = torch.nn.utils.clip_grad_norm_(model.parameters(), cfg['clip'])

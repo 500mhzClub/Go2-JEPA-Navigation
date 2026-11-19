@@ -349,3 +349,25 @@ def test_moving_layers_pass_the_gradient_to_positions_and_learn_everywhere():
     dead = [n for n, p in model.named_parameters() if p.grad is None or not torch.isfinite(p.grad).all()
             or float(p.grad.abs().max()) == 0]
     assert not dead, dead
+
+
+def test_a_sweep_walks_an_episode_in_whole_windows_from_frame_0():
+    from go2nav.training.object_slots import sweep
+    assert sweep(100, 9) == list(range(0, 91, 9)) and sweep(9, 9) == [0] and sweep(20, 9) == [0, 9]
+
+
+def test_carried_windows_continue_the_last_slots_and_cut_the_gradient():
+    from dataclasses import replace
+    torch.manual_seed(0)
+    model = ObjectSlots(replace(SMALL, masks='attention', decoder_kernel=1, scale_locality=True, scale_init_px=4.,
+                                assignment='mesh', rebuild='move'))
+    pixels, actions = window(t=8)
+    first, second = (pixels[:, :4], actions[:, :3]), (pixels[:, 4:], actions[:, 3:])        # actions: 3 + 4
+    _, terms = losses(model, *first, .02, torch.Generator().manual_seed(0), both_ways=True)
+    carry = terms['carry']
+    assert all(x is not None and not x.requires_grad for x in carry)
+    loss, terms2 = losses(model, *second, .02, torch.Generator().manual_seed(1), both_ways=True, state=carry)
+    loss.backward()
+    whole = model(pixels, actions, torch.Generator().manual_seed(0))[1]
+    assert terms2['positions'].shape == (2, 4, 3, 2) and torch.isfinite(loss)
+    assert not torch.allclose(terms2['positions'][:, 0], whole[:, 0])       # continued, not started fresh
