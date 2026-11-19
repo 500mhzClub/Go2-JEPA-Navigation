@@ -40,6 +40,7 @@ DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., 
                 in_use_px=14.,
                 carried=False, slot_cost_weight=0., start_from=None, start_allow=(), latent_weight=0.,
                 world_weight=0., world={}, world_lr=3e-4, world_rollout=8, sigreg_weight=.09, sigreg_projections=128,
+                position_weight=0.,
                 log_every=250, checkpoint_every=2000, keep_checkpoints=False, memory_fraction=.5, policy='interactive',
                 model={})
 
@@ -113,7 +114,7 @@ def latent_loss(forecast, slots, positions, mass):
 
 def losses(model, pixels, actions, mask_weight, generator=None, initial=None, boundary_weight=0., sharing_weight=0.,
            both_ways=False, state=None, slot_cost_weight=0., latent_weight=0., world=None, world_weight=0.,
-           sigreg=None, sigreg_weight=.09, world_rollout=8):
+           sigreg=None, sigreg_weight=.09, world_rollout=8, position_weight=0.):
     """`state` (P38i): the last window's slots, positions and scales, detached; `actions` (B, T, 2) then holds the one
     before each frame. The terms include `carry`, this window's last slots, positions and scales, detached."""
     out = model(pixels, actions, generator, state=state, initial=initial, predictions=bool(latent_weight))
@@ -147,7 +148,7 @@ def losses(model, pixels, actions, mask_weight, generator=None, initial=None, bo
     if world is not None and world_weight:           # P40: the JEPA world model on the slots, trained jointly
         between = actions if state is None else actions[:, 1:]        # the action between each pair of frames
         terms.update(world_losses(world, slots, positions, mass, between, sigreg, sigreg_weight, world_rollout,
-                                  generator))
+                                  generator, position_weight))
         loss = loss+world_weight*terms['world']+terms['head']
     return loss, terms
 
@@ -215,7 +216,8 @@ def train(root, out, seed=0, overrides=None):
                              sharing_weight=cfg['sharing_weight'], both_ways=cfg['both_ways'],
                              state=carried if cfg['carried'] else None, slot_cost_weight=cfg['slot_cost_weight'],
                              latent_weight=cfg['latent_weight'], world=world, world_weight=cfg['world_weight'],
-                             sigreg=sigreg, sigreg_weight=cfg['sigreg_weight'], world_rollout=cfg['world_rollout'])
+                             sigreg=sigreg, sigreg_weight=cfg['sigreg_weight'], world_rollout=cfg['world_rollout'],
+                             position_weight=cfg['position_weight'])
         if cfg['carried']:
             carried = terms['carry']
         optimiser.zero_grad(set_to_none=True)
@@ -233,8 +235,8 @@ def train(root, out, seed=0, overrides=None):
                 sharing=round(float(terms['sharing'].detach()), 6) if 'sharing' in terms else None,
                 slot_cost=round(float(terms['slot_cost'].detach()), 4) if 'slot_cost' in terms else None,
                 latent=round(float(terms['latent'].detach()), 5) if 'latent' in terms else None,
-                **({k: round(float(terms[k].detach()), 5) for k in ('world', 'pred', 'rollout', 'sigreg', 'head')}
-                   if 'world' in terms else {}),
+                **({k: round(float(terms[k].detach()), 5) for k in ('world', 'pred', 'rollout', 'sigreg', 'head', 'position')
+                    if k in terms} if 'world' in terms else {}),
                 in_use=round(float((mass >= cfg['in_use_px']).float().sum(-1).mean()), 3),
                 largest_px=round(float(mass.max(-1).values.mean()), 2),
                 profile=[round(float(v), 3) for v in model.attention.profile.detach()[::8]],

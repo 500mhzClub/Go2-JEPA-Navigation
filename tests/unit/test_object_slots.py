@@ -530,3 +530,21 @@ def test_the_slot_world_model_starts_as_a_copy_and_trains_jointly_with_the_slots
     assert model.encoder_mlp[1].weight.grad.abs().sum() > 0                     # joint: the world loss reaches the slots
     assert world.pred_proj.net[-1].weight.grad.abs().sum() > 0 and world.head[0].weight.grad.abs().sum() > 0
     assert world.predictor.space_embedding.grad is None                          # slots are a set
+
+
+def test_the_position_term_reads_own_and_future_positions_and_trains_the_predictor():
+    from dataclasses import replace
+    from go2nav.models.lewm import SIGReg
+    from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, world_losses
+    torch.manual_seed(0)
+    model = ObjectSlots(replace(SMALL, masks='attention', decoder_kernel=1, scale_locality=True, scale_init_px=4.,
+                                assignment='mesh', rebuild='move', state_size=1.))
+    world = SlotWorldModel(SlotWorldConfig(slot_dim=16, slots=3, size=16, width=32, latent=16, hidden=32, history=3,
+                                           depth=1, heads=2, head_dim=8, mlp=32))
+    pixels, actions = window(t=6)
+    slots, positions, _, mass = model(pixels, actions, torch.Generator().manual_seed(1))
+    off = world_losses(world, slots, positions, mass, actions, SIGReg(num_proj=8), .09, 3)
+    on = world_losses(world, slots, positions, mass, actions, SIGReg(num_proj=8), .09, 3, position_weight=1.)
+    assert 'position' not in off and float(on['position']) > 0
+    on['position'].backward()
+    assert world.place[0].weight.grad.abs().sum() > 0 and world.predictor.layers[0].adaLN_modulation[-1].weight.grad is not None

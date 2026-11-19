@@ -14,6 +14,11 @@ tokens made from P38h's learned slots in place of a colour detector's crops:
   slots, so perception and world model are trained together; the slots' own rebuilding stays as the anchor.
 - **A position head** (`head`) reads each token's position, trained on detached tokens (a probe: it changes nothing
   upstream), so forecasts can be scored and planned with in pixels.
+- **A position term** (P40b, `position_weight`): a decoder (`place`) trained with the world model must read the slots'
+  own positions from the real tokens and their own future positions from the predicted ones (teacher-forced and
+  rolled out), the same decoder for both. The token loss alone did not ask for position: P40's predictor learned the
+  agent's motion but added nothing for the obstacles'. The targets are the slots' own positions, without gradient and
+  weighted by mass: self-supervised, no labels.
 """
 from dataclasses import asdict, dataclass
 import math
@@ -74,6 +79,7 @@ class SlotWorldModel(nn.Module):
         nn.init.zeros_(self.pred_proj.net[-1].weight)                # residual: starts as a copy of the last frame
         nn.init.zeros_(self.pred_proj.net[-1].bias)
         self.head = nn.Sequential(nn.Linear(c.latent, 256), nn.GELU(), nn.Linear(256, 2))
+        self.place = nn.Sequential(nn.Linear(c.latent, 256), nn.GELU(), nn.Linear(256, 2))   # P40b, trained jointly
         self.register_buffer('scales', math.pi*2.**torch.arange(c.frequencies), persistent=False)
 
     def position_features(self, xy, held):
@@ -106,7 +112,8 @@ class SlotWorldModel(nn.Module):
         return torch.cat(predicted, dim=1)
 
 
-def world_losses(world, slots, positions, mass, actions, sigreg, lam, rollout_steps, generator=None):
+def world_losses(world, slots, positions, mass, actions, sigreg, lam, rollout_steps, generator=None,
+                 position_weight=0.):
     """Q3's objective on slot tokens over a window of T >= history + rollout_steps frames: `pred` (teacher-forced over
     the history), `rollout` (the next `rollout_steps` frames rolled out), each slot's squared error weighted by the
     mass it holds in the target frame; `sigreg` on every token; `world` = pred + rollout + lam x sigreg. `head`: the
@@ -124,6 +131,13 @@ def world_losses(world, slots, positions, mass, actions, sigreg, lam, rollout_st
                  rollout=weighted(rolled, z[:, n:n+rollout_steps], w[:, n:n+rollout_steps]),
                  sigreg=sigreg(z.float().flatten(1, 2).transpose(0, 1), generator))
     terms['world'] = terms['pred']+terms['rollout']+lam*terms['sigreg']
+    if position_weight:                  # P40b: the slots' own (future) positions read from real and predicted tokens
+        size, own = world.config.size, positions.detach()
+        terms['position'] = (weighted(world.place(z)/size, own/size, w)
+                             + weighted(world.place(pred)/size, own[:, 1:n+1]/size, w[:, 1:n+1])
+                             + weighted(world.place(rolled)/size, own[:, n:n+rollout_steps]/size,
+                                        w[:, n:n+rollout_steps]))/3
+        terms['world'] = terms['world']+position_weight*terms['position']
     guess = world.head(z.detach())
     terms['head'] = weighted(guess/world.config.size, positions.detach()/world.config.size, w)
     return terms

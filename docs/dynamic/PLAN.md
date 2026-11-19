@@ -3958,6 +3958,50 @@ P38 rung gave: 10,000 steps, so the readings compare. The stop rule applies once
 
 **Then option 2,** Q4's latent constant-velocity prior in P40's predictor, set out here before its run.
 
+### P40b. A position term in the world model's loss (approved 19 November, in place of Q4's token prior; set out before any run)
+
+**Why** (P40's diagnosis, STATUS):
+- P40's predictor learned the agent's motion: a probe on its 8-step forecast reads 4.95 px, against 8.25 for the
+  current token alone.
+- It added almost nothing for the obstacles (8.19 against 8.41, while constant velocity reaches 4.05). Its gains in
+  token space were in parts of the token other than position: the token loss never asks for position.
+- Q4's token-space constant-velocity prior was approved, then set aside before building. In P40's token space
+  constant velocity is far worse than holding still (7.44 against 3.03 token distance at 8 steps), because tokens
+  depend nonlinearly on position.
+
+**The one change** against P40: a position term in the world loss (`position_weight`).
+- A decoder trained with the world model (`place`) must read the slots' own positions from the real tokens, and
+  their own future positions from the predicted tokens, teacher-forced and rolled 8 steps out. The same decoder
+  serves both, so a forecast has to stay readable and say where each slot will be.
+- The targets are the slots' own positions, without gradient and weighted by mass: self-supervised, no labels.
+- **Weights, by the balance rule before the run** (`p40b_balance.py`, 6 batches at P38h's start):
+  - the position term at 0.141, equal to the token prediction terms at the start (0.049 against 0.349);
+  - the whole world loss at 0.0102, equal to the rebuilding at the start (0.758 against 0.0077).
+- Everything else is P40's: P38h's start, the bounded state, Q3's predictor, SIGReg 0.09, 11-frame windows, 4e-5 for
+  the slots and 3e-4 for the world model, 10,000 steps, checkpoints every 500.
+
+**Measures and bars** (P40's, unchanged):
+- The slot bars on carried slots.
+- The forecasts (`eval.slot_forecasts --fit-head`), read against the run's own baselines: the agent at 8 steps
+  under both holding still and constant velocity; the obstacles at 8 steps under constant velocity.
+- The forecast probe beside them (`p40_forecast_probe.py`: the rolled-out token against the current token), on the
+  best checkpoint.
+
+**Read against P40a** (the ablation, running): if P40a shows that the bounded fine-tune itself slips after about
+2,000 steps, the best checkpoint, not the last, is the one compared.
+
+**Before the run:**
+- 33 unit tests pass. The new one checks that the term reads real and predicted tokens and trains the predictor.
+- The CPU check with the position term: the loss and the world term are equal on both devices, and the gradients
+  agree within 1.3e-3.
+
+**Length:** about 2 hours, as P40. It starts automatically when P40a finishes (a watcher).
+
+**What could defeat it, known beforehand:**
+- The position term's gradient also reaches the slots and could pull them towards predictable positions.
+- Constant velocity remains a strong prior for straight-moving obstacles. Beating it needs the bounces and the
+  responses to the agent.
+
 ## Compute and order
 
 | Phase | Compute |
