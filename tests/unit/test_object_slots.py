@@ -171,3 +171,19 @@ def test_the_boundary_charges_a_split_disc_and_not_a_shared_pair():
     one_each = boundary(masks(disc(4, 4), disc(11, 11)), 16)
     both_in_one = boundary(masks(disc(4, 4)+disc(11, 11), empty), 16)
     assert split > whole and torch.isclose(one_each, both_in_one)
+
+
+def test_the_sharing_cost_charges_soft_sharing_only():
+    import math
+    from go2nav.training.object_slots import sharing
+    disc, other, none = torch.zeros(64), torch.zeros(64), torch.zeros(64)
+    disc[:10], other[30:40] = 1., 1.
+    def masks(*slots):
+        a = torch.stack(slots)
+        return torch.cat(((1-a.sum(0, keepdim=True)).clamp(0, 1), a))[None, None]
+    whole = sharing(masks(disc, none))
+    halves = sharing(masks(disc*.5, disc*.5))
+    merged = sharing(masks(disc+other, none, none))
+    separate = sharing(masks(disc, other, none))
+    assert float(whole) < 1e-6 and float(merged) < 1e-6 and float(separate) < 1e-6
+    assert math.isclose(float(halves), math.log(2)*10/64, rel_tol=1e-4)
