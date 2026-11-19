@@ -3668,6 +3668,11 @@ carried slots). The checks and the drift measure at the end, and at steps 2,000 
 **If it fails,** I record it and come back to you. The next candidate is SAVi's 2 attention iterations a carried frame,
 for the late loss.
 
+**Round 1 closed 19 November: stopped at step 2,000** (STATUS).
+- CMA parted the duplicates: one slot to each object at frame 0, against 2.3.
+- But my extension of it to the position step let carried positions run away out of the frame.
+- Separately, P38k's late loss is measured: its scales grow from about 1 to 15 px by frame 59.
+
 ## Compute and order
 
 | Phase | Compute |

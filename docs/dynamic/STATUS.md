@@ -4264,3 +4264,47 @@ frame 20, 1.7 at frame 50 and 1.0 at frame 99. After frame 50 every slot holds a
 
 **P38k closes after both rounds, failed.** The best carried slots so far. B (CMA, for the duplicates) follows, as the
 choice of A said: "CMA comes next if duplicates remain".
+
+## P38l: CMA parts the duplicates, but my extension of it to positions lets them run away; stopped at step 2,000 (19 November)
+
+P38l (PLAN: P38k round 2 with competition-modulated aggregation, α = 0.5) was launched at 14:43 and stopped by hand
+after its step-2,000 reading (the stop rule).
+
+| Step | Found, carried | Identity, carried | Held 8, carried | In use a frame, carried | Found, fresh | Held 8, fresh | Count right, fresh |
+|---|---|---|---|---|---|---|---|
+| 500 | 11.4% | 64% | 30% | 6.47 | 68.9% | 64% | 63% |
+| 1,000 | 14.0% | 75% | 45% | 6.19 | 71.4% | 76% | 68% |
+| 2,000 | 19.0% | **85%** | **59%** | 6.31 | 72.3% | **86%** | **70%** |
+| P38k round 2, step 2,000 | **28.3%** | 74% | 50% | 3.73 | 69.7% | 78% | 37% |
+
+**Slots within 3 px of an object at step 2,000** (`p38i_drift.py`; of 8, objects 2.9):
+
+| Frame | 0 | 1 | 3 | 10 | 20 | 50 |
+|---|---|---|---|---|---|---|
+| P38l | **2.9 (1.0 an object, 26 px each)** | 4.2 | 4.7 | 3.3 | 2.6 | 0 |
+| P38k round 2 (step 2,000) | 5.7 (1.9) | 6.4 | 6.4 | 6.4 | 6.0 | 1.2 |
+
+**Positions and scales carried** (`p38l_scales.py`, 40 episodes, step 2,000):
+
+| Frame | 9 | 19 | 29 | 39 | 59 |
+|---|---|---|---|---|---|
+| P38l: a slot's position to its attention's centre of mass (median) | 0.04 px | 72 px | 9,218 px | 204,748 px | 2.5 x 10^8 px |
+| P38l: scale (median) | 0.9 px | 32 (the cap) | 32 | 32 | 32 |
+| P38k round 2: position to centre of mass | 0.00 px | 0.00 | 0.00 | 0.00 | 0.00 |
+| P38k round 2: scale (median; 90th percentile) | 1.1 (1.4) px | 1.2 (1.6) | 1.5 (8.3) | 6.6 (15.6) | 15.2 (18.5) |
+
+**What it showed:**
+- **CMA parts the duplicates.** At frame 0, one slot to each object (26 px each), against P38k's 2.3. Identity and
+  held 8 steps carried are the best of any run at step 2,000.
+- **But the positions run away, and the cause is my extension.**
+  - Dual-State applies CMA to each slot's vector only. I also damped each position's step towards its centre of
+    mass.
+  - A damped position is no longer corrected to its centre of mass each frame, so the forecast's errors pile up and
+    positions leave the frame (2.5 x 10^8 px by frame 59).
+  - The forecast block attends across all slots, so its oversized position inputs disrupt every slot. The scales hit
+    their cap, and the masks grow (1,018 px over frames 50-99).
+- **P38k round 2's late loss is now measured too:** its scales grow from about 1 px to 15 px between frames 29 and
+  59, so its slots widen until they lose their objects. That is the feedback through each slot's own spread that
+  P38e found.
+
+**P38l round 1 failed, through my implementation.** Back to you.
