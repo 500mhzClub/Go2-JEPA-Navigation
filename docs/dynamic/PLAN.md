@@ -4084,6 +4084,31 @@ size, through one linear layer in and out. It is residual and starts as a copy.
 **Closed 19 November: the fourth miss** (STATUS). For obstacles the direct forecast is 8.57 px at 8 steps against
 8.33 from the current state, and 1.36 at 1 step against hold still's 1.24. Stopped to reassess.
 
+### P40e. A check: can the predictor pair a slot with itself across frames? (approved 19 November, "Check, then OCVP-style JEPA"; set out before the run)
+
+**Capability tested:** 3, how obstacles move on their own.
+
+**Why.** In four tests the predictor learned only motion that its own frame explains (the action moving the agent),
+never motion that needs the same slot's previous frame. This check takes everything else away.
+
+**The check** (`outputs/learned_slots/diagnosis/pairing_check.py`, about 15 minutes):
+- **Data.** The inputs are only P38h's bounded slots' own positions, carried through 600 training episodes: no slot
+  vectors and no labels. They are scored against the truth on 200 validation episodes, at P33's moments, 8 steps
+  rolled out, read directly.
+- **Two models on the same data and loss** (8 steps rolled out from 3 frames of history, mass-weighted, 3,000 steps):
+  - **A, Q3's predictor:** 4 blocks, width 128, block-causal, the slot identity on, AdaLN on actions, residual.
+  - **B, pairing built in:** a per-slot MLP on that slot's own last 3 positions and actions (OCVP's temporal idea in
+    its simplest form, with no relations).
+- The GPU is checked against the CPU on one batch first.
+
+**What each outcome means** (obstacles at 8 steps; constant velocity is 3.4-4.6 px, the current state about 8.3 px):
+
+| A | B | Meaning |
+|---|---|---|
+| Fails (about 8 px) | Near constant velocity (5 px or less) | **Pairing confirmed** as the bottleneck: the OCVP-style rung follows (its bars set out first). |
+| Fails | Fails | Not pairing: the slots' positions themselves are the problem. Reassess. |
+| Succeeds | Succeeds | Position is pairable once the slot vector is gone, so the vector drowns it in the input. Reassess. |
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
