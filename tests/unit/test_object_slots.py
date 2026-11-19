@@ -382,3 +382,17 @@ def test_the_slot_cost_charges_a_split_disc_and_not_an_empty_slot():
     mass = halves.clone().requires_grad_(True)
     slot_cost(mass).backward()
     assert float(mass.grad[0, 0, 0]) > 0 and float(mass.grad[0, 0, 2]) > float(mass.grad[0, 0, 0])   # empty: steepest
+
+
+def test_start_from_loads_a_trained_run_with_the_same_settings_only(tmp_path):
+    from dataclasses import replace
+    import pytest
+    from go2nav.training.object_slots import start_from
+    torch.manual_seed(0)
+    trained = ObjectSlots(SMALL)
+    torch.save(dict(config=SMALL.to_dict(), model=trained.state_dict(), step=7), tmp_path/'slots.pt')
+    fresh = ObjectSlots(SMALL)
+    assert start_from(fresh, tmp_path/'slots.pt') == 7
+    assert all(torch.equal(a, b) for a, b in zip(fresh.state_dict().values(), trained.state_dict().values()))
+    with pytest.raises(ValueError):
+        start_from(ObjectSlots(replace(SMALL, iterations=2)), tmp_path/'slots.pt')

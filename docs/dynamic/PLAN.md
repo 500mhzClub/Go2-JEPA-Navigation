@@ -3560,6 +3560,48 @@ the readings compare.
 **If it fails,** I record it and come back to you with the slot curriculum (SlotCurri) and the frozen-encoder probe
 as the next options.
 
+### P38k. Bind first, then carry: P38i's training started from P38h's model (approved 19 November, option A of docs/REVIEW_2026-11-19_second.md; set out before any run)
+
+**Why** (the second review, section 2, measured):
+- **P38i** trained carried slots from scratch. They never learned to bind: right after frame 0 they left the objects
+  (3.8 slots near objects, then 1.0), and all 8 shared the discs' pixels evenly. That is SAVi's degenerate regions.
+- **P38h**, trained on fresh windows, binds: found 79% on fresh windows, with 6.6-7.2 of its slots on objects. But
+  carried past its 9-frame window its masks grow without bound (found 11% carried).
+- **SAVi's own recipe:** learn on short clips, run on long ones.
+
+**The one change** against P38i: training starts from P38h's final model (`start_from`, its `slots.pt`), not from
+scratch.
+- The model settings are the same and checked on loading.
+- The optimiser and the schedule start afresh: 1,000 steps of warm-up from zero, then cosine over 10,000 steps.
+- Everything else is P38i: carried training through whole episodes, moving layers, MESH, both directions, no slot
+  cost.
+- Taken with P38h, this is two stages: 10,000 steps on fresh windows, then 10,000 carried.
+
+**What it should show if it works:**
+- P38h's binding kept (slots on objects from frame 0) and P38i's flat masks across the episode.
+- The carried reading rising towards P38h's fresh-window one (found 79%, identity 86%).
+- P38h's duplicates will probably remain (2.3 slots an object). Option B (CMA) is for them.
+
+**Capability tested, measures and bars:** as P38i (P38's items 3 and 6, values unchanged, read on continuously
+carried slots). The checks at steps 2,000 and 4,000 and on the final model, plus the drift measure
+(`p38i_drift.py`).
+
+**Before and during the run:**
+- A unit test: the start loads only a run with the same settings. 25 tests pass.
+- **The CPU check is not repeated:** no new computation, only a loaded start; P38i's carried path passed it.
+- A 44-step smoke from P38h's start: its logged windows, at the ends of episodes, begin from P38h's drifted masks
+  (300-450 px a slot), which is what this training must correct.
+- Readings at 500, 1,000, 2,000, 4,000, 6,000 and 8,000, and the stop rule.
+
+**Length:** about 98 minutes plus 3, past 45 for the reason every P38 rung gave.
+
+**What could defeat it, known beforehand:**
+- The fresh warm-up climbs to the full learning rate (4e-4) by step 1,000, and that may knock P38h's binding loose.
+- One window in eleven starts fresh, so the first frame's binding gets less practice than in P38h.
+- Duplicates (above).
+
+**If it fails,** B (CMA, approved with A in the review's order) is set out here before its run.
+
 ## Compute and order
 
 | Phase | Compute |

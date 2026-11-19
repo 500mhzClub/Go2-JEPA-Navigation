@@ -15,6 +15,7 @@ With `carried` (P38i), the slots are trained as they are run and measured, carri
 draws `batch` episodes and walks them from frame 0 in consecutive windows of `window` frames (`sweep`), each window's
 slots continuing from the last window's (detached at the boundary: truncated backpropagation through time), fresh
 slots only at an episode's frame 0. A step costs the same as a drawn window; on resuming, a new sweep starts.
+`start_from` (P38k) begins from a trained run's slots.pt (the same model settings), the optimiser afresh.
 """
 import argparse
 import json
@@ -33,7 +34,7 @@ from go2nav.training.balls import schedule, to_pixels
 DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., mask_weight=.02, boundary_weight=0.,
                 sharing_weight=0., both_ways=False,
                 in_use_px=14.,
-                carried=False, slot_cost_weight=0.,
+                carried=False, slot_cost_weight=0., start_from=None,
                 log_every=250, checkpoint_every=2000, keep_checkpoints=False, memory_fraction=.5, policy='interactive',
                 model={})
 
@@ -41,6 +42,16 @@ DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., 
 def sweep(length, window):
     """P38i: the first frames of an episode's consecutive windows, from frame 0, while a whole window fits."""
     return list(range(0, length-window+1, window))
+
+
+def start_from(model, path):
+    """P38k: a trained run's slots.pt as the starting point (its model settings must be this run's); the optimiser
+    and schedule start afresh."""
+    state = torch.load(path, map_location='cpu', weights_only=False)
+    if state['config'] != model.config.to_dict():
+        raise ValueError(f'{path} was trained with other model settings')
+    model.load_state_dict(state['model'])
+    return state.get('step')
 
 
 def windows(frames, actions, e, s, length):
@@ -122,6 +133,8 @@ def train(root, out, seed=0, overrides=None):
     frames = torch.from_numpy(frames).to(device)
     actions = torch.from_numpy(labels['actions'].astype(np.float32)).to(device)
     episodes, length = frames.shape[:2]
+    if cfg['start_from'] and not (out/'checkpoint.pt').exists():     # P38k: bind first (a fresh-window run), then carry
+        start_from(model, cfg['start_from'])
     optimiser = torch.optim.Adam(model.parameters(), lr=cfg['lr'])
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimiser, schedule(cfg['warmup'], cfg['steps']))
     step, checkpoint, metrics = 0, out/'checkpoint.pt', out/'metrics.jsonl'
