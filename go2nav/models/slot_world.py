@@ -8,7 +8,9 @@ tokens made from P38h's learned slots in place of a colour detector's crops:
   projectors use LayerNorm, not LeWM's BatchNorm: empty slots would set BatchNorm's statistics (P28's trap).
 - **The predictor** is Q3's (`models.lewm.ARPredictor`): 4 blocks, width 128, block-causal over 3 history frames,
   every token conditioned on its frame's action by AdaLN-zero, and residual (it starts as a copy of the last frame).
-  Its per-token-index embedding is switched off: slots are a set, and a slot's index means nothing across episodes.
+  Its per-token-index embedding was switched off in P40-P40b (slots are a set); P40c (`slot_identity`) restores
+  it, since within an episode a slot's index is its identity and the predictor must pair a slot with itself across
+  frames: without it the red agent was paired by its look, the identical obstacles could not be.
 - **The objective** (`world_losses`) is Q3's (LeWM's): teacher-forced and rolled-out squared error, plus SIGReg on the
   tokens. Each slot's error is weighted by the mass it holds, so empty slots do not count. The gradient reaches the
   slots, so perception and world model are trained together; the slots' own rebuilding stays as the anchor.
@@ -46,6 +48,8 @@ class SlotWorldConfig:
     mlp: int = 256
     action_dim: int = 2
     held_px: float = 1.           # a slot holds something from one pixel's mass (the image's own unit)
+    slot_identity: bool = False   # P40c: keep Q3's learned per-slot-index embedding: within an episode a slot's index is
+                                  # its identity (the tracker carries it), so the predictor can pair it across frames
 
     def to_dict(self):
         return asdict(self)
@@ -73,8 +77,9 @@ class SlotWorldModel(nn.Module):
         self.action_encoder = Embedder(c.action_dim, 10, c.latent, 4)
         self.predictor = ARPredictor(num_frames=c.history, depth=c.depth, heads=c.heads, dim_head=c.head_dim,
                                      mlp_dim=c.mlp, dim=c.latent, tokens=c.slots)
-        nn.init.zeros_(self.predictor.space_embedding)              # slots are a set: no per-index embedding
-        self.predictor.space_embedding.requires_grad_(False)
+        if not c.slot_identity:                                       # P40-P40b: no per-index embedding
+            nn.init.zeros_(self.predictor.space_embedding)
+            self.predictor.space_embedding.requires_grad_(False)
         self.pred_proj = Projector(c.latent, c.hidden, c.latent)
         nn.init.zeros_(self.pred_proj.net[-1].weight)                # residual: starts as a copy of the last frame
         nn.init.zeros_(self.pred_proj.net[-1].bias)

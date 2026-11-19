@@ -565,3 +565,11 @@ def test_a_detached_world_loss_trains_the_world_model_and_not_the_slots():
     terms['world'].backward()
     assert all(p.grad is None for p in model.parameters())
     assert world.place[0].weight.grad.abs().sum() > 0 and world.projector.net[0].weight.grad.abs().sum() > 0
+
+
+def test_slot_identity_restores_q3s_learned_per_slot_embedding():
+    from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel
+    small = dict(slot_dim=16, slots=3, size=16, width=32, latent=16, hidden=32, history=3, depth=1, heads=2, head_dim=8, mlp=32)
+    off, on = SlotWorldModel(SlotWorldConfig(**small)), SlotWorldModel(SlotWorldConfig(**small, slot_identity=True))
+    assert not off.predictor.space_embedding.requires_grad and float(off.predictor.space_embedding.abs().sum()) == 0
+    assert on.predictor.space_embedding.requires_grad and float(on.predictor.space_embedding.abs().sum()) > 0

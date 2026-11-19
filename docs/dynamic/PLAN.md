@@ -4012,6 +4012,45 @@ P38 rung gave: 10,000 steps, so the readings compare. The stop rule applies once
 - Constant velocity remains a strong prior for straight-moving obstacles. Beating it needs the bounces and the
   responses to the agent.
 
+### P40c. Slot identity in the predictor: Q3's per-slot embedding restored (approved 19 November, after P40b; set out before any run)
+
+**Why** (P40b at step 2,000, STATUS):
+- The world model forecast the agent beyond what its current token holds (4.87 px at 8 steps, against 8.37).
+- It added nothing for the obstacles (8.15 against 8.39, with constant velocity at 4.12), with or without the position
+  term.
+- **The likely cause is built into my design.** With the per-slot-index embedding off (P40-P40b), the predictor treats
+  all 24 tokens of the 3 history frames alike. It must pair a slot with itself across frames by content: the red agent
+  can be paired, the identical grey discs cannot.
+- Within an episode the slot index is an identity, since the tracker carries slot k on the same object. Q3, the design
+  that met the bars, kept a learned per-token embedding.
+
+**The one change** against P40b: `slot_identity` restores the learned per-slot-index embedding in the predictor (Q3's).
+- Slots are assigned to objects at random each episode, so an index carries no fixed meaning across episodes. It
+  serves as an identity tag within one.
+- Everything else is P40b's: the position term (0.141), the world loss on detached slots (0.0102), SIGReg 0.09,
+  11-frame windows, P38h's start with the bounded state, 4e-5 for the slots and 3e-4 for the world model, 10,000
+  steps.
+- **The weights stand:** the predictor starts as a copy (its last layer at zero), so the start's values are
+  unchanged.
+
+**Measures and bars:** P40's.
+- The slot bars on carried slots.
+- The forecasts by the fitted probe: the agent at 8 steps under holding still and constant velocity, the obstacles
+  under constant velocity.
+- The forecast probe (rolled-out token against current token) at steps 2,000 and 4,000 and on the final model.
+- **If the cause is right,** the obstacles' forecast probe falls clearly below the current-token probe, and towards
+  constant velocity.
+
+**Before the run:** 35 unit tests pass; the new one checks the embedding is learnable and nonzero. No new CPU check: the
+embedding's addition ran in every earlier check, then at zero.
+
+**Length:** about 2 hours. P40b was stopped at step 2,000 once its question was answered.
+
+**What could defeat it, known beforehand:**
+- Indices on the agent's slot vary across episodes, so the predictor must still find the agent by its look. That
+  worked in P40-P40b.
+- A wrong pairing in the tracker (an identity switch) now misleads the predictor too.
+
 ## Compute and order
 
 | Phase | Compute |
