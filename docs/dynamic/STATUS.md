@@ -4350,3 +4350,31 @@ mass; launched 15:15, stopped by hand after its step-4,000 reading, the stop rul
   - Training cuts the gradient every 9 frames, and the growth takes 20-30, so no window sees it whole.
 
 **P38l closes after both rounds, failed.** Back to you, with the scales' growth as the measured limit.
+
+## Progress ledger on the bars' reading (19 November, at your prompt to check for tunnel vision)
+
+On slots carried through whole episodes, the bars' reading since 19 November (the bench's "whole episodes" row,
+scored the same way for every rung):
+
+| Rung | Found | Error | Identity | Held 8 | Agent | Count right |
+|---|---|---|---|---|---|---|
+| P38c | 24.5% | **0.24 px** | 88% | 69% | 12% | 21% |
+| P38f (before the review) | 31.5% | 0.27 px | **89%** | **79%** | 26% | 26% |
+| P38g (MESH) | **32.2%** | 0.31 px | 61% | 30% | **28%** | 28% |
+| P38h (moving layers) | 11.3% | 0.44 px | 80% | 30% | 10% | 16% |
+| P38k round 2 (bind, then carry) | 29.5% | 0.44 px | 76% | 53% | 27% | 18% |
+| P38l round 2 (CMA, in frame; step 4,000) | 28.8% | 0.58 px | 84% | 64% | 26% | **45%** |
+| Bars | 95% | 0.2 px | 95% | 95% | 95% | 95% |
+
+**The finding:**
+- Fresh windows improved from 18.5% to 84% found. The carried reading has not passed P38f's in eight rungs; only
+  the count improved, and the error got worse.
+- Each rung since P38i fixed one measured mechanism and exposed the next. That is a patch loop on the bars'
+  reading, even though most fixes were sound.
+- **A structural gap no attention change addresses:** working trackers detect in every frame, associate across
+  frames and hold objects through gaps. Carried slots associate but never re-detect (one attention pass corrects
+  each frame), so errors only accumulate. Fresh windows detect but do not associate.
+
+**The rule from here:** a rung is progress only if it clearly beats this ledger's best carried reading (found 32%,
+held 8 steps 79%, identity 89%). Two rungs in a row without that means a first-principles reassessment, not another
+mechanism. P38m, running, is gated on it.

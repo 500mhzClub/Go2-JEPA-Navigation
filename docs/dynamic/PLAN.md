@@ -3738,6 +3738,12 @@ the 10,000 steps every P38 rung has used, so its readings compare; the two toget
 
 **If it fails,** I record it and come back to you.
 
+**Gate, added 19 November while stage 1 runs** (your prompt to avoid tweaking heuristics; the ledger in STATUS):
+- P38m counts as progress only if stage 2 clearly beats the best carried readings: found above 32%, and held 8
+  steps above 79%.
+- If not, the attention-mechanism line stops, and the first-principles reassessment (being written meanwhile)
+  decides what follows.
+
 ## Compute and order
 
 | Phase | Compute |
