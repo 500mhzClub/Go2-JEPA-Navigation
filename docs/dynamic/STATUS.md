@@ -4659,3 +4659,18 @@ scored one does.
   about 50 times as its decoder learned to read real tokens.
 - Position is then about 4% of the predictor's loss, so constant velocity for obstacles would barely lower it. The
   agent's motion, which the action input explains, is learned anyway.
+
+**Explanation 3 refuted (the predictor's loss under-weights position)** (`outputs/learned_slots/test_position_spread.sh`, a
+quick test, not a rung):
+- The world model alone was trained on P38h's frozen bounded slots for 2,000 steps, with P40c's settings and the
+  position term scaled by the positions' own spread at weight 1. The position term became as large as the token
+  terms (0.043 against 0.049).
+- Forecast probe (median px at 1 / 4 / 8 steps): obstacles 1.50 / 4.54 / 8.08 on the rolled-out token against
+  1.63 / 4.49 / 8.34 on the current token. The agent 4.78 against 8.37.
+- The predictor still adds nothing for obstacles.
+
+**Three explanations refuted in a row** (pairing, binding drift in the history, loss weighting). As set out, the next
+step is the literature on how object-centric video predictors learn the motion of identical objects, before anything
+more is built.
+- Earlier rungs say the same: Q3 learned obstacle motion only while each obstacle looked different (P27b, P30). On the
+  hard toy's identical discs it failed straight motion even on hand-made tracks (P37 stage 2).
