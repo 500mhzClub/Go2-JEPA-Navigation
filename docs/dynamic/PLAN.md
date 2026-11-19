@@ -3749,6 +3749,11 @@ the 10,000 steps every P38 rung has used, so its readings compare; the two toget
 
 ### P38n. Re-detection in training: every carried frame gets 3 attention passes (approved 19 November, option A of docs/REVIEW_2026-11-19_third.md; set out before any run)
 
+**Superseded 19 November, not run.**
+- You switched the queue to the world model's loss.
+- The root cause of the carried ceiling then turned out to be an unbounded slot state, not missing re-detection.
+  Bounded, three passes are worse than one (STATUS).
+
 **Why** (the third review):
 - Trackers that work detect, associate and persist. Carried slots never re-detected: one attention pass corrected
   each frame, so errors only accumulated, and eight rungs hit the same ceiling.
@@ -3791,6 +3796,56 @@ readings compare.
 
 **If it fails the gate,** the next rung adds the world model's latent prediction loss (P39's) if association is what
 fails. Otherwise I come back to you.
+
+### P39. The world model's loss on bounded slots (approved 19 November: "Approved switch to queue 2", "use the world model's loss if advantageous"; set out before any run)
+
+**Where it starts** (STATUS, "The root cause of the carried ceiling"):
+- Carried slot vectors grew about twentyfold every 9 frames, and the predictor's forecasts with them.
+- With each vector rescaled to a fixed size, P38h's model reads carried found 86.6%, error 0.39 px, identity 79%,
+  held 8 steps 82%, the agent 78% and count right 73%, flat to frame 99. That is the ledger's best, at inference
+  only.
+- Re-detection (3 passes) is worse once the state is bounded, so P39 uses 1 pass.
+
+**What P39 is:**
+- The JEPA's latent prediction loss (`latent_loss`). It compares the predictor's forecast of each frame's slots,
+  vectors and positions, with what slot attention then settles on in that frame.
+  - The target gets no gradient.
+  - Each part is scaled by the target's own spread.
+  - Each slot is weighted by the mass it holds, so empty slots do not count.
+- It is trained with the rebuilding, which stays as the anchor that keeps slots bound (P35's lesson).
+- **Weight:** 0.046, set by the balance rule before the run: the latent term equals the rebuild term at the start
+  (0.170 against 0.0079 on 6 batches of P38h's training windows, bounded; `p39_balance.py`).
+
+**Two runs, so that "if advantageous" is measured, not assumed:**
+1. **P39** (`slots_s0_p39`): P38h's model with the bounded state (`state_size` 3.59, P38h's own typical size), plus
+   the latent loss.
+2. **P39a** (`slots_s0_p39a`): the same without the latent loss. It separates what training with the bounded state
+   does from what the world model's loss adds.
+- Each fine-tunes P38h's model on fresh windows as P38h trained: 10,000 steps at 4e-5, both directions, the start
+  checked by the loader with only `state_size` allowed to differ.
+- They run one after the other, about 100 minutes each.
+
+**Capability tested, measures and bars:** as P38 (items 3 and 6, values unchanged, read on continuously carried
+slots). The latent loss also starts what P39 was always for: a predictor trained to forecast the slots, which the
+three capabilities need (action effects, responses, obstacles' own motion).
+
+**The gate** (the ledger): progress only if P39 beats P38h with the bounded state at inference (found 86.6%, held 8
+82%). **"Advantageous"** means P39 beats P39a on the bars' reading, chiefly identity and held 8.
+
+**Before the runs:**
+- 31 unit tests pass. They cover the bounded state, the forecasts' outputs, and the latent loss: zero for exact
+  forecasts, empty slots ignored, the target without gradient.
+- The CPU check of this configuration on a carried window: the loss is equal on both devices, and the gradients
+  agree within 6.6e-4. 0.59 s a step.
+
+**What could defeat it, known beforehand:**
+- The prediction loss may reward predictability over binding, as in P35. The rebuilding's anchor and the balance
+  weight are meant to prevent it.
+- Fine-tuning at 4e-5 may move little in 10,000 steps.
+- Detection quality (duplicates, 0.39 px, the count) is not targeted by either run.
+
+**If P39 is not advantageous,** P39a's training, if it beats the inference-only reading, becomes the slots of record,
+and the world model's loss is revisited with your input.
 
 ## Compute and order
 
