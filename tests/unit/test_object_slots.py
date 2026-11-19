@@ -505,3 +505,28 @@ def test_bounded_keeps_each_slots_direction_at_a_fixed_size():
     assert torch.allclose(out.square().mean(-1).sqrt(), torch.full((2, 3), 3.), atol=1e-4)
     assert torch.allclose(torch.nn.functional.normalize(out, dim=-1), torch.nn.functional.normalize(slots, dim=-1), atol=1e-5)
     assert torch.equal(bounded(slots, 0.), slots)
+
+
+def test_the_slot_world_model_starts_as_a_copy_and_trains_jointly_with_the_slots():
+    from dataclasses import replace
+    from go2nav.models.lewm import SIGReg
+    from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, world_losses
+    torch.manual_seed(0)
+    model = ObjectSlots(replace(SMALL, masks='attention', decoder_kernel=1, scale_locality=True, scale_init_px=4.,
+                                assignment='mesh', rebuild='move', state_size=1.))
+    world = SlotWorldModel(SlotWorldConfig(slot_dim=16, slots=3, size=16, width=32, latent=16, hidden=32, history=3,
+                                           depth=1, heads=2, head_dim=8, mlp=32))
+    pixels, actions = window(t=6)                                   # history 3 + rollout 3
+    slots, positions, _, mass = model(pixels, actions, torch.Generator().manual_seed(1))
+    z = world.tokens(slots, positions, mass)
+    assert z.shape == (2, 6, 3, 16)
+    rolled = world.rollout(z[:, :3], actions, 3)                     # residual, zero-initialised: a copy
+    assert torch.allclose(rolled, z[:, 2:3].expand(-1, 3, -1, -1), atol=1e-6)
+    sigreg = SIGReg(num_proj=8)
+    loss, terms = losses(model, pixels, actions, .02, torch.Generator().manual_seed(2), both_ways=True, world=world,
+                         world_weight=1., sigreg=sigreg, world_rollout=3)
+    loss.backward()
+    assert all(k in terms for k in ('world', 'pred', 'rollout', 'sigreg', 'head'))
+    assert model.encoder_mlp[1].weight.grad.abs().sum() > 0                     # joint: the world loss reaches the slots
+    assert world.pred_proj.net[-1].weight.grad.abs().sum() > 0 and world.head[0].weight.grad.abs().sum() > 0
+    assert world.predictor.space_embedding.grad is None                          # slots are a set

@@ -3847,6 +3847,72 @@ three capabilities need (action effects, responses, obstacles' own motion).
 **If P39 is not advantageous,** P39a's training, if it beats the inference-only reading, becomes the slots of record,
 and the world model's loss is revisited with your input.
 
+### P40. The jointly trained world model: Q3's predictor on the learned slots (approved 19 November in place of P39a; set out before any run)
+
+**Why.**
+- The predictor so far is the Carry: 1 block, width 64, no history, 88 thousand parameters. It was built to seed
+  each frame's slot attention.
+- Q3, the object-token JEPA that met all eight recipe-bench bars on detector tokens, has 4 blocks, width 128, 3
+  frames of history and 0.8 million parameters. LeWM's Go2 predictor has 10.8 million.
+- The world model's job (forecasting many steps, through responses to the action) needs Q3's size and history.
+- Design: docs/PAPER.md's diagram, figure 2 (https://claude.ai/artifact/TPffRykXByKp8ELeKep4Qs).
+
+**What P40 is** (`models.slot_world`, `training.object_slots` with `world_weight`):
+- **Perception:** P38h's slot model with the bounded state (`state_size` 3.59), fine-tuned at 4e-5 as in P39. The
+  Carry stays as the one-step tracker, without P39's latent loss: P40 does not wait on P39.
+- **Tokens:** each slot's vector and position (Q3's Fourier features, plus whether it holds at least one pixel's
+  mass) through an MLP and a projector to 128. The projectors use LayerNorm, since empty slots would set
+  BatchNorm's statistics (P28's trap).
+- **The predictor:** Q3's: 4 blocks, width 128, 4 heads of 16, MLP 256, block-causal over 3 history frames,
+  AdaLN-zero on the actions, residual (it starts as a copy of the last frame). Its per-slot-index embedding is
+  switched off, since slots are a set.
+- **The objective:** Q3's (LeWM's): teacher-forced plus rolled 8 steps out, plus SIGReg at 0.09 with 128
+  projections. Each slot's error is weighted by the mass it holds in the target frame. The targets keep their
+  gradient, as in LeWM, with SIGReg against collapse.
+  - The gradient reaches the projector, the slots and the encoder: perception and world model trained jointly.
+  - The rebuilding stays as the anchor that keeps slots bound (P35's lesson).
+- **Weight:** 0.011 on the world loss, by the balance rule before the run (`p40_balance.py`). At the start the world
+  term is 0.71 (SIGReg 7.3 x 0.09 = 0.66; teacher-forced 0.014; rolled out 0.035) against a rebuild of 0.0077.
+- **A position head:** a probe on detached tokens, so forecasts are scored in pixels. It changes nothing upstream.
+- **Training:** windows of 11 frames (3 of history and 8 rolled out), fresh as P38h's, 10,000 steps, batch 16,
+  both directions. The world model learns at Q3's rate (3e-4) and the slots at 4e-5.
+
+**Measures and bars** (set before the run):
+1. **The slots:** P38's bars, read on carried slots (values unchanged). Gate: beat the ledger's best (P38h bounded
+   at inference: found 86.6%, held 82%), or P39's if that is higher.
+2. **The world model** (`eval.slot_forecasts`; validation episodes, slots carried from frame 0, every 4th frame;
+   each object found at t0 followed by its slot, the head reading the rolled-out tokens):
+   - **Capability 1, the agent** (its motion is the action's effect): the forecast error at 8 steps below both
+     baselines: hold still 9.20 px and constant velocity 11.11 px (median, measured on the smoke).
+   - **Capabilities 2 and 3, the obstacles** (their own motion and responses): the error at 8 steps below constant
+     velocity's 3.38 px (median), the strong classical prior.
+   - **Reported beside:** errors at 1 and 4 steps, means, and the head's own error at t0, so a weak forecast can be
+     told from a weak head.
+3. **Later, set out when this passes:** P27's capability bars (responses on paired branches, false responses) on
+   slot tokens, then the planner (P34's task).
+
+**Before the run:**
+- 32 unit tests pass. They cover the tokens, the residual start (a rollout from a fresh model copies the last frame),
+  and the world loss reaching the slot encoder. The space embedding gets no gradient.
+- **The CPU check of perception plus world model:** the loss and the world term are equal on both devices, and
+  every gradient agrees within 7.9e-4. That holds with SIGReg's projections drawn once on the CPU for both, since
+  each device's own random stream differs.
+- A 20-step trainer smoke and a run of the forecast measure on it.
+
+**Length:** a shared-GPU step took 1.6-1.7 s; alone, about 0.75 s is expected (11-frame windows), so about 2 hours plus
+the measures. That is past 45 minutes for the reason every P38 rung gave: 10,000 steps.
+
+**It starts automatically when P39 finishes** (a watcher), with its checker.
+
+**What could defeat it, known beforehand:**
+- SIGReg dominates the world term at the start (0.66 of 0.71), so the prediction terms get little weight until the
+  tokens spread.
+- Batch 16 gives SIGReg's sample sets 16 tokens, against Q3's 64.
+- The prediction loss may pull the slots towards predictability over binding (P35). The rebuild anchor is there
+  against it.
+- Constant velocity is a strong prior for straight-moving obstacles (3.38 px at 8 steps). Beating it needs the
+  bounces and responses.
+
 ## Compute and order
 
 | Phase | Compute |

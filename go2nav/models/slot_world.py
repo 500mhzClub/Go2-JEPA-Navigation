@@ -1,0 +1,129 @@
+"""P40 (docs/dynamic/PLAN.md P40): the JEPA world model on learned slots, trained jointly with them.
+
+Q3's object-token JEPA (`models.object_tokens`, P27b: it met all eight recipe-bench bars on detector tokens), with its
+tokens made from P38h's learned slots in place of a colour detector's crops:
+
+- **A token per slot and frame** (`tokens`): the slot's vector and an embedding of its position (Q3's Fourier
+  features, plus whether the slot holds anything), through an MLP, then a projector to the latent (128). The
+  projectors use LayerNorm, not LeWM's BatchNorm: empty slots would set BatchNorm's statistics (P28's trap).
+- **The predictor** is Q3's (`models.lewm.ARPredictor`): 4 blocks, width 128, block-causal over 3 history frames,
+  every token conditioned on its frame's action by AdaLN-zero, and residual (it starts as a copy of the last frame).
+  Its per-token-index embedding is switched off: slots are a set, and a slot's index means nothing across episodes.
+- **The objective** (`world_losses`) is Q3's (LeWM's): teacher-forced and rolled-out squared error, plus SIGReg on the
+  tokens. Each slot's error is weighted by the mass it holds, so empty slots do not count. The gradient reaches the
+  slots, so perception and world model are trained together; the slots' own rebuilding stays as the anchor.
+- **A position head** (`head`) reads each token's position, trained on detached tokens (a probe: it changes nothing
+  upstream), so forecasts can be scored and planned with in pixels.
+"""
+from dataclasses import asdict, dataclass
+import math
+
+import torch
+from torch import nn
+
+from go2nav.models.lewm import ARPredictor, Embedder
+from go2nav.models.norm import LayerNorm
+
+
+@dataclass(frozen=True)
+class SlotWorldConfig:
+    slot_dim: int = 64
+    slots: int = 8
+    size: int = 64
+    frequencies: int = 8
+    width: int = 256
+    latent: int = 128
+    hidden: int = 2048            # the projectors' hidden width (Q3's)
+    history: int = 3
+    depth: int = 4
+    heads: int = 4
+    head_dim: int = 16
+    mlp: int = 256
+    action_dim: int = 2
+    held_px: float = 1.           # a slot holds something from one pixel's mass (the image's own unit)
+
+    def to_dict(self):
+        return asdict(self)
+
+
+class Projector(nn.Module):
+    """Linear, LayerNorm, GELU, Linear: LeWM's projector with LayerNorm in place of BatchNorm."""
+
+    def __init__(self, input_dim, hidden_dim, output_dim):
+        super().__init__()
+        self.net = nn.Sequential(nn.Linear(input_dim, hidden_dim), LayerNorm(hidden_dim), nn.GELU(),
+                                 nn.Linear(hidden_dim, output_dim))
+
+    def forward(self, x):
+        return self.net(x)
+
+
+class SlotWorldModel(nn.Module):
+    def __init__(self, config=SlotWorldConfig()):
+        super().__init__()
+        self.config = c = config
+        self.embed = nn.Sequential(nn.Linear(c.slot_dim+4*c.frequencies+3, c.width), nn.GELU(),
+                                   nn.Linear(c.width, c.width))
+        self.projector = Projector(c.width, c.hidden, c.latent)
+        self.action_encoder = Embedder(c.action_dim, 10, c.latent, 4)
+        self.predictor = ARPredictor(num_frames=c.history, depth=c.depth, heads=c.heads, dim_head=c.head_dim,
+                                     mlp_dim=c.mlp, dim=c.latent, tokens=c.slots)
+        nn.init.zeros_(self.predictor.space_embedding)              # slots are a set: no per-index embedding
+        self.predictor.space_embedding.requires_grad_(False)
+        self.pred_proj = Projector(c.latent, c.hidden, c.latent)
+        nn.init.zeros_(self.pred_proj.net[-1].weight)                # residual: starts as a copy of the last frame
+        nn.init.zeros_(self.pred_proj.net[-1].bias)
+        self.head = nn.Sequential(nn.Linear(c.latent, 256), nn.GELU(), nn.Linear(256, 2))
+        self.register_buffer('scales', math.pi*2.**torch.arange(c.frequencies), persistent=False)
+
+    def position_features(self, xy, held):
+        """(…, 2) px and (…,) bool to (…, 4 x frequencies + 3): Q3's position in [-1, 1], its Fourier features, and held."""
+        u = xy/self.config.size*2-1
+        phase = u[..., None]*self.scales
+        return torch.cat((u, phase.sin().flatten(-2), phase.cos().flatten(-2), held[..., None].float()), -1)
+
+    def tokens(self, slots, positions, mass):
+        """Slots (B, T, K, D), positions (B, T, K, 2) px and masses (B, T, K) px to tokens (B, T, K, latent)."""
+        x = torch.cat((slots, self.position_features(positions, mass >= self.config.held_px)), -1)
+        b, t, k = x.shape[:3]
+        return self.projector(self.embed(x).flatten(0, 2)).unflatten(0, (b, t, k))
+
+    def predict(self, z, actions):
+        """Tokens (B, T, K, D) and actions (B, T, 2) to the predicted next tokens at every position (B, T, K, D)."""
+        out = self.predictor(z, self.action_encoder(actions))
+        return z+self.pred_proj(out.flatten(0, 2)).unflatten(0, out.shape[:3])
+
+    def rollout(self, z, actions, steps):
+        """The history's tokens (B, N, K, D) and N - 1 + steps actions to the next `steps` frames' tokens."""
+        n = self.config.history
+        if z.size(1) != n or actions.size(1) < n-1+steps:
+            raise ValueError(f'{n} history frames and {n-1+steps} actions required')
+        sequence, predicted = z, []
+        for k in range(steps):
+            nxt = self.predict(sequence[:, -n:], actions[:, k:k+n])[:, -1:]
+            predicted.append(nxt)
+            sequence = torch.cat((sequence, nxt), dim=1)
+        return torch.cat(predicted, dim=1)
+
+
+def world_losses(world, slots, positions, mass, actions, sigreg, lam, rollout_steps, generator=None):
+    """Q3's objective on slot tokens over a window of T >= history + rollout_steps frames: `pred` (teacher-forced over
+    the history), `rollout` (the next `rollout_steps` frames rolled out), each slot's squared error weighted by the
+    mass it holds in the target frame; `sigreg` on every token; `world` = pred + rollout + lam x sigreg. `head`: the
+    position probe on detached tokens, its error over the frame size, mass-weighted. actions (B, T - 1, 2)."""
+    n = world.config.history
+    z = world.tokens(slots, positions, mass)
+    w = mass.detach()
+
+    def weighted(a, b, m):
+        return ((a-b).square().mean(-1)*m).sum()/(m.sum()+1e-8)
+
+    pred = world.predict(z[:, :n], actions[:, :n])
+    rolled = world.rollout(z[:, :n], actions, rollout_steps)
+    terms = dict(pred=weighted(pred, z[:, 1:n+1], w[:, 1:n+1]),
+                 rollout=weighted(rolled, z[:, n:n+rollout_steps], w[:, n:n+rollout_steps]),
+                 sigreg=sigreg(z.float().flatten(1, 2).transpose(0, 1), generator))
+    terms['world'] = terms['pred']+terms['rollout']+lam*terms['sigreg']
+    guess = world.head(z.detach())
+    terms['head'] = weighted(guess/world.config.size, positions.detach()/world.config.size, w)
+    return terms

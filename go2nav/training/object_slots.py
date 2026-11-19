@@ -30,13 +30,16 @@ import torch
 from torch.nn import functional as F
 
 from go2nav.data import reactive_balls as data
+from go2nav.models.lewm import SIGReg
 from go2nav.models.object_slots import ObjectSlots, SlotConfig
+from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, world_losses
 from go2nav.training.balls import schedule, to_pixels
 
 DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., mask_weight=.02, boundary_weight=0.,
                 sharing_weight=0., both_ways=False,
                 in_use_px=14.,
                 carried=False, slot_cost_weight=0., start_from=None, start_allow=(), latent_weight=0.,
+                world_weight=0., world={}, world_lr=3e-4, world_rollout=8, sigreg_weight=.09, sigreg_projections=128,
                 log_every=250, checkpoint_every=2000, keep_checkpoints=False, memory_fraction=.5, policy='interactive',
                 model={})
 
@@ -109,7 +112,8 @@ def latent_loss(forecast, slots, positions, mass):
 
 
 def losses(model, pixels, actions, mask_weight, generator=None, initial=None, boundary_weight=0., sharing_weight=0.,
-           both_ways=False, state=None, slot_cost_weight=0., latent_weight=0.):
+           both_ways=False, state=None, slot_cost_weight=0., latent_weight=0., world=None, world_weight=0.,
+           sigreg=None, sigreg_weight=.09, world_rollout=8):
     """`state` (P38i): the last window's slots, positions and scales, detached; `actions` (B, T, 2) then holds the one
     before each frame. The terms include `carry`, this window's last slots, positions and scales, detached."""
     out = model(pixels, actions, generator, state=state, initial=initial, predictions=bool(latent_weight))
@@ -140,6 +144,11 @@ def losses(model, pixels, actions, mask_weight, generator=None, initial=None, bo
     if latent_weight:                                # P39: the world model's loss
         terms['latent'] = latent_loss(out[4], slots, positions, mass)
         loss = loss+latent_weight*terms['latent']
+    if world is not None and world_weight:           # P40: the JEPA world model on the slots, trained jointly
+        between = actions if state is None else actions[:, 1:]        # the action between each pair of frames
+        terms.update(world_losses(world, slots, positions, mass, between, sigreg, sigreg_weight, world_rollout,
+                                  generator))
+        loss = loss+world_weight*terms['world']+terms['head']
     return loss, terms
 
 
@@ -159,22 +168,34 @@ def train(root, out, seed=0, overrides=None):
     episodes, length = frames.shape[:2]
     if cfg['start_from'] and not (out/'checkpoint.pt').exists():     # P38k: bind first (a fresh-window run), then carry
         start_from(model, cfg['start_from'], cfg['start_allow'])
-    optimiser = torch.optim.Adam(model.parameters(), lr=cfg['lr'])
+    world, sigreg, world_config = None, None, None
+    if cfg['world_weight']:                          # P40: its own learning rate (Q3's), the slots fine-tuned at `lr`
+        world_config = SlotWorldConfig(**(dict(slot_dim=config.dim, slots=config.slots, size=config.size)|cfg['world']))
+        world = SlotWorldModel(world_config).to(device)
+        sigreg = SIGReg(num_proj=cfg['sigreg_projections']).to(device)
+    groups = [dict(params=list(model.parameters()), lr=cfg['lr'])]
+    if world is not None:
+        groups.append(dict(params=[q for q in world.parameters() if q.requires_grad], lr=cfg['world_lr']))
+    optimiser = torch.optim.Adam(groups)
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimiser, schedule(cfg['warmup'], cfg['steps']))
     step, checkpoint, metrics = 0, out/'checkpoint.pt', out/'metrics.jsonl'
     if checkpoint.exists():
         state = torch.load(checkpoint, map_location='cpu', weights_only=False)
         model.load_state_dict(state['model'])
+        if world is not None:
+            world.load_state_dict(state['world'])
         optimiser.load_state_dict(state['optimiser'])
         scheduler.load_state_dict(state['scheduler'])
         step = state['step']
         if metrics.exists():
             rows = [r for r in metrics.read_text().splitlines() if json.loads(r).get('step', 0) <= step]
             metrics.write_text(''.join(r+'\n' for r in rows))
-    (out/'config.json').write_text(json.dumps(dict(train=cfg, model=config.to_dict(), seed=seed, run_seed=run_seed),
-                                              indent=1))
+    (out/'config.json').write_text(json.dumps(dict(train=cfg, model=config.to_dict(), seed=seed, run_seed=run_seed,
+                                                   world=world_config.to_dict() if world_config else None), indent=1))
     log, started = metrics.open('a'), time.time()
     model.train()
+    if world is not None:
+        world.train()
     starts, at, carried = sweep(length, cfg['window']), None, None      # P38i: the sweep's place and the slots carried
     while step < cfg['steps']:
         g = torch.Generator(device=device).manual_seed(run_seed*10_000_000+step)
@@ -193,12 +214,13 @@ def train(root, out, seed=0, overrides=None):
         loss, terms = losses(model, pixels, acts, cfg['mask_weight'], g, boundary_weight=cfg['boundary_weight'],
                              sharing_weight=cfg['sharing_weight'], both_ways=cfg['both_ways'],
                              state=carried if cfg['carried'] else None, slot_cost_weight=cfg['slot_cost_weight'],
-                             latent_weight=cfg['latent_weight'])
+                             latent_weight=cfg['latent_weight'], world=world, world_weight=cfg['world_weight'],
+                             sigreg=sigreg, sigreg_weight=cfg['sigreg_weight'], world_rollout=cfg['world_rollout'])
         if cfg['carried']:
             carried = terms['carry']
         optimiser.zero_grad(set_to_none=True)
         loss.backward()
-        norm = torch.nn.utils.clip_grad_norm_(model.parameters(), cfg['clip'])
+        norm = torch.nn.utils.clip_grad_norm_([q for g in optimiser.param_groups for q in g['params']], cfg['clip'])
         optimiser.step()
         scheduler.step()
         step += 1
@@ -211,6 +233,8 @@ def train(root, out, seed=0, overrides=None):
                 sharing=round(float(terms['sharing'].detach()), 6) if 'sharing' in terms else None,
                 slot_cost=round(float(terms['slot_cost'].detach()), 4) if 'slot_cost' in terms else None,
                 latent=round(float(terms['latent'].detach()), 5) if 'latent' in terms else None,
+                **({k: round(float(terms[k].detach()), 5) for k in ('world', 'pred', 'rollout', 'sigreg', 'head')}
+                   if 'world' in terms else {}),
                 in_use=round(float((mass >= cfg['in_use_px']).float().sum(-1).mean()), 3),
                 largest_px=round(float(mass.max(-1).values.mean()), 2),
                 profile=[round(float(v), 3) for v in model.attention.profile.detach()[::8]],
@@ -220,11 +244,16 @@ def train(root, out, seed=0, overrides=None):
         if step % cfg['checkpoint_every'] == 0 and step < cfg['steps']:
             partial = checkpoint.with_suffix('.partial')
             torch.save(dict(model=model.state_dict(), optimiser=optimiser.state_dict(), scheduler=scheduler.state_dict(),
-                            step=step), partial)
+                            step=step, world=world.state_dict() if world is not None else None), partial)
             os.replace(partial, checkpoint)
             if cfg['keep_checkpoints']:                    # P38b: each kept under its step, for readings on the way
                 torch.save(dict(config=config.to_dict(), model=model.state_dict(), step=step), out/f'slots_step{step}.pt')
+                if world is not None:
+                    torch.save(dict(config=world_config.to_dict(), model=world.state_dict(), step=step),
+                               out/f'world_step{step}.pt')
     torch.save(dict(config=config.to_dict(), model=model.state_dict(), step=step), out/'slots.pt')
+    if world is not None:
+        torch.save(dict(config=world_config.to_dict(), model=world.state_dict(), step=step), out/'world.pt')
     print(f'done: {out}/slots.pt at step {step}', flush=True)
 
 
