@@ -3742,3 +3742,54 @@ stop rule.
   state where rounding and a saturated softmax pass no gradient.
 - Not yet tested: the per-pixel decoder with soft masks (P38 round 2 plus this one change). The rounding may be what
   let the run fall into a state with no way back.
+
+## P38c round 1: whole masks at last, but discs split between slots (19 November)
+
+P38c (PLAN: P38 round 2 plus a decoder that sees each pixel alone, soft masks) ran its 10,000 steps without
+collapsing (45 minutes).
+
+**Scored at step 10,000:**
+
+| | Found | Error of found | Identity | Held 8 steps | Agent | Count right |
+|---|---|---|---|---|---|---|
+| Slots, standard validation | 25.3% | 0.25 px | 69% | 67% | 12% | 21% (too few 44%, too many 35%) |
+| Slots, whole episodes (diagnosis) | 24.5% | 0.24 px | 88% | 69% | 12% | 21% |
+| Slots, held-out (4-5 obstacles) | 24.0% | 0.32 px | 56% | 56% | 14% | 17% (too many 71%) |
+| P38 round 2, standard (for comparison) | 0.7% | 0.28 px | 0% | 0% | 0.2% | 0% |
+| P37's detector, standard | 98.1% | 0.094 px | 98.1% | 97.3% | by colour | 97.0% |
+| Bar (standard / held-out) | ≥ 95% / 90% | ≤ 0.2 px | ≥ 95% / 90% | ≥ 95% | ≥ 95% | ≥ 95% / 90% |
+
+**Round 1 fails every bar**, but it is the first learned version to find, follow and count at all.
+
+**Readings on the way** (checkpoints kept every 500 steps; standard windows):
+
+| Step | Found (any slot) | Error | Identity | Held 8 | Count right | Slots in use a frame | Nearest slot, first / last frame |
+|---|---|---|---|---|---|---|---|
+| 500 | 12.3% (15.2%) | 0.52 | 59% | 1% | 2% | 6.4 | 1.7 / 4.2 px |
+| 1,000 | 11.6% (16.8%) | 0.54 | 62% | 1% | 0% | 7.0 | 1.3 / 5.2 px |
+| 2,000 | 29.2% (33.5%) | 0.42 | 67% | 20% | 26% | 3.8 | 1.6 / 3.2 px |
+| 4,000 | 17.7% (32.3%) | 0.32 | 74% | 47% | 18% | 3.4 | 1.6 / 3.1 px |
+| 6,000 | 21.6% (37.1%) | 0.26 | 74% | 63% | 23% | 2.9 | 1.6 / 2.3 px |
+| 8,000 | 25.1% (40.6%) | 0.24 | 70% | 67% | 22% | 2.9 | 1.6 / 2.0 px |
+| 10,000 | 25.3% | 0.25 | 69% | 67% | 21% | | |
+
+- **The per-pixel decoder fixed the masks:** from about step 3,000 the masks total about the discs' area (mask cover
+  2.5-3% of the frame, about 114 px of disc a frame), no longer markers.
+- **The remaining failure is splitting** (`outputs/learned_slots/diagnosis/p38_split.py`, labels only to locate the
+  discs; 916 objects at least 8 px from any other, first frames):
+
+| Final model | Value |
+|---|---|
+| Mask on each object, all slots together | median 36.1 px (a disc is about 38) |
+| Largest share any one slot holds | median 0.42 |
+| Objects with 2+ slots each holding a quarter or more | 57% |
+| Largest holder's distance from the centre | median 1.45 px (within 1 px for 42%) |
+| When one slot holds 90% or more (5% of objects) | 0.15 px from the centre |
+
+  So the masks cover whole discs, but a disc is usually shared by two or three slots, each sitting off centre
+  towards its own part. Where a slot holds a disc whole, its position is about as precise as P37's detector.
+- **Nothing in the loss prefers one slot an object.** A cost on the number of slots, or a concave cost on slot
+  masses, would reward one slot taking two objects as much as joining two halves of one. A cost on the boundary
+  between slots' masks penalises a split (a cut through the disc) without rewarding a merge (two separate discs in
+  one slot add no edge).
+- **Round 2 proposed** (PLAN): that boundary cost.

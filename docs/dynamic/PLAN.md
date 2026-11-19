@@ -3087,6 +3087,25 @@ obstacles.
 
 Two rounds at most, one change a round. If it fails, that is recorded and you decide.
 
+**Round 2** (proposed 19 November after round 1; STATUS; runs only on your approval):
+- **Round 1** ran its 10,000 steps: found 25.3%, identity 69%, held 67%, count right 21%. The masks covered whole
+  discs, but 57% of discs were shared by two or more slots. The largest holder then sat 1.45 px off centre; when one
+  slot held a disc whole, 0.15 px.
+- **The one change:** a boundary cost on the slots' masks. It is the total change of each slot's mask between
+  neighbouring pixels (sideways and up-down), summed over the slots and averaged over pixels and frames, at weight
+  0.02 (the mask cost's).
+  - Splitting a disc between two slots adds a cut through it, about 2 x 7 px of edge. One slot holding two separate
+    discs adds no edge, so the cost does not reward merging objects, as a cost on the number of slots would.
+  - Its gradient shortens the cut until it reaches the disc's rim: "neighbouring pixels usually belong to the same
+    object", a standard prior in segmentation, with no number of the toy's own.
+- **What could defeat it:**
+  - It also charges a mask's rim (about 22 px for a disc), so it pushes masks slightly smaller, as the mask cost
+    does.
+  - A split that is stable under the slot attention's competition may not be moved by a small cost.
+- **Length:** as round 1, about 45 minutes plus 5 for the measures. Checkpoints every 500 steps, read at 500, 1,000,
+  2,000, 4,000, 6,000 and 8,000. The CPU check before the run.
+- **The bars stand.** If it fails, P38c closes and you decide.
+
 ## Compute and order
 
 | Phase | Compute |
