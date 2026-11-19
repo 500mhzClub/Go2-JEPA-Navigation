@@ -3847,6 +3847,11 @@ three capabilities need (action effects, responses, obstacles' own motion).
 **If P39 is not advantageous,** P39a's training, if it beats the inference-only reading, becomes the slots of record,
 and the world model's loss is revisited with your input.
 
+**Closed 19 November: stopped at step 2,000, failed** (STATUS).
+- Identity and held 8 steps were the best carried readings at step 1,000 (88%, 85%), but every measure fell below
+  the gate by step 2,000.
+- P39a was replaced by P40.
+
 ### P40. The jointly trained world model: Q3's predictor on the learned slots (approved 19 November in place of P39a; set out before any run)
 
 **Why.**

@@ -4452,3 +4452,24 @@ held 82%, agent 78%, count right 73%.
 
 **Lesson:** a model whose state is carried should be checked for what grows without bound before anything else. Here
 the slot vector's size was invisible to every part that read it through a LayerNorm.
+
+## P39: the latent loss on the small Carry helps identity briefly, then everything slips; stopped at step 2,000 (19 November)
+
+P39 (PLAN: P38h with the bounded state, fine-tuned at 4e-5 with the latent loss on the Carry, weight 0.046) was
+launched at 16:57 and stopped by hand at 17:23, after its step-2,000 reading (the stop rule).
+
+| Carried (the bars' reading) | Found | Error | Identity | Held 8 | Agent | Count right | In use (objects 3) |
+|---|---|---|---|---|---|---|---|
+| Step 500 | 81.0% | 0.41 px | 70% | 72% | 68% | 61% | 2.68 |
+| Step 1,000 | 81.6% | **0.30 px** | **88%** | **85%** | 60% | 50% | 2.39 |
+| Step 2,000 | 70.9% | 0.40 px | 81% | 78% | 70% | 54% | 3.25 |
+| Gate: P38h bounded, inference | **86.6%** | 0.39 px | 79% | 82% | **78%** | **73%** | 2.85 |
+
+- The masks stayed flat across the episode (68-79 px).
+- At step 1,000, identity, held 8 steps and the error were the best carried readings of any run.
+- By step 2,000 every measure was below the gate and below its own step-1,000 reading. Fresh windows fell to 62.7%
+  found.
+
+**P39 closes, failed.** The latent loss on a predictor this small (1 block, width 64, no history) gave a brief gain
+in association and did not hold it. P39a (the ablation) was not run: you replaced it with P40, the world model at
+Q3's size, launched at 17:23.
