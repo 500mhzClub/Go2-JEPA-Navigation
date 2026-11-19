@@ -4625,3 +4625,37 @@ P40b (PLAN: P40 with a position term, the world model on detached slots) was lau
 - The agent is red, so its content is distinctive: its motion and the action's effect are learned.
 - The obstacles are identical grey discs. Pairing them needs position proximity, which it has not learned, so it
   cannot compute their velocity and does no better than holding still.
+
+## P40c at step 2,000: restoring the slot identity does not teach the obstacles' motion; two explanations refuted (19 November, running)
+
+P40c (PLAN: P40b with Q3's per-slot embedding restored) was launched at 20:49.
+
+**The forecast probe at step 2,000** (median px at 1 / 4 / 8 steps):
+
+| | Probe on the rolled-out token | Probe on the current token only | Hold still | Constant velocity |
+|---|---|---|---|---|
+| Agent | 1.43 / 3.16 / 4.96 | 1.61 / 4.89 / 8.37 | 1.78 / 5.55 / 9.21 | 1.12 / 5.05 / 11.32 |
+| Obstacles | 1.69 / 4.58 / 8.13 | 1.74 / 4.56 / 8.36 | 1.25 / 4.69 / 8.85 | 0.56 / 1.97 / 4.62 |
+
+**Explanation 1 refuted (pairing):** with the identity tag the predictor still adds nothing for obstacles (8.13 against
+8.36; P40b 8.15 against 8.39).
+
+**Explanation 2 refuted (binding drift in the training history)** (`history_velocity.py`, P40c's step-2,000 slots,
+validation, P33's moments):
+
+| Obstacles | Velocity error from the slots (median) | Constant-velocity forecast at 8 steps (median) |
+|---|---|---|
+| A fresh window's history (as trained) | 0.35 px a frame | 4.10 px |
+| Slots carried, mid-episode (as scored) | 0.32 px a frame | 4.59 px |
+
+The obstacles' true speed is a median 1.20 px a frame. The training history carries their velocity as well as the
+scored one does.
+
+**The leading explanation (not yet tested): the predictor's own loss barely rewards obstacle motion.**
+- With the slots detached, the predictor learns only from the teacher-forced, rolled-out and position terms. The token
+  terms (about 0.02) are dominated by content other than position.
+- The position term scales errors by the frame's size (64 px), not the positions' own spread (about 18 px), so it is
+  under-weighted about 12 times. The balance rule matched it to the token terms only at the start, and it then fell
+  about 50 times as its decoder learned to read real tokens.
+- Position is then about 4% of the predictor's loss, so constant velocity for obstacles would barely lower it. The
+  agent's motion, which the action input explains, is learned anyway.
