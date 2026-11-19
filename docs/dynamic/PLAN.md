@@ -3114,6 +3114,12 @@ Two rounds at most, one change a round. If it fails, that is recorded and you de
 
 ### P38d. A cost on each pixel's sharing between slots (approved 19 November, after P38c; set out before any run)
 
+**Stopped 19 November after its step-4,000 reading: failed** (STATUS).
+- Soft sharing fell: the largest share of a disc pixel went from 0.42 to 0.80.
+- But slots merged separate objects (54% of slots in use held two or more, a median 11 px apart), until 1.2 slots a
+  frame held everything.
+- The first of three failures in a row.
+
 **Why.**
 - **What P38c gave:** with a decoder that sees each pixel alone, the slots covered whole discs, found 25.3%,
   followed 69% over the history and counted right in 21% of frames.

@@ -3831,3 +3831,34 @@ stop rule.
 - What remains is soft sharing: several slots hold part of every pixel of a disc.
 - A cost on each pixel's sharing (the entropy of its split among slots) would charge exactly that, and would charge
   neither a merge (one owner) nor an empty slot. That is untested.
+
+## P38d: the sharing cost ends soft sharing, and slots merge objects instead; stopped (19 November)
+
+P38d (PLAN: P38c round 1 plus a cost on each pixel's sharing between slots, weight 0.02) was stopped after its step-4,000
+reading under the stop rule. It is the first of the three failures in a row after which you asked me to go back to the
+literature (memory: iterate, then literature).
+
+| Step | Found (any slot) | Identity | Held 8 | Count right | Slots in use a frame (3 objects) | Nearest slot, first / last frame |
+|---|---|---|---|---|---|---|
+| 500 | 7.1% (7.9%) | 58% | 1% | 28.5% (too few 68%) | 2.1 | 3.2 / 8.3 px |
+| 1,000 | 9.9% (13.0%) | 59% | 2% | 24.1% (too few 69%) | 2.2 | 2.9 / 5.9 px |
+| 2,000 | 12.0% (19.0%) | 71% | 64% | 9.6% (too few 88%) | 1.5 | 1.6 / 3.6 px |
+| 4,000 | 4.8% (8.2%) | 68% | 52% | 2.4% (too few 97%) | 1.2 | 3.7 / 6.0 px |
+
+**Why** (diagnosis scripts `p38_split.py`, `p38_sharing.py` and `p38_merges.py`; labels only to locate the discs):
+
+| | P38c round 1, final | P38d, step 1,000-2,000 |
+|---|---|---|
+| Largest one-slot share of a disc pixel | median 0.42 | median 0.80 (step 1,000) |
+| Discs held by 2 or more slots | 57% | 30% (step 1,000) |
+| Slots in use holding 2 or more objects (20%+ each) | 50% | 54% (step 2,000) |
+| Centres apart of objects sharing a slot | median 11.6 px | median 10.9 px |
+| Of those, within 8 px / over 16 px | 28% / 13% | 30% / 14% |
+
+- **The sharing cost did its job:** soft sharing fell (a disc pixel's largest share went from 0.42 to 0.80).
+- **But slots merge separate objects,** and did already in P38c: half the slots in use held two or more objects, a
+  median 11-12 px apart, so not touching. Under the sharing cost, mass gathered in fewer slots, which then spread
+  over more objects, until 1.2 slots a frame held everything.
+- **Why a slot can reach two objects 11 px apart:** the learned distance profile barely moved from its start
+  (-d^2 / 128). At 11 px it is still only about -1, a down-weighting of e^-1.
+- **Next** (PLAN P38e): each slot's reach scaled by its own spread.
