@@ -1,6 +1,7 @@
 # Second review, 19 November 2026: carried slots, from first principles
 
-Three failures in a row, all on slots carried continuously (P38i, P38j round 1, P38j round 2). Under your standing
+Three failures in a row, all on slots carried continuously (P38i, P38j round 1, P38j round 2). Corrected the
+same day: a measurement (section 2) showed P38i failed differently from my first reading. Under your standing
 rule for this line, iteration stops and this review comes before anything else is built. Results are in
 docs/dynamic/STATUS.md, the plans in docs/dynamic/PLAN.md, and the paper's goal in docs/PAPER.md (this is milestone
 M1).
@@ -24,18 +25,31 @@ be found.
 
 ## 2. The mechanisms, measured
 
-1. **Spare slots absorb objects when carried** (P38i).
-   - Each slot's update uses its attention renormalised over the pixels, so its weights always sum to 1. A slot holding
-     almost nothing still moves its position all the way to the centre of wherever its tiny attention is largest,
-     which is the objects.
-   - Over consecutive carried frames, every spare slot drifts onto a disc. The disc is then shared by several slots,
-     none of which reaches the in-use mark.
-2. **A count cost on continuous masses traps at zero** (P38j).
+Measured on 100 validation episodes with the slots carried throughout
+(`outputs/learned_slots/diagnosis/p38i_drift.py`). The table gives how many of the 8 slots sit within 3 px of an
+object (2.9 objects a frame, the agent included):
+
+| | Frame 0 | Frame 1 | Frame 10 | Frame 50 | Each slot's mask |
+|---|---|---|---|---|---|
+| P38h, trained on fresh windows | 6.6 (2.3 an object) | 7.2 | 7.0 | 0.9 | About 10 px near objects and 2-6 px elsewhere to frame 10, then 40-190 px |
+| P38i, trained carried (step 2,000) | 3.8 | **1.0** | 0.5 | 1.0 | **About 11 px everywhere**, near objects or not |
+
+1. **Spare slots are pulled onto objects: P38h's duplicates.**
+   - Each slot's update uses its attention renormalised over the pixels. A slot holding almost nothing therefore
+     still moves all the way to wherever its tiny attention is largest, which is on the objects.
+   - In P38h, nearly every slot ends on an object, 2.3-2.6 to each, and each stays under the 14 px in-use mark.
+   - Past the 9-frame window, the masses then grow without bound (the drift).
+2. **Carried training from scratch falls into regions: P38i.**
+   - Right after frame 0 the carried slots leave the objects (3.8 slots near them, then 1.0). All 8 then share the
+     discs' pixels about evenly, about 11 px each.
+   - That is the degenerate solution SAVi reports, with slots tiling the image into regions rather than tracking
+     objects. The rebuilding stalled there (0.020-0.031).
+   - Ten windows in eleven start from carried slots, so the model never had P38h's chance to bind on fresh starts.
+     I first read P38i as mechanism 1; this measurement corrects that.
+3. **A count cost on continuous masses traps at zero** (P38j).
    - Any concave cost on a slot's mass has its steepest slope at zero.
-   - A carried slot whose displacement is wrong gains nothing from its pixels, so the cost shrinks it whatever the
+   - A carried slot that is not on an object gains nothing from its pixels, so the cost empties it whatever the
      weight. Round 2's quarter weight collapsed the same way.
-3. **Fresh windows hide both** (P38h). Spare slots start at random places each window, so there is no time to
-   drift, and the measures read 79% found.
 
 ## 3. What the literature says
 
@@ -65,25 +79,26 @@ be found.
 
 | Need | Ours now | What answers it |
 |---|---|---|
+| A binding to start from | Carried training from scratch never binds (mechanism 2); fresh-window training binds (P38h, 79% found) | Learn to bind on short clips, then to carry (SAVi trains on 6-frame clips); here, carried training started from P38h |
 | Spare slots stay spare | Renormalised updates pull them onto objects (mechanism 1) | CMA: an update's size follows the slot's raw share |
-| Duplicates go | Nothing charges them; count costs trap at zero (mechanism 2) | A discrete keep-or-drop decision (AdaSlot), or merging by similarity |
-| New objects are found | Only at an episode's frame 0 | Spare slots kept free (CMA), then discovery from them |
+| No drift past the window | Fixed by carried training (P38i: masks flat across the episode) | Keep carried training |
+| Duplicates go | Nothing charges them; count costs trap at zero (mechanism 3) | CMA first; then a discrete keep-or-drop decision (AdaSlot) |
 | A strong first binding | The weakest frame (68% found at frame 0 in P38h) | More iterations on the first frame, or SlotCurri's backward pass |
 
 ## 5. Options
 
-| # | Change (one each, on P38i, bars unchanged) | Targets | Cost |
+| # | Change (one each, bars unchanged) | Targets | Cost |
 |---|---|---|---|
-| A | **CMA in the slot attention** (Dual-State's, α = 0.5): each slot's update to its vector and its position is scaled by its raw share; weak slots barely move | Mechanism 1, the measured cause of P38i's failure. A reference setting, not a new hand number | Code in an hour or two, then about 100 minutes |
-| B | **AdaSlot's keep-or-drop decision** with a cost per kept slot | Duplicates, without the zero trap | Half a day, then 100 minutes |
-| C | **Merge slots** whose positions and steps agree (DTST or MetaSlot style) | Duplicates | Half a day; risks a hand rule unless the merge is learned |
-| D | **The frozen-encoder probe** (paper milestone M5): how well frozen DINOv3 and V-JEPA 2.1 tokens locate the toy's discs and their steps | Whether a hybrid (frozen features for what, slots for where) is the better route | About an hour; can run beside any of A-C |
+| A | **Fresh windows first, then carried:** P38i's carried training started from P38h's trained model rather than from scratch | Mechanism 2: carried training then starts from slots that bind, and keeps P38i's flat masks | No new code beyond loading a start; about 100 minutes |
+| B | **CMA in the slot attention** (Dual-State's, α = 0.5): each slot's update to its vector and position scaled by its raw share | Mechanism 1, P38h's duplicates. A reference setting, not a new hand number | An hour or two of code, then about 100 minutes |
+| C | **AdaSlot's keep-or-drop decision** with a cost per kept slot | Duplicates, without the zero trap | Half a day, then 100 minutes |
+| D | **The frozen-encoder probe** (paper milestone M5) | Whether a hybrid (frozen features for what, slots for where) is the better route | About an hour |
 
-**My recommendation: A, then B if duplicates remain.**
-- A is the literature's direct fix for the mechanism we measured. It changes how much a weak slot moves, and adds no
-  cost that can trap at zero.
-- It should keep spare slots where they are and empty, so they stay free for new objects. Duplicates from the first
-  frame may remain, which is B's job.
+**My recommendation: A, then B.**
+- A answers the failure measured in P38i with no new mechanism. It is SAVi's own recipe (bind on short clips, carry
+  on long ones), applied as two stages.
+- If A keeps P38h's binding and P38i's flat masks, P38h's duplicates remain. B is the literature's direct fix for
+  them.
 - D is worth running in any case, since the paper needs it as a baseline.
 
 The bars stand; nothing is merged until something works.
