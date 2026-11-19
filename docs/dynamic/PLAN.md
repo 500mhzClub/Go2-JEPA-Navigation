@@ -3112,6 +3112,54 @@ Two rounds at most, one change a round. If it fails, that is recorded and you de
   2,000, 4,000, 6,000 and 8,000. The CPU check before the run.
 - **The bars stand.** If it fails, P38c closes and you decide.
 
+### P38d. A cost on each pixel's sharing between slots (approved 19 November, after P38c; set out before any run)
+
+**Why.**
+- **What P38c gave:** with a decoder that sees each pixel alone, the slots covered whole discs, found 25.3%,
+  followed 69% over the history and counted right in 21% of frames.
+- **What it measured:** what is left is soft sharing. Inside a disc, the largest one-slot share of a pixel had a
+  median of 0.42. One slot led over the whole disc for 70% of discs, while others held part of every pixel.
+- **Why the boundary cost failed:** it charges a division into parts, not this.
+- **What P38d charges:** each pixel's sharing directly, as the entropy of its split among the slots.
+
+**The one change** against P38c round 1: a sharing cost.
+- For each pixel, take the slots' shares of its slot mass, p_k = A_k / sum_j A_j over the slots (the "nothing" left
+  out), and their entropy H = -sum_k p_k log p_k.
+- Weight it by the pixel's slot mass M (so the background, where M is about 0, does not count), and average over
+  pixels and frames: mean(M x H).
+- Its weight is 0.02, the mask cost's.
+- **What it charges and what it does not:**
+  - One slot holding a disc whole costs nothing. Two slots at 0.5 over it cost ln 2 a pixel.
+  - One slot holding two separate discs costs nothing, so merges are not rewarded over separate slots, and neither
+    are empty slots.
+  - Its gradient moves each pixel's share towards the slot that already leads it.
+- Everything else is as P38c round 1: masks from the slot attention, soft; the profile's fall-off start; the
+  per-pixel decoder; batch 16, 10,000 steps.
+
+**Capability tested:** as P38. None of the three directly: finding every object (the agent included, without its
+colour), keeping each through motion and under the bars, and not needing to be told how many there are. All three
+capabilities need this.
+
+**Measures and bars:** P38's items 3 and 6, unchanged, on the standard validation split and the held-out set. Beside
+them, the sharing check (`p38_sharing.py`) and the split check (`p38_split.py`) on the final model.
+
+**Before and during the run:**
+- A unit test of the cost's cases above.
+- The GPU against the CPU on one batch of the real shape.
+- Checkpoints every 500 steps, read at 500, 1,000, 2,000, 4,000, 6,000 and 8,000, as diagnosis only. The sharing
+  check also runs at 2,000 and 4,000. The bars are read at step 10,000.
+
+**Length:** about 45 minutes plus 5 for the measures (P38's reason for going past 45).
+
+**What could defeat it, known beforehand:**
+- Driving shares to one owner sharpens the competition between slots. That may slow slots that need to move to
+  their objects.
+- Where two objects touch, one pixel truly lies between owners, and the cost pushes it to one side.
+- A division into parts (different owners on different pixels) is not charged. P38c showed it to be rare: one slot
+  led the whole disc for 70% of discs.
+
+Two rounds at most, one change a round. If it fails, that is recorded and you decide.
+
 ## Compute and order
 
 | Phase | Compute |
