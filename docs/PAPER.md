@@ -1,0 +1,142 @@
+# The paper: its goal and its novelty (set out 19 November 2026)
+
+A living document. It records what the paper will claim, why that is new, what is already shown, and what must be
+shown before it can be written. Results stay in docs/dynamic/STATUS.md and bars in docs/dynamic/PLAN.md; this file
+only points to them. Update it when a milestone (section 4) passes or fails, or when the literature moves (section 5).
+
+## 1. The goal
+
+**The claim we are working towards:**
+
+> A world model for navigation among moving obstacles can learn from observation alone, with no labels, no
+> hand-written object rules and no given number of objects. It represents each obstacle as a learned object token.
+> In that latent space it predicts how the obstacles move on their own and how they respond to the robot's actions,
+> and its predictions improve the robot's decisions.
+
+**The research question behind it** (the README's): when do JEPA world-model representations carry
+decision-relevant information for robot navigation, beyond kinematic prediction, reactive control and explicit
+memory?
+
+**The three capabilities the latents must keep** (the handoff of 16 November):
+1. **Action sensitivity:** what the robot's own actions do.
+2. **Action to obstacle:** how the robot's actions change what moving obstacles do.
+3. **Obstacle progression:** how moving obstacles move on their own.
+
+## 2. The novelty angle
+
+### 2.1 The gap
+
+As far as our search of 19 November found, no published system has all four of these, for navigation among moving
+obstacles:
+
+| Requirement | What it means |
+|---|---|
+| **A. Latent prediction** | The world model predicts in a learned latent space (JEPA-style), not by rebuilding pixels |
+| **B. Planning with the model** | Decisions come from rolling the model forward, not from a policy that only reads it |
+| **C. Objects learned without labels** | Object tokens are discovered from observation, with no pretrained segmenter, labels or object count |
+| **D. Obstacles that react to the robot** | The model learns how obstacles respond to the robot's actions (capability 2), not only how they move |
+
+| Nearest work | A | B | C | D | Moving obstacles? | What it does instead |
+|---|---|---|---|---|---|---|
+| NavThinker (arXiv 2603.15359, 2026) | Yes (frozen Depth Anything V2 features) | No | No | Partly | Yes: humans, Social-HM3D; real Unitree Go2 | An RL policy (DD-PPO) reads the forecasts; humans are large in the image |
+| DreamerNav (Frontiers 2025) | Partly (DreamerV3: rebuilding plus latent prediction) | No | No | No | Yes: cuboids between waypoints | A policy trained in imagination; obstacles drawn into a hand-built map |
+| InJePA (arXiv 2610.23896, 2026) | Yes (frozen V-JEPA 2.1, DINOv3, CroCo) | Yes | No | No | **No**: listed as future work | Unseen static scenes, 53-70% success at about 8 m |
+| MPPI over a JEPA world model (CVPRW 2026) | Yes | Yes | No | No | Not evaluated | Language-conditioned urban navigation |
+| C-JEPA, SOLD, Slot-MPC | Yes | Yes | No: slots from pretrained models (e.g. VideoSAUR on DINOv2) | — | No: manipulation | Object-level planning works, outside navigation |
+| Crowd navigation with learned transition models; Social-LSTM with MPC | No (trajectory predictors) | Some | No: pedestrians given as tracked positions | Partly | Yes | The pre-world-model approach |
+
+The pattern:
+- Systems with moving agents use a policy, or are handed the agents as tracked positions or map cells.
+- Systems that plan in a latent world model are static, or do manipulation.
+- Object-centric world models take their objects from separately pretrained or partly labelled models.
+- None learns, from observation, how obstacles respond to the robot.
+
+### 2.2 Two documented failures the claim has to overcome
+
+1. **World models drop small objects.** Losses averaged over pixels or tokens weight each thing by its area, so small
+   things are cheap to lose.
+   - Pixel world models: SimPLe's most common failure was "very small but highly relevant objects". OC-STORM (ICLR
+     2026) shows small critical objects overlooked, and fixes it with masks from a pretrained segmenter labelled on a
+     few frames.
+   - Latent-predictive world models: Strohm et al. (arXiv 2610.03137) found that with 0.37% of the frame moving a
+     step, LeWM's latent ignores the actions and positions cannot be read from it. An inverse-dynamics loss restores
+     action sensitivity, but positions stay at about 7% of the frame.
+   - Our own records agree: P25's slots bound 0 of 20,000 small balls when rebuilding whole frames, and P27's
+     patch-token JEPAs (R1-R3) lost the obstacles' motion.
+2. **Slot attention cannot tell identical objects apart.** It treats alike slots alike, so ties between identical
+   objects are never broken (Zhang et al., ICML 2023). Our P38c-P38f measured the same failure: soft sharing, merges
+   and spare slots alike.
+
+**The novelty, in one line:** objects for a latent-predictive world model learned from how things move, not from
+what they look like, so that small, identical, reacting obstacles become tokens that the model can predict and plan
+with.
+
+## 3. Candidate contributions, and where each stands
+
+The rung labels are defined in docs/dynamic/PLAN.md; each is explained here in plain words.
+
+| # | Contribution | Status | Evidence |
+|---|---|---|---|
+| C1 | **Object slots learned from motion** for small, identical, moving objects, with no labels, colours or count | **In progress, the open part** | P38h, slots with moving layers: each slot must move its own part of the first frame to rebuild later frames, so what moves together shares a slot. On fresh windows: found 79.1%, identity 86%, held 8 steps 75%, the agent 66% without its colour, and found 80% on 4-5 obstacles never seen in training. Bars are 95%, and since 19 November they are read on slots carried through whole episodes, where P38h reads 11.3%. P38j (a cost on the number of slots in use) is running |
+| C2 | **An object-level JEPA that keeps all three capabilities** | Shown with hand-built and learned detectors; not yet on learned slots | Object tokens with a JEPA predictor (R4, then Q3) meet all eight P27 bars (P27b, 3 seeds). Learned keypoints in place of the colour detector meet them within 5% (P30, the easy toy). On the hard toy, Q3 over P37's learned detector beats Q3 over a blob tracker, but both fail P27's absolute bars for straight motion and false responses. P39 (the JEPA on learned slots) is not started |
+| C3 | **Forecasts that improve decisions** | Small gains, not yet clear | P34 planning task, paired: JEPA +3.0 points [-1.0, +7.0] over constant velocity, and +5.1 [+1.0, +9.1] over Oracle-S. P36: +4.9 [+0.8, +8.9] over constant velocity, but contacts 0.116 against a bar of 0.028 |
+| C4 | **Why the standard routes fail, measured** | Largely done | Global-latent JEPAs keep the robot's own motion and drop obstacles (Go2 phase C, P16, P25). Patch tokens lose obstacles' motion (P27 R1-R3). Supervised dynamics give spurious responses to the robot (M5 and F002: false responses 14-47%). Frozen foundation features at this scale: the planned probe (milestone M5) |
+| C5 | **A benchmark for these capabilities** | Done; to be written up | The hard toy (P33): identical discs, occluding bars, obstacles that react to the agent, and a held-out set with more obstacles. Its measures: found, identity, held, count; P27's E/X/A/R; paired branches for responses. Its references: a blob tracker, P37's detector, Oracle-S and constant velocity |
+
+## 4. What must be shown before the paper can be written
+
+In order. Each is set out in PLAN with its bars before it runs.
+
+| Milestone | What | Bars or comparison |
+|---|---|---|
+| M1 | Learned slots pass P38's bars on continuously carried slots, or stop at a clear best with the gap explained | P38's item 6 (95% found, identity, held 8, agent and count; error at most 0.2 px) |
+| M2 | P39: the JEPA's latent loss on the learned slots, trained together | P27's eight bars on the hard toy, against Q3 over P37's detector |
+| M3 | Planning with the learned-slot JEPA | P34's task, paired, against constant velocity, Oracle-S, Q3 over P37's detector, and the simulator's truth |
+| M4 | Beyond the toy: the ring world or Genesis with the Go2, at least one scene at the robot's scale | The M5 and P28 measures there |
+| M5 | Baselines from the gap table | Frozen DINOv3 and V-JEPA 2.1 features (the probe, then slots on them); patch-token LeWM with Strohm's inverse-dynamics loss; P37's hand-built pipeline as the upper reference |
+| M6 | Ablations | The P38 rungs are most of them already: paste against moving layers, softmax against MESH, fresh against carried training, with and without the slot cost |
+
+## 5. Risks to the novelty claim
+
+- **The field moves fast.** NavThinker (March 2026) and InJePA (September 2026) are recent, and a concurrent paper
+  could close the gap. The search of 19 November was not exhaustive; repeat it before writing.
+- **"It's a toy."** Reviewers will want a result at the robot's scale (M4).
+- **Scale may soften the problem.** A 7 px disc on a 64 x 64 frame is a fraction of one ViT patch. A pedestrian
+  about 5 m from the Go2 is roughly 50 px across on a 640 px image, 3-4 patches (an estimate, not measured).
+  - If frozen features suffice at the robot's scale (the M5 probe), the claim narrows to small and identical
+    objects, and to learning the responses to the robot (requirement D). D stays open either way.
+- **Hand-set numbers that remain:**
+  - the slot cost's weight (5e-4, set from the toy's scale);
+  - the mask cost's weight (0.02, P37's);
+  - MESH's settings (the reference code's);
+  - the "in use" ruler (14 px), which is used for scoring only.
+  State each in the paper.
+- **The decision gains so far are small:** C3's gains are a few points and not always clear of zero.
+
+## 6. Working titles
+
+- Objects from motion: a self-supervised object-level JEPA for navigating among moving obstacles
+- Learning what moves, and what moves it: object world models from observation for dynamic navigation
+
+## 7. References
+
+- SimPLe, Model-Based Reinforcement Learning for Atari: https://arxiv.org/abs/1903.00374
+- OC-STORM, Objects matter: object-centric world models: https://arxiv.org/abs/2501.16443
+- Improving Weak World Models Behind Strong Agents in Atari Pong: https://arxiv.org/abs/2607.15142
+- Strohm et al., Keeping JEPA World Models Plannable When Little of the Frame Moves: https://arxiv.org/abs/2610.03137
+- Zhang et al., Unlocking Slot Attention by Changing Optimal Transport Costs (MESH): https://arxiv.org/abs/2301.13197
+- NavThinker: https://arxiv.org/abs/2603.15359
+- DreamerNav: https://www.frontiersin.org/journals/robotics-and-ai/articles/10.3389/frobt.2025.1655171/full
+- InJePA: https://arxiv.org/abs/2610.23896
+- Policy-Guided World Model Planning for Language-Conditioned Visual Navigation (CVPRW 2026):
+  https://openaccess.thecvf.com/content/CVPR2026W/WDFM-EAI/papers/Chahe_Policy-Guided_World_Model_Planning_for_Language-Conditioned_Visual_Navigation_CVPRW_2026_paper.pdf
+- C-JEPA: https://arxiv.org/abs/2602.11389
+- SOLD: https://arxiv.org/abs/2410.08822
+- Slot-MPC: https://arxiv.org/abs/2605.14937
+- AdaSlot, Adaptive Slot Attention: https://arxiv.org/abs/2406.09196
+- SlotCurri, Reconstruction-Guided Slot Curriculum: https://arxiv.org/abs/2603.22758
+- Learning World Transition Model for Socially Aware Robot Navigation: https://arxiv.org/abs/2011.03922
+- V-JEPA 2: https://arxiv.org/abs/2506.09985
+- V-JEPA 2.1: https://arxiv.org/abs/2603.14482
+- DINOv2: https://arxiv.org/abs/2304.07193
+- DINOv3: https://arxiv.org/abs/2508.10104
