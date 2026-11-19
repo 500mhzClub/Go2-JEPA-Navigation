@@ -4166,6 +4166,9 @@ otherwise; about 35 minutes each; two GPU processes, at about 3% of memory each)
 - **If both miss**, that is the first round of the new path without progress. The next step comes from what the two
   show.
 
+**Amendment, 23:35:** in parallel each run took about 70 minutes (0.56 steps a second each, as they share the GPU),
+over the 45-minute limit. P41b was stopped at step 250 and is rerun after P41a, unchanged.
+
 **After a pass:** the JEPA loss back into the encoder (joint training, not detached, the rebuild as the anchor) with
 the winning predictor and loss, read on the slot bars, obstacles first, and on the forecasts.
 
