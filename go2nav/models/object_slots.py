@@ -49,6 +49,10 @@ Here slots do all of that, and nothing is told how many objects there are: `slot
   each slot's share of frame s, with s's features under it, by the slot's own displacement, in place of pasting frame
   t's features inside the masks. What moves together must then share a slot ("common fate"): in P38g a slot of one
   disc's capacity often held parts of two.
+- **Competition-modulated aggregation** (`cma_alpha`, P38l; Dual-State Slot Attention, arXiv 2606.12601): each slot's
+  renormalised weights are multiplied by its raw share to the power alpha (0.5), not renormalised again, for its
+  vector's update and its position's step. Renormalisation let a slot holding almost nothing move all the way onto
+  an object (P38h's duplicates: 2.3 slots an object); now weak slots make weak updates.
 - No labels, no colours and no count. Float32 throughout (P23: bf16 autocast in slot attention gave illegal memory
   accesses on this ROCm build); the LayerNorms are `models.norm`'s (affine gradients are wrong in this torch build's).
 - **Per-pixel linear layers run in blocks of at most `ROWS` rows** (`by_rows`): on this build (torch 2.12, ROCm 7.2) a
@@ -104,6 +108,7 @@ class SlotConfig:
     sinkhorn_steps: int = 5
     mesh_noise: float = 1e-3
     rebuild: str = 'paste'       # P38h: 'move', each slot's layer of frame s moved by its own displacement (B)
+    cma_alpha: float = 0.        # P38l: competition-modulated aggregation's power (Dual-State Slot Attention's 0.5)
     heads: int = 4
     mlp: int = 256               # the carry block's
     size: int = 64
@@ -168,6 +173,14 @@ def minimise_entropy(scores, log_a, log_b, noise, lr, steps, sinkhorn_steps):
     return (s-base).detach(), v
 
 
+def competition(weights, own, alpha, floor=1e-6):
+    """P38l: competition-modulated aggregation (Dual-State Slot Attention, arXiv 2606.12601, eq. 5): each slot's
+    weights over the pixels (renormalised to sum to 1) times its raw share at each pixel to the power `alpha`, not
+    renormalised again, so a slot that holds little makes a small update and one that holds its pixels whole a full
+    one. `floor` keeps the power's gradient finite at a share of zero."""
+    return weights*(own+floor).pow(alpha)
+
+
 def grid(size, device):
     """Pixel centres (size * size, 2) px, (x, y), row-major."""
     c = torch.arange(size, dtype=torch.float32, device=device)+.5
@@ -180,6 +193,7 @@ class PositionalSlotAttention(nn.Module):
         super().__init__()
         d, self.eps, self.scale = c.dim, eps, c.dim**-.5
         self.relative, self.bounds = c.scale_locality, (c.scale_min_px, c.size/2)
+        self.alpha = c.cma_alpha
         self.reach = c.scale_reach if c.scale_locality else c.reach
         self.norm_inputs, self.norm_slots, self.norm_mlp = LayerNorm(d), LayerNorm(d), LayerNorm(d)
         self.q, self.k, self.v = (nn.Linear(d, d, bias=False) for _ in range(3))
@@ -245,10 +259,14 @@ class PositionalSlotAttention(nn.Module):
             own = attention[:, 1:]
             mass = own.sum(-1)
             weights = (own+self.eps)/(mass[..., None]+own.shape[-1]*self.eps)
-            slots = self.gru(torch.einsum('bkn,bnd->bkd', weights, values).reshape(b*k, d),
+            step = competition(weights, own, self.alpha) if self.alpha else weights     # P38l
+            slots = self.gru(torch.einsum('bkn,bnd->bkd', step, values).reshape(b*k, d),
                              slots.reshape(b*k, d)).reshape(b, k, d)
             slots = slots+self.mlp(self.norm_mlp(slots))
-            positions = torch.einsum('bkn,nc->bkc', weights, centres)
+            if self.alpha:                      # the position moves towards the centre of mass by the update's size
+                positions = (positions*(1-step.sum(-1, keepdim=True))+torch.einsum('bkn,nc->bkc', step, centres))
+            else:
+                positions = torch.einsum('bkn,nc->bkc', weights, centres)
             if self.relative:
                 spread = (weights*(centres[None, None]-positions[:, :, None]).square().sum(-1)).sum(-1)
                 scales = (spread/2).clamp(min=1e-12).sqrt().clamp(*self.bounds)

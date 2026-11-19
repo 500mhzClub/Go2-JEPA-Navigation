@@ -3618,6 +3618,56 @@ carried slots). The checks at steps 2,000 and 4,000 and on the final model, plus
   - The best carried slots so far: found 29.5%, held 52%. Fresh windows 81%, held-out 84%.
   - Duplicates (2.3 slots an object), and objects lost between frames 20 and 50. B (CMA) follows as P38l.
 
+### P38l. Competition-modulated aggregation against duplicate slots (19 November, option B of docs/REVIEW_2026-11-19_second.md; set out before any run)
+
+Approved with P38k: the choice said "CMA comes next if duplicates remain", and they do.
+
+**Why** (P38k round 2's checks, STATUS):
+- Every model since P38h starts with 2.3-2.6 slots on each object. 69% of objects are held by two or more slots, so
+  the count reads too many in 73% of frames.
+- Each slot's update uses its attention renormalised over the pixels, so a slot holding almost nothing still moves
+  all the way onto an object. Dual-State Slot Attention (arXiv 2606.12601) names this: renormalisation "can amplify
+  weakly attending slots, allowing them to absorb tokens from other objects".
+
+**The one change** against P38k round 2: competition-modulated aggregation (CMA), Dual-State's equation 5, at its
+reference α = 0.5 (`cma_alpha`).
+- Each slot's renormalised weights are multiplied by its raw share at each pixel to the power 0.5, and not
+  renormalised again.
+- They feed its vector's update, and its position moves towards its centre of mass by the same amount:
+  p <- (1 - sum w) p + sum w c. A slot holding its pixels whole moves fully, as before; a slot holding a sliver
+  barely moves (unit test: under 2% of the way).
+- The masses, the scales and everything downstream are unchanged.
+- It starts from P38h's model as P38k did (no parameters are added; the loader allows only `cma_alpha` to differ),
+  with carried training at 4e-5. Everything else is P38k round 2.
+
+**What it should show if it works:**
+- Fewer slots on each object at the start (P38k: 2.3) and fewer objects held by two or more slots (69%).
+- The count right more often, carried (18%).
+- Found and identity carried at least P38k round 2's (29.5%, 76%).
+
+**Capability tested, measures and bars:** as P38k (P38's items 3 and 6, values unchanged, read on continuously
+carried slots). The checks and the drift measure at the end, and at steps 2,000 and 4,000 if the GPU allows.
+
+**Before and during the run:**
+- 27 unit tests pass. They check that a whole holder moves to its centre of mass and a sliver barely moves, that
+  CMA's attention learns everywhere, and that the loader allows only named settings to differ.
+- **The CPU check on a carried window with CMA:** the loss is equal on both devices, and every gradient agrees within
+  3.4e-4.
+- A 24-step smoke from P38h's start.
+- Readings at 500, 1,000, 2,000, 4,000, 6,000 and 8,000, and the stop rule.
+
+**Length:** 0.59 s a step, so about 98 minutes plus 2, past 45 for the reason every P38 rung gave.
+
+**What could defeat it, known beforehand:**
+- Duplicates at an even split (each holding half) both have a raw share near 0.5, so both still move (0.71 of the
+  way). CMA stops slivers being pulled in; it does not part an even tie.
+- A slot sharing a disc moves only part of the way to its centre, which may cost precision.
+- P38h's weights were trained without CMA, so the start is off by the change, at a low learning rate.
+- The loss of objects between frames 20 and 50 is not targeted.
+
+**If it fails,** I record it and come back to you. The next candidate is SAVi's 2 attention iterations a carried frame,
+for the late loss.
+
 ## Compute and order
 
 | Phase | Compute |

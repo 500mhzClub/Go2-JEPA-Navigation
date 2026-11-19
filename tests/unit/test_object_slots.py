@@ -396,3 +396,42 @@ def test_start_from_loads_a_trained_run_with_the_same_settings_only(tmp_path):
     assert all(torch.equal(a, b) for a, b in zip(fresh.state_dict().values(), trained.state_dict().values()))
     with pytest.raises(ValueError):
         start_from(ObjectSlots(replace(SMALL, iterations=2)), tmp_path/'slots.pt')
+    assert start_from(ObjectSlots(replace(SMALL, cma_alpha=.5)), tmp_path/'slots.pt', allow=('cma_alpha',)) == 7
+    with pytest.raises(ValueError):
+        start_from(ObjectSlots(replace(SMALL, cma_alpha=.5)), tmp_path/'slots.pt')
+
+
+def test_competition_lets_a_whole_holder_move_fully_and_a_weak_slot_barely():
+    from go2nav.models.object_slots import competition
+    centres = grid(16, 'cpu')
+    n = len(centres)
+    own = torch.zeros(1, 2, n)
+    disc = (centres-torch.tensor([10., 10.])).norm(dim=-1) < 2
+    own[0, 0, disc] = 1.                                          # slot 0 holds the disc whole
+    own[0, 1, disc] = 1e-4                                        # slot 1 holds a sliver of it
+    mass = own.sum(-1)
+    weights = (own+1e-8)/(mass[..., None]+n*1e-8)
+    step = competition(weights, own, .5)
+    positions = torch.tensor([[[3., 3.], [3., 3.]]])
+    moved = positions*(1-step.sum(-1, keepdim=True))+torch.einsum('bkn,nc->bkc', step, centres)
+    centre = torch.einsum('bkn,nc->bkc', weights, centres)
+    assert torch.allclose(moved[0, 0], centre[0, 0], atol=1e-3)           # the whole holder: its centre of mass
+    assert float((moved[0, 1]-positions[0, 1]).norm()) < .02*float((centre[0, 1]-positions[0, 1]).norm())
+
+
+def test_cma_attention_runs_and_learns_everywhere():
+    from dataclasses import replace
+    torch.manual_seed(0)
+    model = ObjectSlots(replace(SMALL, masks='attention', decoder_kernel=1, scale_locality=True, scale_init_px=4.,
+                                assignment='mesh', rebuild='move', cma_alpha=.5))
+    optimiser = torch.optim.Adam(model.parameters(), lr=1e-2)
+    for step in range(4):
+        pixels, actions = window(seed=step)
+        loss, _ = losses(model, pixels, actions, .02, torch.Generator().manual_seed(step), both_ways=True)
+        optimiser.zero_grad()
+        loss.backward()
+        if step < 3:
+            optimiser.step()
+    dead = [n for n, p in model.named_parameters() if p.grad is None or not torch.isfinite(p.grad).all()
+            or float(p.grad.abs().max()) == 0]
+    assert not dead, dead
