@@ -4570,3 +4570,27 @@ once its question was answered (the stop rule).
   failure arriving slowly.
 - **Consequence, your choice:** P40b's world model trains on detached slots (C-JEPA's arrangement), so the slots are
   trained by the rebuild alone. Joint training is to be revisited with a principled anchor.
+
+**Why the world loss pulls the slots off: the gradients measured** (`outputs/learned_slots/diagnosis/p40_gradients.py`;
+P40's step-2,000 checkpoint, 4 batches of 8 fresh 11-frame windows; each term weighted as training weighted it):
+
+| Part of the slot model | From the rebuild | From the prediction terms | From SIGReg | Prediction / rebuild | SIGReg / rebuild |
+|---|---|---|---|---|---|
+| Encoder | 0.083 | 0.013 | 0.011 | 0.15 | 0.13 |
+| Slot attention | 0.032 | 0.0066 | 0.0099 | 0.20 | 0.30 |
+| Carry (the tracker) | 0.015 | 0.0045 | 0.011 | 0.31 | 0.78 |
+
+**The reading:**
+1. **The rebuilding barely constrains the tracker.** Its gradient into the Carry is a fifth of what it sends the
+   encoder. There the world loss's two parts slightly outweigh it (0.31 + 0.78 against 1). With Adam's step scaled
+   per parameter by its own recent gradients, that steers the tracker. Identity and held 8 steps, the tracker's
+   measures, fell most in P40.
+2. **The largest single force is SIGReg,** which shapes the tokens' distribution across the batch, not their content.
+   Through the slots it reshapes the tracker's outputs for a reason unrelated to tracking.
+3. **The prediction terms reward predictability over information** when the target can move too: the losses fell
+   while the forecasts and the slot readings worsened, and the token-space gains were not in position.
+
+**Implication:**
+- Detaching the slots (P40b) removes all three.
+- A return to joint training should send only the prediction gradient into the slots: SIGReg on tokens of
+  detached slots, targets without gradient, and perhaps damping where the anchor is weak (the tracker).
