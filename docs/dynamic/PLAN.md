@@ -3166,6 +3166,46 @@ them, the sharing check (`p38_sharing.py`) and the split check (`p38_split.py`) 
 
 Two rounds at most, one change a round. If it fails, that is recorded and you decide.
 
+### P38e. Each slot's reach scaled by its own spread (19 November, after P38d; set out before any run; run without waiting, as you asked)
+
+**Why.**
+- **What P38c and P38d measured:** half the slots in use held two or more objects, whose centres lay a median 11 px
+  apart.
+- **Why they could:** the learned distance profile barely moved from its start (-d^2 / 128), so a slot reaches 11
+  px away almost unhindered (e^-1).
+- **The change:** following Invariant Slot Attention's scale (Biza et al., ICML 2023; the PLAN cited only its
+  translation), each slot also has a scale. It is its attention's spread: the square root of half the weighted mean
+  squared distance from its position. The distance profile is read on the distance over that scale, not in pixels.
+- **What that does:** a slot holding one disc (spread about 1.8 px) cannot reach a second disc 11 px away (6 of its
+  own scales). A slot over a larger object widens with it. No pixel size of the toy's is written in.
+
+**The one change** against P38c round 1 (the best run; P38d's sharing cost is not kept):
+- **Scale-relative locality:** the profile is over 0-8 scales, starting as -u^2 / 2 (u = distance / scale).
+- **The scale:** starts at 8 px on a window's first frame, so the start equals P38c's (-d^2 / 2 x 8^2). It is
+  updated with the position each iteration and kept as it is from one frame to the next.
+- **Bounds:** 0.5 px (half a pixel, the image's resolution) to 32 px (half the frame).
+- Everything else is as P38c round 1.
+
+**Capability tested:** as P38. None of the three directly: finding every object (the agent included, without its
+colour), keeping each through motion and under the bars, and not needing to be told how many there are. All three
+capabilities need this.
+
+**Measures and bars:** P38's items 3 and 6, unchanged. Beside them, the split, sharing and merge checks
+(`p38_split.py`, `p38_sharing.py`, `p38_merges.py`) at steps 2,000 and 4,000 and on the final model.
+
+**Before and during the run:** unit tests, the CPU check, checkpoints every 500 steps, readings at 500, 1,000,
+2,000, 4,000, 6,000 and 8,000.
+
+**Length:** about 45 minutes plus 5 for the measures.
+
+**What could defeat it, known beforehand:**
+- A slot already holding two objects has a wide spread, which lets it keep both. Merging and holding one object are
+  both stable, and the start decides.
+- A disc partly under a bar has a narrower visible spread.
+- Soft sharing (P38c's other failure) is not touched.
+
+The second failure in a row would be counted if it fails.
+
 ## Compute and order
 
 | Phase | Compute |
