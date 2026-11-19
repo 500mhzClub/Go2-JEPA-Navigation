@@ -3793,3 +3793,41 @@ collapsing (45 minutes).
   between slots' masks penalises a split (a cut through the disc) without rewarding a merge (two separate discs in
   one slot add no edge).
 - **Round 2 proposed** (PLAN): that boundary cost.
+
+## P38c round 2: the sharing is soft, which a boundary cost cannot charge; P38c closed (19 November)
+
+Round 2 (PLAN: a boundary cost on the slots' masks, weight 0.02) was stopped after its step-2,000 reading under the
+stop rule.
+
+| Step 2,000 | Found (any slot) | Identity | Held 8 | Count right | Slots in use a frame | Objects shared by 2+ slots |
+|---|---|---|---|---|---|---|
+| Round 1 | 29.2% (33.5%) | 67% | 20% | 26% | 3.8 | 59% |
+| Round 2 | 24.3% (28.1%) | 70% | 24% | 17% | 4.4 | 57% |
+
+- **The boundary cost was not too small:** 0.02 x the boundary was about 0.0004 a step, against a rebuilding error of
+  0.00045.
+- **It could not act on this sharing.** Pixel by pixel inside isolated discs
+  (`outputs/learned_slots/diagnosis/p38_sharing.py`, labels only to locate them), the sharing is soft, not a
+  division into parts:
+
+| Pixels inside each isolated disc | Round 1, final | Round 2, step 2,000 |
+|---|---|---|
+| Largest one-slot share of a pixel | median 0.42 | median 0.52 |
+| Pixels where one slot holds over 90% | 6% | 10% |
+| Pixels where no slot holds over 60% | 79% | 65% |
+| Discs where the same slot leads at every pixel | 70% | 83% |
+
+  One slot leads over the whole disc while others hold part of every pixel. A boundary cost grows only where a mask
+  changes between neighbouring pixels: two slots at 0.5 over a disc have the same edges as one slot at 1.0, so it
+  charges a division into parts and not soft sharing.
+- **My mistake:** I proposed the boundary cost from round 1's mass shares without checking whether the sharing was
+  soft or a division. This check, which takes a minute, would have shown it before the run.
+
+**P38c closes, failed after its two rounds.** What it established:
+- A decoder that sees each pixel alone gives whole-disc masks and trains stably.
+- Learned slots then find 25%, follow 69% over the history and count right in 21% of frames, with no labels, colours
+  or count.
+- Where one slot holds a disc whole, its position is within 0.15 px.
+- What remains is soft sharing: several slots hold part of every pixel of a disc.
+- A cost on each pixel's sharing (the entropy of its split among slots) would charge exactly that, and would charge
+  neither a merge (one owner) nor an empty slot. That is untested.

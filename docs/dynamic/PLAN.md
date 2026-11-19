@@ -3052,6 +3052,12 @@ Two rounds at most, one change a round. If it fails, that is recorded and you de
 
 ### P38c. A per-pixel decoder with soft masks (approved 18 November, after P38b; set out before any run)
 
+**Closed 19 November: failed after two rounds** (STATUS).
+- **Round 1** ran 10,000 steps: whole-disc masks, found 25.3%, identity 69%, held 67%, count right 21%. Discs were
+  shared between slots.
+- **Round 2** (a boundary cost) was stopped at step 2,000: the sharing is soft (several slots at every pixel), which
+  a boundary cost does not charge.
+
 **Why.**
 - **What P38b measured:** the cause of P38's thin masks. Its 3 x 3 decoder paints a disc from a marked part, so the
   mask cost shrinks the masks to markers.
