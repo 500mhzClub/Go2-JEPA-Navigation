@@ -4514,3 +4514,38 @@ at 1 / 4 / 8 steps; the probe's own error at t0 0.61-0.67 px):
   - The ablation that would separate the two, training without the world loss (P39a), was not run.
 
 **P40 closes, failed.** Its step-2,000 checkpoint is the best jointly trained model so far.
+
+**What P40's world model learned, at step 2,000** (diagnosis, `outputs/learned_slots/diagnosis/p40_latent.py`,
+`p40_forecast_probe.py`, `slot_forecasts.py --zero-actions`):
+
+1. **Rolled out with every action zero,** the agent's 8-step forecast falls from 7.36 px to 10.37 (holding still is
+   9.17), and the obstacles' barely moves (10.41 to 10.49). The predictor uses the actions for the agent and does
+   not move the obstacles with them.
+2. **In token space** (median distance to the slot's actual token at 1 / 4 / 8 steps), the predictor beats holding
+   the token still and constant velocity for both kinds:
+
+   | Token distance | Predictor | Hold still | Constant velocity |
+   |---|---|---|---|
+   | Agent | 0.45 / 1.02 / 1.53 | 0.81 / 2.11 / 3.14 | 0.97 / 3.97 / 7.91 |
+   | Obstacles | 0.49 / 1.16 / 1.77 | 0.77 / 1.96 / 3.03 | 0.94 / 3.76 / 7.44 |
+
+3. **Probes fitted to the future positions:** one probe reads the rolled-out token, and a control of the same size
+   reads only the current token. Both are fitted on 200 training episodes and scored against the truth on
+   validation (median px at 1 / 4 / 8 steps):
+
+   | | Agent | Obstacles |
+   |---|---|---|
+   | Probe on the rolled-out token | **1.43 / 3.13 / 4.95** | 1.67 / 4.61 / 8.19 |
+   | Probe on the current token only | 1.58 / 4.76 / 8.25 | 1.68 / 4.57 / 8.41 |
+   | Hold still | 1.75 / 5.55 / 9.17 | 1.26 / 4.68 / 8.87 |
+   | Constant velocity | 1.07 / 5.00 / 11.38 | **0.55 / 1.69 / 4.05** |
+
+**Conclusions:**
+- **Capability 1 (the action's effect) is learned from self-learned slots.** The predictor's forecast carries the
+  agent's future beyond what its current token holds: 4.95 px at 8 steps, against 8.25 for the current token alone,
+  9.17 for holding still and 11.38 for constant velocity.
+- **Capability 3 (the obstacles' own motion) is not.** The predictor adds almost nothing for obstacles (8.19 against
+  8.41), while constant velocity reaches 4.05 from the same slots' positions. Its gains in token space are in other
+  parts of the token than position.
+- This matches earlier findings: Q3 on P37's detector tokens also failed the straight-motion bar on the hard toy (P37
+  stage 2), and Q4's constant-velocity prior in latent space helped obstacle motion (P27b).

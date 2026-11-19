@@ -82,7 +82,7 @@ def fit_head(model, world, frames, actions, device, steps=10000, batch=4096, epi
 
 
 @torch.no_grad()
-def score(root, run, name=None, fit=False):
+def score(root, run, name=None, fit=False, zero_actions=False):
     device = torch.device('cuda')
     torch.cuda.set_per_process_memory_fraction(.3)
     run = Path(run)
@@ -111,6 +111,8 @@ def score(root, run, name=None, fit=False):
         hist = slice(t0-n+1, t0+1)
         z = world.tokens(vectors[:, hist].to(device), positions[:, hist].to(device), masses[:, hist].to(device))
         a = torch.from_numpy(actions[:, t0-n+1:t0+horizon]).to(device)
+        if zero_actions:              # diagnosis: does the predictor move the obstacles with the action?
+            a = torch.zeros_like(a)
         guess = reader(world.rollout(z, a, horizon)).cpu().numpy()                         # (E, 8, K, 2)
         read = reader(z[:, -1]).cpu().numpy()                                               # (E, K, 2)
         p0, p1 = positions[:, t0].numpy(), positions[:, t0-1].numpy()
@@ -156,8 +158,9 @@ def main():
     parser.add_argument('--run', required=True)
     parser.add_argument('--name')
     parser.add_argument('--fit-head', action='store_true')
+    parser.add_argument('--zero-actions', action='store_true', help='diagnosis: roll out with every action zero')
     args = parser.parse_args()
-    score(args.data, args.run, args.name, args.fit_head)
+    score(args.data, args.run, args.name, args.fit_head, args.zero_actions)
 
 
 if __name__ == '__main__':
