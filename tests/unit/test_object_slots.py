@@ -371,3 +371,14 @@ def test_carried_windows_continue_the_last_slots_and_cut_the_gradient():
     whole = model(pixels, actions, torch.Generator().manual_seed(0))[1]
     assert terms2['positions'].shape == (2, 4, 3, 2) and torch.isfinite(loss)
     assert not torch.allclose(terms2['positions'][:, 0], whole[:, 0])       # continued, not started fresh
+
+
+def test_the_slot_cost_charges_a_split_disc_and_not_an_empty_slot():
+    from go2nav.training.object_slots import slot_cost
+    whole = torch.tensor([[[38., 0., 0.]]])
+    halves = torch.tensor([[[19., 19., 0.]]])
+    assert float(slot_cost(torch.zeros(1, 1, 3))) == 0.
+    assert float(slot_cost(halves)) > float(slot_cost(whole))
+    mass = halves.clone().requires_grad_(True)
+    slot_cost(mass).backward()
+    assert float(mass.grad[0, 0, 0]) > 0 and float(mass.grad[0, 0, 2]) > float(mass.grad[0, 0, 0])   # empty: steepest

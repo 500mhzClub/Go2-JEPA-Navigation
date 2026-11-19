@@ -3483,6 +3483,63 @@ reason every P38 rung gave: 10,000 steps, so the readings compare.
 
 **If it fails,** option 2 (a MESH step normalised per pixel, approved with this one) is set out here before its run.
 
+### P38j. A cost on the number of slots in use (approved 19 November, in place of option 2; set out before any run)
+
+**Why** (P38h, P38i, and the check of option 2 in STATUS).
+- In P38h, 54% of objects were held by two slots at once. Carried training (P38i) made that universal: spare slots
+  moved onto the objects, and every disc was spread over several slots under the in-use mark.
+- A stronger MESH step (option 2) would only make each split hard. Duplicates' capacities are near-equal, and
+  nothing in the objective prefers one slot to two for a disc. So option 2 was not built.
+- Splitting one object between two slots needs a cost, as in AdaSlot (Fan et al., CVPR 2024), which penalises the
+  number of slots kept.
+- Such a cost rewarded merges in P38d, when the rebuilding could not tell two objects from one. The moving layers
+  now charge a merge of objects that move differently, so the cost can safely prefer fewer slots.
+
+**The one change** against P38i: the loss gains `slot_cost_weight` x the sum over slots of log(1 + the slot's mass
+in px), averaged over frames (`training.object_slots.slot_cost`).
+- It is concave, so one slot holding a disc costs less than two holding half each (log 39 against 2 log 20). An
+  empty slot costs nothing, and its gradient there is the steepest.
+- The unit is the pixel, the image's own, with no object size given.
+- **The weight, 5e-4, is set from the toy's own scale before the run.**
+  - Explaining no motion at all costs the rebuilding 0.047, or 0.016 for each of the 2.9 moving objects a window
+    (the mean over gaps 1-8, measured on 400 training windows).
+  - A slot holding one disc (log 39 = 3.7) then costs 0.0018 a frame, about a ninth of what leaving the disc
+    unexplained would cost.
+  - Merging two discs saves 0.0015 a frame, against a rebuild penalty roughly 20 times larger when they move apart.
+    Splitting a disc in two costs 0.0012 a frame more than one slot.
+- Everything else is as P38i: carried training, moving layers, MESH, both directions. The bars are read on carried
+  slots.
+
+**What it should show if it works:** fewer objects held by two or more slots (P38h 54%, P38i 63%), slots in use
+near the objects' count, found and the count up on the carried reading, and the carried masks still flat across the
+episode.
+
+**Capability tested, measures and bars:** as P38i (P38's items 3 and 6, values unchanged, read on continuously
+carried slots). The edge, split, sharing and merge checks at steps 2,000 and 4,000 and on the final model.
+
+**Before and during the run:**
+- Unit tests: the cost charges a split disc and not an empty slot, and is steepest at an empty one. 24 pass.
+- The CPU check on a carried window with the cost:
+  - The loss is equal on both devices (0.0735377 against 0.0735378).
+  - Every gradient agrees within 3.1e-3, on the carry's step. That is higher than P38i's 8.2e-4, but far from the
+    machine faults' errors of order 1.
+- A 50-step smoke: 0.58 s a step.
+- Readings at 500, 1,000, 2,000, 4,000, 6,000 and 8,000, and the stop rule.
+
+**Length:** about 98 minutes plus 3 for the measures, past 45 for the reason every P38 rung gave: 10,000 steps, so
+the readings compare.
+
+**What could defeat it, known beforehand:**
+- Touching discs that move alike can merge, since the moving layers do not charge that.
+- An object moving slowly may be left to the nothing: at a gap of 1 frame, an unexplained object costs only about
+  0.005, under three times a slot's cost.
+- Spare slots carried onto objects must still be pushed off them. The cost favours emptying them, but whether
+  training finds that is what the run shows.
+- The weight is one number, set from the toy's scale; it is not tuned on the run.
+
+**If it fails,** I record it and come back to you with the slot curriculum (SlotCurri) and the frozen-encoder probe
+as the next options.
+
 ## Compute and order
 
 | Phase | Compute |
