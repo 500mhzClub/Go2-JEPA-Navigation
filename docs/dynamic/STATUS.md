@@ -4763,3 +4763,30 @@ on, labels used only to sort):
   slot vector carries the kind.
 - **Hence P41:** the full slot states (vector and position), with the L1 loss. Q3's predictor (P41a) and an OCVP-style
   predictor with pairing built in (P41b) run in parallel.
+
+## P41a: L1 on the full slot states with Q3's predictor misses; the slot vectors hold no velocity (19-20 November)
+
+**P41a** (PLAN P41; P40d with `loss='l1'`) — the forecast-probe test, median px at 1 / 4 / 8 steps:
+
+| | Rolled-out state, by probe | Read directly | Current state only, by probe | Hold still | Constant velocity |
+|---|---|---|---|---|---|
+| Agent | 1.13 / 2.59 / 4.34 | **0.66 / 1.79 / 3.23** | 1.33 / 4.73 / 8.06 | 1.75 / 5.63 / 9.32 | 1.03 / 4.93 / 11.14 |
+| Obstacles | 1.38 / 4.52 / 8.09 | 1.47 / 5.00 / 8.97 | 1.38 / 4.48 / 8.37 | 1.24 / 4.63 / 8.80 | 0.51 / 1.48 / 3.42 |
+
+- It fails the bars: obstacles at 8.97 px read directly, and worse than hold still at 1 step. That is round 1 of the
+  new path without progress.
+- The agent's forecast is the best of any run (3.23 px at 8 steps read directly).
+
+**Why Q3's predictor reads no obstacle velocity** (`carry_velocity.py`, 40 validation episodes, CPU inference; labels
+only to sort the slots). On 6,388 obstacle-slot steps (true speed median 1.20 px a frame):
+
+| | Median length | Error against the slot's own step | Correlation with the true step (x, y) |
+|---|---|---|---|
+| The Carry's forecast step | 1.50 px | 1.86 px (hold still 1.25) | 0.19, 0.24 |
+| The slot's actual step, after correction | | | 0.91, 0.92 |
+
+- The slot vectors hold almost no velocity. The tracker keeps its objects by re-finding them each frame, not by
+  predicting their motion. The locality is wide enough that it has no need to.
+- So a predictor must compute velocity from the slot's own position history. In Q3's predictor that history is 2
+  numbers in a 66-wide input, beside 64 vector elements that change from frame to frame far more than position does
+  (a 1.2 px step is 0.019 in its input units).
