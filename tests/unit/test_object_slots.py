@@ -548,3 +548,20 @@ def test_the_position_term_reads_own_and_future_positions_and_trains_the_predict
     assert 'position' not in off and float(on['position']) > 0
     on['position'].backward()
     assert world.place[0].weight.grad.abs().sum() > 0 and world.predictor.layers[0].adaLN_modulation[-1].weight.grad is not None
+
+
+def test_a_detached_world_loss_trains_the_world_model_and_not_the_slots():
+    from dataclasses import replace
+    from go2nav.models.lewm import SIGReg
+    from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel
+    torch.manual_seed(0)
+    model = ObjectSlots(replace(SMALL, masks='attention', decoder_kernel=1, scale_locality=True, scale_init_px=4.,
+                                assignment='mesh', rebuild='move', state_size=1.))
+    world = SlotWorldModel(SlotWorldConfig(slot_dim=16, slots=3, size=16, width=32, latent=16, hidden=32, history=3,
+                                           depth=1, heads=2, head_dim=8, mlp=32))
+    pixels, actions = window(t=6)
+    _, terms = losses(model, pixels, actions, .02, torch.Generator().manual_seed(2), both_ways=True, world=world,
+                      world_weight=1., sigreg=SIGReg(num_proj=8), world_rollout=3, position_weight=1., world_detach=True)
+    terms['world'].backward()
+    assert all(p.grad is None for p in model.parameters())
+    assert world.place[0].weight.grad.abs().sum() > 0 and world.projector.net[0].weight.grad.abs().sum() > 0

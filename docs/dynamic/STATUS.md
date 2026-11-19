@@ -4549,3 +4549,24 @@ at 1 / 4 / 8 steps; the probe's own error at t0 0.61-0.67 px):
   parts of the token than position.
 - This matches earlier findings: Q3 on P37's detector tokens also failed the straight-motion bar on the hard toy (P37
   stage 2), and Q4's constant-velocity prior in latent space helped obstacle motion (P27b).
+
+## P40a, the ablation: without the world loss the slots hold; the world loss's gradient caused P40's slip (19 November)
+
+P40a (PLAN: P40 with the world loss at zero) was launched at 19:12 and stopped by hand after its step-4,000 reading,
+once its question was answered (the stop rule).
+
+| Carried | Found | Error | Identity | Held 8 | Agent | Count right |
+|---|---|---|---|---|---|---|
+| P40a, step 1,000 | 84.0% | 0.38 px | 71% | 75% | 78% | 62% |
+| P40a, step 2,000 | 86.4% | 0.41 px | 72% | 77% | 83% | 36% |
+| **P40a, step 4,000** | **85.3%** | **0.38 px** | **78%** | **80%** | **81%** | **64%** |
+| P40, step 4,000 (with the world loss) | 78.9% | 0.44 px | 63% | 68% | 70% | 57% |
+| Gate: P38h bounded, inference | 86.6% | 0.39 px | 79% | 82% | 78% | 73% |
+
+- **The bounded fine-tune holds.** It does not slip, and stays near the inference-only reading, so it was not the
+  cause.
+- **The world loss's gradient into the slots caused P40's slip** after about 2,000 steps. LeWM's objective lets the
+  world model reshape the slots to be easier to predict, and the rebuild's anchor does not hold them. That is P35's
+  failure arriving slowly.
+- **Consequence, your choice:** P40b's world model trains on detached slots (C-JEPA's arrangement), so the slots are
+  trained by the rebuild alone. Joint training is to be revisited with a principled anchor.

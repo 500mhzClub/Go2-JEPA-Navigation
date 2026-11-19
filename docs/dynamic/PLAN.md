@@ -3997,6 +3997,16 @@ P38 rung gave: 10,000 steps, so the readings compare. The stop rule applies once
 
 **Length:** about 2 hours, as P40. It starts automatically when P40a finishes (a watcher).
 
+**Amendment before its run** (19 November, after P40a; your choice, "Detach the slots"):
+- P40a showed that the world loss's gradient into the slots caused P40's slip.
+- So P40b's world model, with the position term, trains on detached slots (`world_detach`): its loss reaches the
+  world model only, and the slots are fine-tuned by the rebuild alone, as in P40a, which held. That is C-JEPA's
+  arrangement.
+- The weights stand: the forward values, which the balance rule measured, are unchanged.
+- No new CPU check: detaching adds no computation. A unit test confirms that the world loss then reaches the world
+  model and not the slots. 34 tests pass.
+- P40a was stopped at step 4,000 once answered, and P40b launched by hand.
+
 **What could defeat it, known beforehand:**
 - The position term's gradient also reaches the slots and could pull them towards predictable positions.
 - Constant velocity remains a strong prior for straight-moving obstacles. Beating it needs the bounces and the
