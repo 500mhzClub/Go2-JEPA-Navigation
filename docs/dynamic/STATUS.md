@@ -4392,3 +4392,42 @@ every carried frame given 3 attention passes in place of the 1 trained with, no 
   (the ledger's best was 32%).
 - **It breaks association:** identity falls from 76% to 38%, since nothing trained the slots to keep identities
   while re-binding.
+
+## The root cause of the carried ceiling: an unbounded slot state (19 November, measured)
+
+**Found while designing P39's latent loss:** its balance measurement gave 0.076 in the first carried window and 1.5 x
+10^14 by frame 63.
+
+**Slot vectors carried through training episodes** (`p39_norms.py`, 16 episodes; size = the vector's length):
+
+| Window from frame | 0 | 9 | 18 | 36 | 63 |
+|---|---|---|---|---|---|
+| P38k round 2, 1 pass: vector size, median | 25 | 152 | 1,139 | 35,000 | 5.1 million |
+| P38k round 2, 1 pass: forecast position error, median | 1.8 px | 1.6 | 2.0 | 42 | 5,211 px |
+| P38m stage 1 (step 3,000): vector size, median | 47 | 290 | 1,352 | 21,540 | 1.2 million |
+| P38m stage 1: forecast position error, median | 0.14 px | 0.36 | 16.6 | 239 | 13,599 px |
+
+**The mechanism:**
+- The predictor's block is residual, so its output contains the slot vector. The new vector is the old one plus a
+  linear map of that output, so each carried step multiplies it, about twentyfold every 9 frames.
+- Slot attention reads a slot through a LayerNorm and never sees the size, and the rebuilding never charges it.
+- But the predictor's position step grows with the vector. A slot forecast far from its object attends weakly
+  everywhere, spreads (the scale growth measured in P38k and P38l round 2) and loses its object (the late loss).
+  P38l round 1's runaway positions are the same thing.
+
+**The test, at inference with no retraining** (`redetect.py` with `STATE_SIZE`): each slot vector rescaled after every
+update to a root-mean-square of 3.15, its typical size in P38k round 2's first window (25.2 / sqrt 64).
+
+| P38k round 2, carried | Found | Error | Identity | Held 8 | Agent | Count right | Found, frames 0 / 1-9 / 10-19 / 20-49 / 50-99 |
+|---|---|---|---|---|---|---|---|
+| As trained | 29.5% | 0.44 px | 76% | 52% | 27% | 18% | 71 / 83 / 77 / 45 / 1% |
+| **Bounded state, 1 pass** | **80.6%** | **0.41 px** | **82%** | **81%** | **72%** | **61%** | **71 / 77 / 80 / 80 / 82%** |
+| Bounded state, 3 passes | 40.2% | 0.71 px | 31% | 32% | 45% | 27% | 71 / 46 / 36 / 39 / 41% |
+
+- **It passes the ledger's gate:** found 80.6% against 32%, and held 8 81% against 79%. Carried slots now read as
+  well as fresh windows (81%), flat to the end of the episode.
+- **Correction to the third review:** the carried ceiling was not missing re-detection but the unbounded state. Three
+  passes helped only because the extra attention updates partly shrank the swollen vectors. Once the state is
+  bounded, three passes are worse (40%).
+- **Left against the bars** (95%, 0.2 px): detection quality (duplicates, precision), the agent (72%) and the count
+  (61%).

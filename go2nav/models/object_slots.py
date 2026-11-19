@@ -113,6 +113,7 @@ class SlotConfig:
     rebuild: str = 'paste'       # P38h: 'move', each slot's layer of frame s moved by its own displacement (B)
     cma_alpha: float = 0.        # P38l: competition-modulated aggregation's power (Dual-State Slot Attention's 0.5)
     cma_in_frame: bool = False   # P38l round 2: CMA's damped position kept inside the image, scales about the centre
+    state_size: float = 0.       # P39: each slot vector rescaled to this root-mean-square after every update (0: off)
     heads: int = 4
     mlp: int = 256               # the carry block's
     size: int = 64
@@ -185,6 +186,13 @@ def competition(weights, own, alpha, floor=1e-6):
     return weights*(own+floor).pow(alpha)
 
 
+def bounded(slots, size):
+    """P39: each slot vector (..., D) rescaled to root-mean-square `size`, its direction kept. Carried, the vectors grew
+    about twentyfold every 9 frames (the predictor's residual output contains the vector, so each step multiplies it),
+    and the forecasts with them; slot attention reads a slot through a LayerNorm and never saw the size."""
+    return slots*(size/slots.square().mean(-1, keepdim=True).add(1e-8).sqrt()) if size else slots
+
+
 def grid(size, device):
     """Pixel centres (size * size, 2) px, (x, y), row-major."""
     c = torch.arange(size, dtype=torch.float32, device=device)+.5
@@ -198,6 +206,7 @@ class PositionalSlotAttention(nn.Module):
         d, self.eps, self.scale = c.dim, eps, c.dim**-.5
         self.relative, self.bounds = c.scale_locality, (c.scale_min_px, c.size/2)
         self.alpha, self.in_frame, self.size = c.cma_alpha, c.cma_in_frame, float(c.size)
+        self.state_size = c.state_size
         self.reach = c.scale_reach if c.scale_locality else c.reach
         self.norm_inputs, self.norm_slots, self.norm_mlp = LayerNorm(d), LayerNorm(d), LayerNorm(d)
         self.q, self.k, self.v = (nn.Linear(d, d, bias=False) for _ in range(3))
@@ -266,7 +275,7 @@ class PositionalSlotAttention(nn.Module):
             step = competition(weights, own, self.alpha) if self.alpha else weights     # P38l
             slots = self.gru(torch.einsum('bkn,bnd->bkd', step, values).reshape(b*k, d),
                              slots.reshape(b*k, d)).reshape(b, k, d)
-            slots = slots+self.mlp(self.norm_mlp(slots))
+            slots = bounded(slots+self.mlp(self.norm_mlp(slots)), self.state_size)
             centre = torch.einsum('bkn,nc->bkc', weights, centres)          # the attention's centre of mass
             if self.alpha:                      # the position moves towards the centre of mass by the update's size
                 positions = (positions*(1-step.sum(-1, keepdim=True))+torch.einsum('bkn,nc->bkc', step, centres))
@@ -356,12 +365,14 @@ class ObjectSlots(nn.Module):
         x = x+self.embed(torch.cat((centres, 1-centres), -1))
         return by_rows(self.encoder_mlp, x)
 
-    def forward(self, pixels, actions, generator=None, state=None, initial=None):
+    def forward(self, pixels, actions, generator=None, state=None, initial=None, predictions=False):
         """A window's frames (B, T, 3, H, W) in [-1, 1] and actions (B, T - 1, 2) px to the slots (B, T, K, D),
         positions (B, T, K, 2) px, attention (B, T, 1 + K, N) and masses (B, T, K) px. `state` (slots, positions) or
         (slots, positions, scales) (P38e) continues from an earlier frame (whole episodes in chunks); `actions` (B, T, 2)
         then holds the one before each frame. `initial` (noise (B, K, D), positions (B, K, 2) px) gives the first frame's
-        draw (checks across devices). The last frame's scales (P38e) are kept in `last_scales`."""
+        draw (checks across devices). The last frame's scales (P38e) are kept in `last_scales`. With `predictions` (P39),
+        a fifth output: the predictor's forecast for each frame before slot attention corrects it, (slots (B, T, K, D),
+        positions (B, T, K, 2), has (T,) bool; frames without a forecast, a fresh window's first, are zeros)."""
         with torch.autocast(device_type=pixels.device.type, enabled=False):
             b, t = pixels.shape[:2]
             c = self.config
@@ -379,10 +390,14 @@ class ObjectSlots(nn.Module):
                 slots, positions, *rest = state
                 if rest and rest[0] is not None:
                     scales = rest[0]
-            out = []
+            out, forecast = [], []
             for i in range(t):
                 if i or state is not None:
                     slots, positions = self.carry(slots, positions, actions[:, i-1 if state is None else i].float())
+                    slots = bounded(slots, c.state_size)
+                    forecast.append((slots, positions, True))
+                else:
+                    forecast.append((torch.zeros_like(slots), torch.zeros_like(positions), False))
                 first = i == 0 and state is None
                 noise = None
                 if c.assignment == 'mesh':                # P38g: MESH's noise, drawn once a frame
@@ -394,7 +409,11 @@ class ObjectSlots(nn.Module):
                     noise)
                 out.append((slots, positions, attention, mass))
             self.last_scales = None if scales is None else scales.detach()   # for continuing whole episodes
-            return tuple(torch.stack(z, 1) for z in zip(*out))
+            result = tuple(torch.stack(z, 1) for z in zip(*out))
+            if not predictions:
+                return result
+            fs, fp, has = zip(*forecast)
+            return result+((torch.stack(fs, 1), torch.stack(fp, 1), torch.tensor(has, device=pixels.device)),)
 
     def masks(self, slots, positions, attention):
         """Each slot's mask (B, T, 1 + K, N), the nothing's first: decoded from the slots (B, T, K, D) and positions

@@ -7,7 +7,9 @@ step). The slots run through each window, carried frame to frame; frames 1.. are
 `window` - 1, as P37's pairs). The loss is the rebuilt frames' mean squared pixel error plus `mask_weight` times the
 masks' mean over the window's frames (P37's weight), plus `boundary_weight` times the slots' boundary (`boundary`,
 P38c round 2), plus `sharing_weight` times each pixel's sharing between slots (`sharing`, P38d), plus `slot_cost_weight` times a
-smooth count of the slots in use (`slot_cost`, P38j). Adam with warm-up then cosine, gradients clipped at `clip`,
+smooth count of the slots in use (`slot_cost`, P38j), plus `latent_weight` times the world model's latent
+prediction loss (`latent_loss`, P39): the predictor's forecast of each frame's slots against what slot attention then
+settles on, the target without gradient. Adam with warm-up then cosine, gradients clipped at `clip`,
 float32, on the GPU. DIR/checkpoint.pt every `checkpoint_every` steps (rerunning resumes); at the end DIR/slots.pt.
 No labels are read: only the frames and the actions.
 
@@ -34,7 +36,7 @@ from go2nav.training.balls import schedule, to_pixels
 DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., mask_weight=.02, boundary_weight=0.,
                 sharing_weight=0., both_ways=False,
                 in_use_px=14.,
-                carried=False, slot_cost_weight=0., start_from=None, start_allow=(),
+                carried=False, slot_cost_weight=0., start_from=None, start_allow=(), latent_weight=0.,
                 log_every=250, checkpoint_every=2000, keep_checkpoints=False, memory_fraction=.5, policy='interactive',
                 model={})
 
@@ -91,11 +93,27 @@ def slot_cost(mass):
     return torch.log1p(mass.float()).sum(-1).mean()
 
 
+def latent_loss(forecast, slots, positions, mass):
+    """P39: the world model's latent prediction loss. The predictor's forecast for each frame (slots (B, T, K, D),
+    positions (B, T, K, 2), has (T,)) against the slots and positions slot attention then settles on in that frame,
+    which get no gradient (the JEPA's target). Each part's squared error is divided by the target's own spread, so the
+    vector and the position weigh alike, and each slot is weighted by the mass it holds (B, T, K), so empty slots do
+    not count. Zero when every forecast is exact."""
+    fs, fp, has = forecast
+    if not bool(has.any()):
+        return slots.new_zeros(())
+    ts, tp, w = slots[:, has].detach(), positions[:, has].detach(), mass[:, has].detach()
+    vector = (fs[:, has]-ts).square().mean(-1)/(ts.var()+1e-8)
+    place = (fp[:, has]-tp).square().mean(-1)/(tp.var()+1e-8)
+    return (w*(vector+place)).sum()/(w.sum()+1e-8)
+
+
 def losses(model, pixels, actions, mask_weight, generator=None, initial=None, boundary_weight=0., sharing_weight=0.,
-           both_ways=False, state=None, slot_cost_weight=0.):
+           both_ways=False, state=None, slot_cost_weight=0., latent_weight=0.):
     """`state` (P38i): the last window's slots, positions and scales, detached; `actions` (B, T, 2) then holds the one
     before each frame. The terms include `carry`, this window's last slots, positions and scales, detached."""
-    slots, positions, attention, mass = model(pixels, actions, generator, state=state, initial=initial)
+    out = model(pixels, actions, generator, state=state, initial=initial, predictions=bool(latent_weight))
+    slots, positions, attention, mass = out[:4]
     masks = model.masks(slots, positions, attention)
     mass = masks[:, :, 1:].sum(-1)
     rebuild_with = model.rebuild if model.config.rebuild == 'paste' else (            # P38h: moving layers
@@ -119,6 +137,9 @@ def losses(model, pixels, actions, mask_weight, generator=None, initial=None, bo
     if slot_cost_weight:                             # P38j
         terms['slot_cost'] = slot_cost(mass)
         loss = loss+slot_cost_weight*terms['slot_cost']
+    if latent_weight:                                # P39: the world model's loss
+        terms['latent'] = latent_loss(out[4], slots, positions, mass)
+        loss = loss+latent_weight*terms['latent']
     return loss, terms
 
 
@@ -171,7 +192,8 @@ def train(root, out, seed=0, overrides=None):
                 acts = torch.cat((actions[e, s-1][:, None], acts), 1)
         loss, terms = losses(model, pixels, acts, cfg['mask_weight'], g, boundary_weight=cfg['boundary_weight'],
                              sharing_weight=cfg['sharing_weight'], both_ways=cfg['both_ways'],
-                             state=carried if cfg['carried'] else None, slot_cost_weight=cfg['slot_cost_weight'])
+                             state=carried if cfg['carried'] else None, slot_cost_weight=cfg['slot_cost_weight'],
+                             latent_weight=cfg['latent_weight'])
         if cfg['carried']:
             carried = terms['carry']
         optimiser.zero_grad(set_to_none=True)
@@ -188,6 +210,7 @@ def train(root, out, seed=0, overrides=None):
                 boundary=round(float(terms['boundary'].detach()), 5) if 'boundary' in terms else None,
                 sharing=round(float(terms['sharing'].detach()), 6) if 'sharing' in terms else None,
                 slot_cost=round(float(terms['slot_cost'].detach()), 4) if 'slot_cost' in terms else None,
+                latent=round(float(terms['latent'].detach()), 5) if 'latent' in terms else None,
                 in_use=round(float((mass >= cfg['in_use_px']).float().sum(-1).mean()), 3),
                 largest_px=round(float(mass.max(-1).values.mean()), 2),
                 profile=[round(float(v), 3) for v in model.attention.profile.detach()[::8]],

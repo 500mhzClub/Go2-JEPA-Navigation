@@ -1,5 +1,11 @@
 # Third review, 19 November 2026: the learned-slots line, reassessed from first principles
 
+**Corrected the same day (STATUS, "The root cause of the carried ceiling").** The carried ceiling was not missing
+re-detection but an unbounded slot state: carried slot vectors grew about twentyfold every 9 frames, and the
+predictor's forecasts with them. With each vector rescaled to a fixed size at inference, P38k round 2 reads carried
+found 80.6%, identity 82%, held 81%, flat to frame 99. Three passes then make it worse (40%). Sections 2-6 stand as
+written that afternoon. The detect-associate-persist framing holds, but its diagnosis of carried slots does not.
+
 You asked for a check against endless tweaking and tunnel vision. The progress ledger (STATUS) found it: on the bars'
 reading, slots carried through whole episodes, no rung has passed P38f's since this morning. P38m keeps running
 while this is written (your instruction). The paper's goal is docs/PAPER.md; this is its milestone M1.

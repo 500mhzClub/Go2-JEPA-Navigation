@@ -453,3 +453,45 @@ def test_cma_in_frame_keeps_positions_in_the_image_and_scales_about_the_centre_o
     centre = torch.einsum('bkn,nc->bkc', w, centres)
     spread = (w*(centres[None, None]-centre[:, :, None]).square().sum(-1)).sum(-1)
     assert torch.allclose(model.last_scales, (spread/2).sqrt().clamp(.5, 8.), atol=1e-4)
+
+
+def test_the_latent_loss_is_zero_for_exact_forecasts_ignores_empty_slots_and_trains_only_the_forecast():
+    from go2nav.training.object_slots import latent_loss
+    g = torch.Generator().manual_seed(0)
+    slots, positions = torch.randn(2, 3, 4, 8, generator=g), torch.rand(2, 3, 4, 2, generator=g)*16
+    mass = torch.tensor([10., 10., 0., 0.]).expand(2, 3, 4)
+    has = torch.tensor([False, True, True])
+    exact = (slots.clone(), positions.clone(), has)
+    assert float(latent_loss(exact, slots, positions, mass)) < 1e-10
+    off_empty = (slots.clone(), positions.clone(), has)
+    off_empty[0][:, :, 2:] += 5.                                   # only the empty slots wrong
+    assert float(latent_loss(off_empty, slots, positions, mass)) < 1e-10
+    fs = slots.clone().requires_grad_(True)
+    target = slots.clone().requires_grad_(True)
+    loss = latent_loss((fs+1., positions, has), target, positions, mass)
+    loss.backward()
+    assert float(loss) > 0 and fs.grad.abs().sum() > 0 and target.grad is None
+
+
+def test_forward_returns_each_carried_frames_forecast_and_the_latent_loss_trains_everything():
+    from dataclasses import replace
+    torch.manual_seed(0)
+    model = ObjectSlots(replace(SMALL, masks='attention', decoder_kernel=1, scale_locality=True, scale_init_px=4.,
+                                assignment='mesh', rebuild='move', iterations=2))
+    pixels, actions = window()
+    out = model(pixels, actions, torch.Generator().manual_seed(1), predictions=True)
+    fs, fp, has = out[4]
+    assert has.tolist() == [False, True, True, True] and fs.shape == out[0].shape and fp.shape == out[1].shape
+    optimiser = torch.optim.Adam(model.parameters(), lr=1e-2)
+    for step in range(4):
+        pixels, actions = window(seed=step)
+        loss, terms = losses(model, pixels, actions, .02, torch.Generator().manual_seed(step), both_ways=True,
+                             latent_weight=1.)
+        optimiser.zero_grad()
+        loss.backward()
+        if step < 3:
+            optimiser.step()
+    assert 'latent' in terms and float(terms['latent']) > 0
+    dead = [n for n, p in model.named_parameters() if p.grad is None or not torch.isfinite(p.grad).all()
+            or float(p.grad.abs().max()) == 0]
+    assert not dead, dead
