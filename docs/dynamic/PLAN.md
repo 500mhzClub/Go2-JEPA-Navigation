@@ -4081,6 +4081,9 @@ size, through one linear layer in and out. It is residual and starts as a copy.
   becomes the question, and I stop to reassess with you.
 - About 35 minutes in all.
 
+**Closed 19 November: the fourth miss** (STATUS). For obstacles the direct forecast is 8.57 px at 8 steps against
+8.33 from the current state, and 1.36 at 1 step against hold still's 1.24. Stopped to reassess.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

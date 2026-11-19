@@ -4674,3 +4674,28 @@ step is the literature on how object-centric video predictors learn the motion o
 more is built.
 - Earlier rungs say the same: Q3 learned obstacle motion only while each obstacle looked different (P27b, P30). On the
   hard toy's identical discs it failed straight motion even on hand-made tracks (P37 stage 2).
+
+## P40d: the predictor on the raw slot states also adds nothing for obstacles; the fourth miss (19 November)
+
+PLAN P40d: the quick test of the raw slot states, with no projector and no SIGReg, on frozen slots, 2,000 steps.
+Training losses at the end: teacher-forced 0.021 and rolled out 0.069, in units of each part's own spread.
+
+**Forecast error against the truth** (median px at 1 / 4 / 8 steps):
+
+| | Rolled-out state, by probe | Forecast position, read directly | Current state only, by probe | Hold still | Constant velocity |
+|---|---|---|---|---|---|
+| Agent | 1.07 / 2.72 / 4.50 | 0.92 / 2.72 / 4.53 | 1.37 / 4.69 / 8.12 | 1.75 / 5.63 / 9.32 | 1.03 / 4.93 / 11.14 |
+| Obstacles | 1.37 / 4.47 / 8.10 | **1.36 / 4.71 / 8.57** | 1.41 / 4.48 / 8.33 | **1.24** / 4.63 / 8.80 | **0.51 / 1.48 / 3.42** |
+
+**Reading:**
+- The token is not the cause. Predicting the raw states changes nothing for obstacles.
+- The agent's forecast is as good read directly as by the probe, so the pipeline works for motion the action explains.
+- **The clue:** the predictor starts as an exact copy, which is hold still (1.24 px at 1 step). Training made its
+  1-step obstacle forecast worse than that (1.36 px), while constant velocity is 0.51.
+- So in every test the predictor has learned motion that its own frame's inputs explain (the action), and never motion
+  that needs a slot's previous frame (velocity = this frame less the last). The one computation it has never learned
+  is pairing a slot with itself across frames.
+- P37 stage 2 fits this: Q3 on hand-made, consistently indexed tracks of the identical discs failed straight motion
+  too. On the easy toy (P27b, P30) each obstacle looked different and could be paired by its look.
+
+**Four misses in a row** (pairing tag, binding drift, loss weighting, the token), as set out: stopped to reassess.
