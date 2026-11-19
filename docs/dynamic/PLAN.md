@@ -3418,6 +3418,13 @@ results before anything else is built, since A and B were what you approved.
 
 ### P38i. Slots trained as they are run: carried through whole episodes (approved 19 November, option 1 after P38h; set out before any run)
 
+**Closed 19 November: stopped at step 2,000, failed** (STATUS).
+- The drift is gone: the slots' total mask stays flat across the episode.
+- But carried spare slots moved onto the objects, so every disc was spread over several slots and none reached the
+  in-use mark (0.01 a frame at step 2,000). Found was 0.0% carried and 0.6% on fresh windows, and the rebuilding
+  stalled.
+- Option 2 follows as P38j.
+
 **The measurement changes, by your decision of 19 November** ("continuously").
 - From P38i on, the bars (P38's item 6, values unchanged) are read on slots carried continuously through each
   validation episode. Fresh slots start at the episode's frame 0 only, as a robot would run them.

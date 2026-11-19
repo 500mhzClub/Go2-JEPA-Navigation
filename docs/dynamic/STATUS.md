@@ -4081,3 +4081,43 @@ P38h (PLAN: P38g with moving layers in the rebuilding, option B of the review) r
 
 **P38h closes, failed.** That is the second failure since the review (P38g, P38h). A and B were what you approved,
 so I stop here and come back to you before anything else is built.
+
+## P38i: carried training stops the drift but spreads every disc over several slots; stopped at step 2,000 (19 November)
+
+P38i (PLAN: P38h with the slots carried across consecutive windows of whole episodes in training) was launched at
+11:04 and stopped by hand at 11:28, after its step-2,000 reading (the stop rule). From P38i on, the bars are read
+on slots carried continuously through each episode (your decision of 19 November). On that reading P38h scores found
+11.3% (13.4% at step 8,000), against 79.1% on fresh windows.
+
+**Before the launch:**
+- 23 unit tests pass.
+- **The CPU check on a carried window:** the loss is equal on both devices, and every gradient agrees within
+  8.2e-4. Only the fresh-slot draw gets no gradient, as expected.
+- A 50-step smoke ran across four sweeps.
+- The new checker reproduced P38h's fresh-window reading at step 8,000.
+
+**Readings** (carried continuously, the bars' reading; fresh windows beside):
+
+| Step | Found, carried | Found, fresh windows | Slots in use a frame, carried (objects 3.00) | All slots' mask by part of the episode (frame 0 / 1-9 / 10-19 / 20-49 / 50-99) |
+|---|---|---|---|---|
+| 500 | 0.2% | 0.8% | 8.00 | 811 / 326 / 436 / 481 / 479 px |
+| 1,000 | 0.0% | 0.9% | 0.00 | 88 / 50 / 62 / 67 / 67 px |
+| 2,000 | 0.0% | 0.6% | 0.01 | 106 / 94 / 92 / 86 / 86 px |
+| P38h, step 8,000 | 13.4% | 81.3% | 4.13 | 83 / 80 / 136 / 738 / 1,416 px |
+
+**Training:** the rebuild error sat at 0.020-0.031 from step 1,000 to 2,250, against P38h's 0.010 at step 2,000 and
+still falling.
+
+**The checks at step 2,000** (first frames of fresh windows): 63% of isolated objects are held by two or more slots
+at a quarter or more. A pixel's largest share is 0.75, and the slots together hold 24.9 px of a 38 px disc.
+
+**What it showed:**
+- **Carried training stopped the drift.** The slots' total mask stayed flat across the episode (86-106 px), where
+  P38h's grew to 1,400 px.
+- **But it made the duplicates universal.** Carried through the windows, the spare slots move onto the objects, and
+  each disc is spread over several slots, none of which reaches the 14 px "in use" mark. So no slot was in use at
+  steps 1,000 and 2,000, and the rebuilding stalled.
+- That is P38h's duplicate failure, which option 2 targets.
+
+**P38i closes, failed.** Option 2 (a MESH step normalised per pixel, approved with option 1) follows as P38j, on top
+of P38i, since the bars are now read on carried slots.
