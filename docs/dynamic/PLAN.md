@@ -3614,6 +3614,9 @@ carried slots). The checks at steps 2,000 and 4,000 and on the final model, plus
   the rate reached 4e-4 (6 slots in use at step 750, none at step 1,250). The duplicates CMA targets were there
   before and after.
 - Everything else, the bars and the readings are unchanged. If it fails, B (CMA) is set out here before its run.
+- **Closed 19 November: round 2 ran to step 10,000, failed** (STATUS).
+  - The best carried slots so far: found 29.5%, held 52%. Fresh windows 81%, held-out 84%.
+  - Duplicates (2.3 slots an object), and objects lost between frames 20 and 50. B (CMA) follows as P38l.
 
 ## Compute and order
 

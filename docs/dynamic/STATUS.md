@@ -4219,3 +4219,48 @@ step-2,000 reading (the stop rule).
   even with flat masks.
 
 **P38k round 1 failed.** The rules allow one retry of a setting: round 2 runs at a tenth of the learning rate.
+
+**P38k round 2** (learning rate 4e-5; launched 13:02, ran its 10,000 steps, 96 minutes plus 1 for the measures):
+
+| Reading | Found | Error | Identity | Held 8 | Agent | Count right |
+|---|---|---|---|---|---|---|
+| **Carried, standard (the bars' reading)** | **29.5%** | 0.44 px | 76% | 52% | 27% | 18% (too many 73%) |
+| Carried, held-out (4-5 obstacles) | 32.9% | 0.31 px | 84% | 63% | 33% | 18% |
+| Fresh windows, standard | 81.4% | 0.44 px | 76% | 82% | 74% | 59% |
+| Fresh windows, held-out | 83.7% | 0.31 px | 68% | 89% | 81% | 61% |
+| P38h, carried / fresh (for comparison) | 11.3% / 79.1% | 0.44 / 0.40 px | 80% / 86% | 30% / 75% | 10% / 66% | 16% / 51% |
+
+**Readings on the way** (carried; fresh windows in brackets):
+
+| Step | Found | Held 8 | Count right | In use a frame (objects 3) |
+|---|---|---|---|---|
+| 500 | 16.6% (81.1%) | 38% | 9% | 6.04 |
+| 1,000 | 22.2% (77.7%) | 45% | 36% | 3.19 |
+| 2,000 | 28.3% (69.7%) | 50% | 30% | 3.73 |
+| 4,000 | 30.3% (83.6%) | 54% | 42% | 3.59 |
+| 6,000 | 27.9% (82.5%) | 51% | 40% | 3.61 |
+| 8,000 | 28.6% (81.4%) | 52% | 19% | 4.25 |
+
+**Carried by part of the episode, final model:**
+- Found (frames 0 / 1-9 / 10-19 / 20-29 / 30-49 / 50-99): 71 / 83 / 77 / 70 / 32 / 1%.
+- The slots' total mask over the same frames: 102 / 92 / 104 / 118 / 124 / 120 px.
+
+**Slots within 3 px of an object** (`p38i_drift.py`): 6.7 of 8 at frame 0 (2.3 an object), 6.8 at frame 10, 5.5 at
+frame 20, 1.7 at frame 50 and 1.0 at frame 99. After frame 50 every slot holds about 15 px, on objects or off them.
+
+**The checks on first frames:**
+- 3.28 slots in use for 2.99 objects. 18% of slots in use hold 2+ objects, mostly touching discs.
+- 69% of isolated objects are held by 2+ slots. A disc pixel's largest share is 0.68.
+- The largest holder sits 0.69 px from an object's centre (74% within 1 px).
+
+**What it showed:**
+- **The lower rate kept the binding:** fresh windows 81-84% throughout, the best of any run (held-out 84%, held 89%).
+- **Carrying is better but plateaued:** carried found rose from P38h's 11% to about 30% by step 4,000, then stayed
+  there. Held 8 steps went from 30% to 52%, and the masks stayed near flat to the end of the episode.
+- **Two failures limit it:**
+  - **Duplicates** in every model since P38h: 2.3 slots an object, and the count too many in 73% of frames.
+  - **Objects lost between frames 20 and 50:** slots slide off their objects while keeping their mass, and end as
+    regions.
+
+**P38k closes after both rounds, failed.** The best carried slots so far. B (CMA, for the duplicates) follows, as the
+choice of A said: "CMA comes next if duplicates remain".
