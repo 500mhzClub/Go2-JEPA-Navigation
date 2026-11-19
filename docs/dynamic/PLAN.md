@@ -4176,6 +4176,16 @@ agent and from spare slots (`pairing_check.py` with `MODELS=B KIND=1 LOSS=l1`). 
   and the predictor is what must change.
 - **If not:** something upstream (the slot states as inputs, or their history) blocks it, whatever the predictor.
 
+**The check's result (00:10):** with the vector and masses, B's obstacles got worse (8.18 px against 6.81) and its
+agent better (3.08). Its inputs drown the position differences.
+
+**A second check (set out at 00:12):** B with its position history relative to its current position, in pixels (the
+current position kept, for the walls), and its step out in pixels. The same information, better conditioned
+(translation equivariance). Run with `REL=1`, both without and with the kind (`KIND=0`, `KIND=1`), L1.
+- **If B then nears constant velocity** (obstacles at 8 steps, 5 px or less), conditioning is the cause. The JEPA
+  predictor must then see each slot's history relative to where the slot is now, in pixels.
+- **If not,** conditioning is not the cause.
+
 **After a pass:** the JEPA loss back into the encoder (joint training, not detached, the rebuild as the anchor) with
 the winning predictor and loss, read on the slot bars, obstacles first, and on the forecasts.
 
