@@ -3087,7 +3087,7 @@ obstacles.
 
 Two rounds at most, one change a round. If it fails, that is recorded and you decide.
 
-**Round 2** (proposed 19 November after round 1; STATUS; runs only on your approval):
+**Round 2** (approved 19 November after round 1, before its run; STATUS):
 - **Round 1** ran its 10,000 steps: found 25.3%, identity 69%, held 67%, count right 21%. The masks covered whole
   discs, but 57% of discs were shared by two or more slots. The largest holder then sat 1.45 px off centre; when one
   slot held a disc whole, 0.15 px.

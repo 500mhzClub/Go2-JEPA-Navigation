@@ -5,7 +5,8 @@
 A step draws `batch` windows of `window` frames (and their actions) from the interactive training split, from (seed,
 step). The slots run through each window, carried frame to frame; frames 1.. are each rebuilt from frame 0 (gaps 1 to
 `window` - 1, as P37's pairs). The loss is the rebuilt frames' mean squared pixel error plus `mask_weight` times the
-masks' mean over the window's frames (P37's weight). Adam with warm-up then cosine, gradients clipped at `clip`,
+masks' mean over the window's frames (P37's weight), plus `boundary_weight` times the slots' boundary (`boundary`,
+P38c round 2). Adam with warm-up then cosine, gradients clipped at `clip`,
 float32, on the GPU. DIR/checkpoint.pt every `checkpoint_every` steps (rerunning resumes); at the end DIR/slots.pt.
 No labels are read: only the frames and the actions.
 """
@@ -23,7 +24,8 @@ from go2nav.data import reactive_balls as data
 from go2nav.models.object_slots import ObjectSlots, SlotConfig
 from go2nav.training.balls import schedule, to_pixels
 
-DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., mask_weight=.02, in_use_px=14.,
+DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., mask_weight=.02, boundary_weight=0.,
+                in_use_px=14.,
                 log_every=250, checkpoint_every=2000, keep_checkpoints=False, memory_fraction=.5, policy='interactive',
                 model={})
 
@@ -34,14 +36,28 @@ def windows(frames, actions, e, s, length):
     return to_pixels(frames[e[:, None], t]), actions[e[:, None], t[:, :-1]]
 
 
-def losses(model, pixels, actions, mask_weight, generator=None, initial=None):
+def boundary(masks, size):
+    """P38c round 2: the slots' masks (B, T, 1 + K, N), the nothing's first, to their boundary: each slot's mask's
+    absolute change between neighbouring pixels, sideways and up-down, summed over the slots and averaged over pixels
+    and frames. A disc split between two slots adds a cut through it; two separate discs in one slot add nothing."""
+    a = masks[:, :, 1:].unflatten(-1, (size, size)).float()
+    edges = (a[..., 1:, :]-a[..., :-1, :]).abs().sum((-2, -1))+(a[..., :, 1:]-a[..., :, :-1]).abs().sum((-2, -1))
+    return edges.sum(-1).mean()/(size*size)
+
+
+def losses(model, pixels, actions, mask_weight, generator=None, initial=None, boundary_weight=0.):
     slots, positions, attention, mass = model(pixels, actions, generator, initial=initial)
     masks = model.masks(slots, positions, attention)
     mass = masks[:, :, 1:].sum(-1)
     rebuilt, m = model.rebuild(pixels, masks)
     rebuild = F.mse_loss(rebuilt, pixels[:, 1:].float())
     cover = m.mean()
-    return rebuild+mask_weight*cover, dict(rebuild=rebuild, cover=cover, mass=mass, positions=positions)
+    terms = dict(rebuild=rebuild, cover=cover, mass=mass, positions=positions)
+    loss = rebuild+mask_weight*cover
+    if boundary_weight:
+        terms['boundary'] = boundary(masks, model.config.size)
+        loss = loss+boundary_weight*terms['boundary']
+    return loss, terms
 
 
 def train(root, out, seed=0, overrides=None):
@@ -79,7 +95,7 @@ def train(root, out, seed=0, overrides=None):
         e = torch.randint(0, episodes, (cfg['batch'],), generator=g, device=device)
         s = torch.randint(0, length-cfg['window']+1, (cfg['batch'],), generator=g, device=device)
         pixels, acts = windows(frames, actions, e, s, cfg['window'])
-        loss, terms = losses(model, pixels, acts, cfg['mask_weight'], g)
+        loss, terms = losses(model, pixels, acts, cfg['mask_weight'], g, boundary_weight=cfg['boundary_weight'])
         optimiser.zero_grad(set_to_none=True)
         loss.backward()
         norm = torch.nn.utils.clip_grad_norm_(model.parameters(), cfg['clip'])
@@ -91,6 +107,7 @@ def train(root, out, seed=0, overrides=None):
             log.write(json.dumps(dict(
                 step=step, loss=round(float(loss.detach()), 6), rebuild=round(float(terms['rebuild'].detach()), 6),
                 mask_mean=round(float(terms['cover'].detach()), 5), grad_norm=round(float(norm), 4),
+                boundary=round(float(terms['boundary'].detach()), 5) if 'boundary' in terms else None,
                 in_use=round(float((mass >= cfg['in_use_px']).float().sum(-1).mean()), 3),
                 largest_px=round(float(mass.max(-1).values.mean()), 2),
                 profile=[round(float(v), 3) for v in model.attention.profile.detach()[::8]],

@@ -150,3 +150,24 @@ def test_the_per_pixel_decoder_rebuilds_each_pixel_from_its_own_features():
     out[0, :, 5, 7].sum().backward()
     reach = mixed.grad[0].abs().sum(0)
     assert float(reach[5, 7]) > 0 and float(reach.sum()-reach[5, 7]) == 0 and float(mixed.grad[1].abs().sum()) == 0
+
+
+def test_the_boundary_charges_a_split_disc_and_not_a_shared_pair():
+    from go2nav.training.object_slots import boundary
+    c = torch.arange(16.)+.5
+    def disc(x, y, half=None):
+        m = (((c[None, :]-x)**2+(c[:, None]-y)**2) < 9).float()
+        if half == 'left':
+            m = m*(c[None, :] < x)
+        if half == 'right':
+            m = m*(c[None, :] >= x)
+        return m
+    def masks(*slots):                                 # (1, 1, 1 + K, 256): the nothing first
+        a = torch.stack(slots)
+        return torch.cat(((1-a.sum(0, keepdim=True)).clamp(0, 1), a))[None, None].flatten(-2)
+    empty = torch.zeros(16, 16)
+    whole = boundary(masks(disc(5, 5), empty), 16)
+    split = boundary(masks(disc(5, 5, 'left'), disc(5, 5, 'right')), 16)
+    one_each = boundary(masks(disc(4, 4), disc(11, 11)), 16)
+    both_in_one = boundary(masks(disc(4, 4)+disc(11, 11), empty), 16)
+    assert split > whole and torch.isclose(one_each, both_in_one)
