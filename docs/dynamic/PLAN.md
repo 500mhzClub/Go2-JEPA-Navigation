@@ -3602,6 +3602,19 @@ carried slots). The checks at steps 2,000 and 4,000 and on the final model, plus
 
 **If it fails,** B (CMA, approved with A in the review's order) is set out here before its run.
 
+**Round 1 closed 19 November: stopped at step 2,000** (STATUS).
+- It worked until the learning rate peaked: carried found 23%, identity 81%, held 66%, with the masks flat across
+  the episode, at step 1,000.
+- At the full rate (4e-4) P38h's binding broke: fresh windows fell to 25% found by step 2,000.
+
+**Round 2** (set out 19 November before its run; the one retry of a setting the rules allow):
+- **The one change:** the learning rate is 4e-5, a tenth of the first stage's, the usual rate for fine-tuning a
+  trained model. The schedule's shape is unchanged: 1,000 steps of warm-up, then cosine to step 10,000.
+- **Why this and not CMA:** round 1's measured cause is the rate. The binding held at 3e-4 and below and broke as
+  the rate reached 4e-4 (6 slots in use at step 750, none at step 1,250). The duplicates CMA targets were there
+  before and after.
+- Everything else, the bars and the readings are unchanged. If it fails, B (CMA) is set out here before its run.
+
 ## Compute and order
 
 | Phase | Compute |

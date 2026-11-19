@@ -4187,3 +4187,35 @@ gain). Back to you for the next rung.
   the best working part (found 79%).
 
 **P38j closes, failed after both rounds.** Back to you.
+
+## P38k: binding first, then carrying, works until the learning rate peaks; stopped at step 2,000 (19 November)
+
+P38k (PLAN: P38i's carried training started from P38h's model) was launched at 12:38 and stopped by hand after its
+step-2,000 reading (the stop rule).
+
+| Step | Learning rate | Found, carried | Identity, carried | Held 8, carried | In use a frame, carried (objects 3) | Found, fresh windows | Found by part of the episode (frames 0 / 1-9 / 10-19 / 20-49 / 50-99) | All slots' mask by part |
+|---|---|---|---|---|---|---|---|---|
+| P38h (the start) | | 11.3% | 80% | 30% | 4.13 | 79.1% | 73 / 83 / 63 / 2 / 0% (P38h step 8,000) | 83 / 80 / 136 / 738 / 1,416 px |
+| 500 | 2e-4 | 16.3% | 65% | 33% | 6.54 | 75.2% | 73 / 77 / 65 / 12 / 0% | 100 / 97 / 109 / 254 / 584 px |
+| 1,000 | 4e-4 | **23.1%** | **81%** | **66%** | 0.89 | 70.7% | 51 / 77 / 78 / 29 / 0% | 81 / 82 / 87 / 70 / 63 px |
+| 2,000 | 3.9e-4 | 9.7% | 30% | 15% | 1.89 | 25.2% | | |
+
+**Slots within 3 px of an object** (`p38i_drift.py`, 100 episodes; of 8 slots, 2.9 objects):
+
+| | Frame 0 | Frame 10 | Frame 20 | Frame 50 | Frame 99 |
+|---|---|---|---|---|---|
+| Step 1,000 | 6.8 (2.3 an object) | 5.6 | 5.2 | 3.1 | 1.1 |
+| Step 2,000 | 5.7 | 6.4 | 6.0 | 1.2 (masks about 1 px) | 1.3 |
+
+- **Binding first, then carrying, did what it was for, until step 1,000.**
+  - The drift stopped: the slots' total mask stayed at 63-87 px through the episode, against P38h's 1,400 px.
+  - Carried found doubled (11 to 23%), and held 8 steps rose from 30% to 66%.
+  - Fresh windows kept most of P38h's binding (71-75%).
+- **Then the learning rate's peak broke the binding.** The training batches had 6 slots in use at step 750
+  (learning rate 3e-4, the run's best rebuild error, 0.014), 1.8 at step 1,000 and none at step 1,250 (4e-4). By
+  step 2,000, fresh windows were down to 25% found, and carried slots faded to about 1 px by frame 50. That was the
+  risk the plan named.
+- **Still there:** P38h's duplicates (2.3 slots an object at step 1,000), and objects lost after about frame 20
+  even with flat masks.
+
+**P38k round 1 failed.** The rules allow one retry of a setting: round 2 runs at a tenth of the learning rate.
