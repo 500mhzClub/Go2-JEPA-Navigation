@@ -3345,6 +3345,14 @@ failure counted since the review.
 
 ### P38h. Moving layers: each slot's share of frame s moved by its own displacement (approved 19 November with P38g, option B of docs/REVIEW_2026-11-19.md; set out before any run)
 
+**Closed 19 November: failed, but the best learned slots of any run** (STATUS).
+- Found 79.1%, identity 86%, held 8 steps 75%, the agent 66% without its colour, count right 51%, error 0.40 px.
+  On the held-out set of 4-5 obstacles: found 80%, held 86%.
+- Merges fell to 15% of slots in use, and the largest holder sits 0.46 px from the centre.
+- Left: duplicate slots sharing one disc (54% of objects), masks shrinking under the in-use mark, drift past the
+  9-frame training window (carried masks grow about 10% a frame from frame 9), and a weak first frame.
+- The second failure since the review; back to you before anything else is built.
+
 **Why** (the review, sections 2 and 3.4; P38g's checks).
 - **What P38g fixed:** MESH's capacities made the sharing near-exclusive and the count nearly right, with about one
   disc's capacity a slot. Found reached 60.7% at step 4,000, with 3.2 slots in use for 3.0 objects.

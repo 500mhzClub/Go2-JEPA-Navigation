@@ -4000,3 +4000,84 @@ P38g (PLAN: P38f with MESH's transport-plan attention, option A of the review, a
 
 **P38g closes, failed.** That is the first failure since the review. B (moving layers), approved with A, is next:
 PLAN P38h.
+
+## P38h: moving layers give the best slots yet, but fail the bars; duplicates, a soft first frame and drift past the training window (19 November)
+
+P38h (PLAN: P38g with moving layers in the rebuilding, option B of the review) ran its 10,000 steps (98 minutes, plus
+1 for the measures).
+
+**Before the launch:**
+- 21 unit tests pass, 3 of them new: a translated disc is rebuilt exactly both ways; a slot over two discs moving
+  apart cannot rebuild them; the gradient reaches the positions.
+- **The CPU check:**
+  - The loss is equal on both devices. With the warp's displacement detached, every gradient agrees within 8.3e-4.
+  - With it attached, the carry's step differs by 11%. That is bilinear interpolation's gradient jump at pixel
+    lines, where a slot that hardly moves has its sample points.
+  - `grid_sample` on its own matches float64 on the CPU except within 1e-4 of a pixel line (3 to 13 points in 4.2
+    million), so it is not a fault of this machine.
+- **Speed:** 0.59 s a step.
+
+**Scored at step 10,000:**
+
+| | Found | Error | Identity | Held 8 | Agent | Count right |
+|---|---|---|---|---|---|---|
+| Standard windows | **79.1%** | 0.40 px | **86%** | **75%** | **66%** | 51% (too few 36%, too many 13%) |
+| Held-out (4-5 obstacles, never seen) | 80.3% | 0.28 px | 70% | 86% | 71% | 61% |
+| Whole episodes, slots carried throughout (diagnosis) | 11.3% | 0.44 px | 80% | 30% | 10% | 16% (too many 80%) |
+| P38g, standard windows | 48.2% | 0.43 px | 25% | 25% | 45% | 50% |
+| P38f, standard windows | 18.5% | 0.29 px | 66% | 71% | 9% | 34% |
+| P37's detector (hand-written peaks and join) | 98.1% | 0.09 px | 98% | 97% | 100% by colour | 97% |
+
+**Readings on the way** (standard windows):
+
+| Step | Found (any slot) | Error | Identity | Held 8 | Agent | Count right | Slots in use / objects |
+|---|---|---|---|---|---|---|---|
+| 500 | 11.1% (29.3%) | 0.66 | 54% | 40% | 0% | 7% | 1.03 / 3.00 |
+| 1,000 | 28.9% (32.0%) | 0.72 | 60% | 22% | 22% | 25% | 3.49 / 3.00 |
+| 2,000 | 52.0% (52.7%) | 0.57 | 58% | 72% | 30% | 20% | 4.24 / 3.00 |
+| 4,000 | 75.1% (78.5%) | 0.51 | 78% | 55% | 62% | 50% | 3.34 / 3.00 |
+| 6,000 | 81.2% (89.9%) | 0.50 | 80% | 81% | 68% | 66% | 2.71 / 3.00 |
+| 8,000 | 81.3% (90.8%) | 0.38 | 85% | 80% | 70% | 57% | 2.67 / 3.00 |
+
+**The checks on first frames** (diagnosis):
+
+| | Step 2,000 | Step 4,000 | Final | P38g final |
+|---|---|---|---|---|
+| Slots in use a frame (objects 2.99) | 5.42 | 3.30 | 2.13 | 2.00 |
+| Slots in use holding 2+ objects | 21% | 25% | **15%** (57% of them touching or near) | 48% |
+| Objects held by 2+ slots at a quarter or more | 70% | 65% | 54% | 19% |
+| A disc pixel's largest one-slot share, median | 0.75 | 0.57 | 0.72 | 0.99 |
+| Largest holder's distance from the centre, median | 1.15 px | 0.64 px | **0.46 px** (85% within 1 px) | 6.37 px |
+| Mask on an isolated object, all slots | 50.0 px | 35.6 px | 27.5 px (a disc ~38 px) | 39.1 px |
+
+**Slots carried through whole episodes, by frame** (found / the slots' total mask):
+
+| Frame | 0 | 1-2 | 3-5 | 6-9 | 10 | 12 | 14 | 16 | 20 | 40-99 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| P38h | 68% / 79 px | 73% / 70 | 83% / 78 | 85% / 88 | 83% / 101 | 76% / 120 | 51% / 146 | 28% / 179 | 8% / 267 | 0% / 1,400 |
+| P38g | | | | 56% / 111 | 53% / 113 | 53% / 112 | 49% / 112 | 49% / 112 | 49% / 113 | |
+
+**What the moving layers did:**
+- **The best learned slots of any run.**
+  - Found 79% against 48% and 18.5%; identity 86% against 25% and 66%; the agent 66% without its colour.
+  - The largest holder sits a median 0.46 px from an object's centre, against 6.4 px in P38g.
+  - Slots hold whole objects in motion: merges fell to 15% of slots in use, most of them touching discs.
+  - They held on the held-out set of 4-5 obstacles without being told the count (found 80%, held 8 steps 86%).
+- **What the bars still need,** and where each shortfall comes from:
+  - **Duplicates:** 54% of isolated objects are held by two slots at once, a pixel's largest share 0.72. Both slots
+    sit on the centre and move with the disc, so the moving layers rebuild it as well as one slot would. Halves of a
+    disc then fall under the 14 px "in use" mark, so the count is too few in 36% of frames. MESH was to break this
+    tie; at its settings one call parts identical slots by only 0.02-0.05 (P38g's measured risk).
+  - **Masks shrink:** the slots together hold 27.5 px of a 38 px disc in the final model, against 50 px at step
+    2,000.
+  - **Drift past the training window:**
+    - Carried slots' masks grow about 10% a frame from frame 9 on (101 px at frame 10, 267 at frame 20), and they
+      lose their objects by frame 16.
+    - Training windows are 9 frames. The measured windows are 11, and held 8 steps is read at their frame 10.
+    - P38g and P38f stayed flat. The moving layers leave the carried masks' size unconstrained beyond the frames
+      trained on.
+  - **The first frame is the weakest:** found 68% at frame 0, against 85% by frames 6-9 of the same episodes.
+  - **Error:** 0.40 px against a bar of 0.2.
+
+**P38h closes, failed.** That is the second failure since the review (P38g, P38h). A and B were what you approved,
+so I stop here and come back to you before anything else is built.
