@@ -4594,3 +4594,34 @@ P40's step-2,000 checkpoint, 4 batches of 8 fresh 11-frame windows; each term we
 - Detaching the slots (P40b) removes all three.
 - A return to joint training should send only the prediction gradient into the slots: SIGReg on tokens of
   detached slots, targets without gradient, and perhaps damping where the anchor is weak (the tracker).
+
+## P40b at step 2,000: the position term on detached slots does not teach the obstacles' motion either (19 November, running)
+
+P40b (PLAN: P40 with a position term, the world model on detached slots) was launched at 20:06.
+
+**The slots, carried** (trained by the rebuild alone):
+
+| Step | Found | Error | Identity | Held 8 | Agent | Count right |
+|---|---|---|---|---|---|---|
+| 500 | 84.8% | 0.41 px | 74% | 78% | 77% | 72% |
+| 1,000 | **87.4%** | **0.36 px** | 76% | 80% | 76% | 69% |
+| 2,000 | 84.8% | 0.38 px | 74% | 77% | 82% | 53% |
+
+**The forecasts at step 2,000** (median px at 1 / 4 / 8 steps):
+
+| | Fitted probe on the forecast | Probe on the rolled-out token | Probe on the current token only | Hold still | Constant velocity |
+|---|---|---|---|---|---|
+| Agent | 1.33 / 3.92 / 6.73 | **1.28 / 3.16 / 4.87** | 1.49 / 4.80 / 8.37 | 1.77 / 5.50 / 9.13 | 1.09 / 4.98 / 11.15 |
+| Obstacles | 1.72 / 5.77 / 10.16 | 1.55 / 4.49 / 8.15 | 1.60 / 4.52 / 8.39 | 1.26 / 4.69 / 8.89 | **0.53 / 1.77 / 4.12** |
+
+- **The agent improved on P40** (4.87 px at 8 steps against 4.95) and beats both baselines.
+- **The obstacles did not move:** the predictor still adds nothing beyond the current token (8.15 against 8.39). The
+  position term alone does not teach their motion.
+
+**The likely cause, by construction: the predictor cannot pair a slot with itself across frames.**
+- Q3 had a per-token identity embedding. P40 switched it off, since slots are a set.
+- But within an episode the slot index is an identity: the tracker carries slot k on the same object. Without that
+  tag, the predictor treats all 24 tokens of the 3 history frames alike, and must match a slot's past by content.
+- The agent is red, so its content is distinctive: its motion and the action's effect are learned.
+- The obstacles are identical grey discs. Pairing them needs position proximity, which it has not learned, so it
+  cannot compute their velocity and does no better than holding still.
