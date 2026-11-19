@@ -25,7 +25,7 @@ from go2nav.models.object_slots import ObjectSlots, SlotConfig
 from go2nav.training.balls import schedule, to_pixels
 
 DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., mask_weight=.02, boundary_weight=0.,
-                sharing_weight=0.,
+                sharing_weight=0., both_ways=False,
                 in_use_px=14.,
                 log_every=250, checkpoint_every=2000, keep_checkpoints=False, memory_fraction=.5, policy='interactive',
                 model={})
@@ -57,12 +57,17 @@ def sharing(masks, eps=1e-8):
     return (total[:, :, 0]*-(p*(p+eps).log()).sum(2)).mean()
 
 
-def losses(model, pixels, actions, mask_weight, generator=None, initial=None, boundary_weight=0., sharing_weight=0.):
+def losses(model, pixels, actions, mask_weight, generator=None, initial=None, boundary_weight=0., sharing_weight=0.,
+           both_ways=False):
     slots, positions, attention, mass = model(pixels, actions, generator, initial=initial)
     masks = model.masks(slots, positions, attention)
     mass = masks[:, :, 1:].sum(-1)
-    rebuilt, m = model.rebuild(pixels, masks)
-    rebuild = F.mse_loss(rebuilt, pixels[:, 1:].float())
+    if both_ways:                                   # P38f: t from s and s from t, the mean of the two
+        rebuilt, m, back = model.rebuild(pixels, masks, reverse=True)
+        rebuild = (F.mse_loss(rebuilt, pixels[:, 1:].float())+F.mse_loss(back, pixels[:, :1].float().expand_as(back)))/2
+    else:
+        rebuilt, m = model.rebuild(pixels, masks)
+        rebuild = F.mse_loss(rebuilt, pixels[:, 1:].float())
     cover = m.mean()
     terms = dict(rebuild=rebuild, cover=cover, mass=mass, positions=positions)
     loss = rebuild+mask_weight*cover
@@ -111,7 +116,7 @@ def train(root, out, seed=0, overrides=None):
         s = torch.randint(0, length-cfg['window']+1, (cfg['batch'],), generator=g, device=device)
         pixels, acts = windows(frames, actions, e, s, cfg['window'])
         loss, terms = losses(model, pixels, acts, cfg['mask_weight'], g, boundary_weight=cfg['boundary_weight'],
-                             sharing_weight=cfg['sharing_weight'])
+                             sharing_weight=cfg['sharing_weight'], both_ways=cfg['both_ways'])
         optimiser.zero_grad(set_to_none=True)
         loss.backward()
         norm = torch.nn.utils.clip_grad_norm_(model.parameters(), cfg['clip'])

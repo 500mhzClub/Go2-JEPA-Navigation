@@ -206,3 +206,18 @@ def test_scale_relative_locality_keeps_each_slot_s_spread_and_continues():
     state = (torch.randn(2, 3, 16), torch.rand(2, 3, 2)*16, torch.full((2, 3), 2.))
     out = model(pixels, torch.randn(2, 4, 2), state=state)
     assert out[1].shape == (2, 4, 3, 2)
+
+
+def test_rebuilding_both_ways_pastes_each_frame_from_its_own_masks():
+    from dataclasses import replace
+    torch.manual_seed(0)
+    model = ObjectSlots(replace(SMALL, masks='attention', decoder_kernel=1))
+    pixels, actions = window()
+    slots, positions, attention, _ = model(pixels, actions, torch.Generator().manual_seed(1))
+    masks = model.masks(slots, positions, attention)
+    one, m = model.rebuild(pixels, masks)
+    two, m2, back = model.rebuild(pixels, masks, reverse=True)
+    assert torch.equal(one, two) and torch.equal(m, m2) and back.shape == one.shape
+    f = model.features(pixels.flatten(0, 1)).unflatten(0, pixels.shape[:2])
+    expected = model.decoder(((1-m[:, 1:])*(1-m[:, :1])*f[:, 1:]+m[:, :1]*f[:, :1]).flatten(0, 1)).unflatten(0, back.shape[:2])
+    assert torch.allclose(back, expected, atol=1e-6)

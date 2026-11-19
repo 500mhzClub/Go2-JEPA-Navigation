@@ -30,6 +30,8 @@ Here slots do all of that, and nothing is told how many objects there are: `slot
 - **Rebuilding** (`rebuild`, P37's): M is the slots' masks summed (one minus the nothing's), and frame t is rebuilt
   from the window's first frame s: F <- (1 - M_s)(1 - M_t) F_s + M_t F_t, then P37's decoder. Every pixel of M gets a
   gradient, and only what changed needs a slot.
+- **Both directions** (`rebuild(..., reverse=True)`, P38f): frame 0 is also rebuilt from each later frame, so each
+  frame's masks must cover its own objects (P38e's first-frame masks vanished, and the carried masks covered both).
 - **All-or-nothing masks** (`hard_masks`, P38b): the rebuilding uses M rounded at 0.5, so each pixel comes wholly from
   frame s or frame t, and the gradient reaches the soft M as if unrounded (straight-through). P38 round 2's soft masks
   held about 0.3 of each disc, the feature map making up the scale.
@@ -298,16 +300,23 @@ class ObjectSlots(nn.Module):
             logits = torch.cat((torch.zeros_like(logits[:, :1]), logits), 1)
             return logits.softmax(1).unflatten(0, (b, t))
 
-    def rebuild(self, pixels, masks):
+    def decode(self, mixed):
+        frames = mixed.flatten(0, 1)
+        per = max(1, ROWS//(frames.shape[-2]*frames.shape[-1]))  # 1 x 1 convolutions may run as matrix products
+        return torch.cat([self.decoder(frames[i:i+per]) for i in range(0, len(frames), per)]).unflatten(0, mixed.shape[:2])
+
+    def rebuild(self, pixels, masks, reverse=False):
         """P37's rebuilding of frames 1.. of each window from its frame 0: frames (B, T, 3, H, W) and the slots' masks
-        (B, T, 1 + K, N) to the rebuilt frames (B, T - 1, 3, H, W) and M (B, T, 1, H, W)."""
+        (B, T, 1 + K, N) to the rebuilt frames (B, T - 1, 3, H, W) and M (B, T, 1, H, W). With `reverse` (P38f), also
+        frame 0 rebuilt from each later frame t with the same masks, F <- (1 - M_t)(1 - M_s) F_t + M_s F_s (B, T - 1, 3,
+        H, W), returned third."""
         with torch.autocast(device_type=pixels.device.type, enabled=False):
             b, t, _, h, w = pixels.shape
             m = (1-masks[:, :, 0]).reshape(b, t, 1, h, w)
             used = m+((m > .5).to(m.dtype)-m).detach() if self.config.hard_masks else m
             f = self.features(pixels.flatten(0, 1).float()).unflatten(0, (b, t))
-            mixed = (1-used[:, :1])*(1-used[:, 1:])*f[:, :1]+used[:, 1:]*f[:, 1:]
-            frames = mixed.flatten(0, 1)
-            per = max(1, ROWS//(h*w))            # 1 x 1 convolutions may run as matrix products: keep under 2^19 rows
-            rebuilt = torch.cat([self.decoder(frames[i:i+per]) for i in range(0, len(frames), per)])
-            return rebuilt.unflatten(0, (b, t-1)), m
+            kept = (1-used[:, :1])*(1-used[:, 1:])
+            rebuilt = self.decode(kept*f[:, :1]+used[:, 1:]*f[:, 1:])
+            if not reverse:
+                return rebuilt, m
+            return rebuilt, m, self.decode(kept*f[:, 1:]+used[:, :1]*f[:, :1])
