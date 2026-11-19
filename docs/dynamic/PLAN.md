@@ -3690,6 +3690,54 @@ for the late loss.
     rest.
   - The ceiling in both is the scales' growth (1.5 to 17 px between frames 20 and 50).
 
+### P38m. A fixed reach in pixels: scale-relative locality removed (approved 19 November, after P38l; set out before any run)
+
+**Why** (P38k round 2 and P38l round 2, measured, STATUS):
+- In both runs the carried slots' scales grow from about 1.5 px to 17 px between frames 20 and 50, after which the
+  slots lose their objects.
+- The loop: each slot's scale sets its attention's reach (P38e's scale-relative locality), the attention's spread
+  sets the next scale, and once it grows it does not come back.
+- P38e added the scale to put slots on centre, before the moving layers existed. The moving layers now tie a slot's
+  position to its object's motion (P38h: holders 0.46 px from the centre).
+- Removing the scale takes out the loop and one hand-designed part.
+
+**The one change** against P38l round 2: `scale_locality` off.
+- Each slot's reach is the learned profile over distance in pixels (0-32 px, starting as -d^2 / (2 x 8^2)), as in
+  P38-P38d.
+- Nothing is carried but each slot's vector and position.
+
+**Two stages, since P38h's weights were trained with scales and do not fit** (P38h then P38k's recipe, retrained):
+1. Stage 1 (`slots_s0_p38m_s1`): 10,000 steps on fresh windows at 4e-4.
+2. Stage 2 (`slots_s0_p38m_s2`): 10,000 steps carried through whole episodes, from stage 1's model, at 4e-5.
+
+Everything else is P38l round 2: MESH, moving layers, both directions, and CMA with positions kept in the image.
+
+**Capability tested, measures and bars:** as P38 (items 3 and 6, values unchanged, read on continuously carried
+slots, at the end of stage 2). Stage 1 is scored too, fresh and carried, against P38h. The drift and scale checks
+(`p38i_drift.py`, `p38l_scales.py`) on each stage's final model.
+
+**What it should show if it works:**
+- No growth of the slots' reach across the episode, so carried found stays up past frame 20 (P38k round 2: 70% at
+  frames 20-29, 1% at 50-99).
+- Carried found above P38k round 2's 29.5%.
+
+**Before and during the run:**
+- The CPU check with this configuration on a carried window: the loss is equal on both devices, and the gradients
+  agree within 2.3e-4. 0.58 s a step.
+- Readings at 500, 1,000, 2,000, 4,000, 6,000 and 8,000 in each stage, and the stop rule: a stage-1 failure to bind
+  stops the run before stage 2.
+
+**Length:** about 3 hours 25 minutes: two stages of about 98 minutes, plus 3 for each stage's measures. Each stage is
+the 10,000 steps every P38 rung has used, so its readings compare; the two together are P38h's and P38k's recipe.
+
+**What could defeat it, known beforehand:**
+- Without the scale, slots may sit less precisely on centre, as before P38e: the error bar is 0.2 px, and P38l
+  read 0.58.
+- A fixed reach can let one slot hold two neighbouring discs. The moving layers charge that when they move apart.
+- CMA's slower first binding (fresh-window identity 47% in P38l) remains.
+
+**If it fails,** I record it and come back to you.
+
 ## Compute and order
 
 | Phase | Compute |
