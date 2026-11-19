@@ -3673,6 +3673,19 @@ for the late loss.
 - But my extension of it to the position step let carried positions run away out of the frame.
 - Separately, P38k's late loss is measured: its scales grow from about 1 to 15 px by frame 59.
 
+**Round 2** (approved 19 November, "keep in frame"; set out before its run; the one retry):
+- **The one change** (`cma_in_frame`): CMA's damped position step is kept, since it parted the duplicates. What a
+  centre of mass gave for free is restored:
+  - each position is clamped inside the image (0-64 px);
+  - each slot's scale is its attention's spread about its own centre of mass, not about its lagging position.
+  - Without CMA a position is its centre of mass, so neither changes anything there (tested). Round 1's code stays
+    reproducible with the setting off.
+- **Before the run:** 28 unit tests pass, including one where a slot carried in at (200, -50) comes back inside the
+  image with its scale about its centre of mass. The CPU check passes: the loss is equal, and the gradients agree
+  within 3.0e-4. A 16-step smoke ran.
+- **Not targeted:** P38k's scale growth (1 to 15 px by frame 59), which round 2 may still show.
+- Everything else, the bars and the readings are round 1's. About 98 minutes plus 2. If it fails, back to you.
+
 ## Compute and order
 
 | Phase | Compute |

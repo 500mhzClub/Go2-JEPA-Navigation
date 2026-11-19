@@ -435,3 +435,21 @@ def test_cma_attention_runs_and_learns_everywhere():
     dead = [n for n, p in model.named_parameters() if p.grad is None or not torch.isfinite(p.grad).all()
             or float(p.grad.abs().max()) == 0]
     assert not dead, dead
+
+
+def test_cma_in_frame_keeps_positions_in_the_image_and_scales_about_the_centre_of_mass():
+    from dataclasses import replace
+    torch.manual_seed(0)
+    config = replace(SMALL, masks='attention', decoder_kernel=1, scale_locality=True, scale_init_px=4.,
+                     assignment='mesh', rebuild='move', cma_alpha=.5, cma_in_frame=True)
+    model = ObjectSlots(config)
+    pixels, actions = window()
+    state = (torch.randn(2, 3, 16), torch.tensor([[[200., -50.], [8., 8.], [3., 12.]]]*2), torch.full((2, 3), 2.))
+    _, positions, attention, _ = model(pixels, torch.randn(2, 4, 2), torch.Generator().manual_seed(1), state=state)
+    assert float(positions.min()) >= 0 and float(positions.max()) <= 16
+    own = attention[:, -1, 1:]
+    w = (own+1e-8)/(own.sum(-1, keepdim=True)+own.shape[-1]*1e-8)
+    centres = grid(16, pixels.device)
+    centre = torch.einsum('bkn,nc->bkc', w, centres)
+    spread = (w*(centres[None, None]-centre[:, :, None]).square().sum(-1)).sum(-1)
+    assert torch.allclose(model.last_scales, (spread/2).sqrt().clamp(.5, 8.), atol=1e-4)
