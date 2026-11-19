@@ -3685,6 +3685,10 @@ for the late loss.
   within 3.0e-4. A 16-step smoke ran.
 - **Not targeted:** P38k's scale growth (1 to 15 px by frame 59), which round 2 may still show.
 - Everything else, the bars and the readings are round 1's. About 98 minutes plus 2. If it fails, back to you.
+- **Closed 19 November: round 2 stopped at step 4,000, failed** (STATUS).
+  - Carried found 28.8%, identity 84%, held 64%, count 45%: level with P38k round 2 on found, and the best on the
+    rest.
+  - The ceiling in both is the scales' growth (1.5 to 17 px between frames 20 and 50).
 
 ## Compute and order
 

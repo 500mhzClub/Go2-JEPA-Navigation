@@ -4308,3 +4308,45 @@ after its step-2,000 reading (the stop rule).
   P38e found.
 
 **P38l round 1 failed, through my implementation.** Back to you.
+
+**P38l round 2** (`cma_in_frame`: CMA's damped positions kept inside the image, scales about each slot's centre of
+mass; launched 15:15, stopped by hand after its step-4,000 reading, the stop rule; step 4,000 scored in full):
+
+| Step | Found, carried | Error | Identity | Held 8 | Count right | In use (objects 3) | Found, fresh |
+|---|---|---|---|---|---|---|---|
+| 500 | 13.7% | 0.42 | 73% | 42% | 37% | 3.75 | 72.0% |
+| 1,000 | 21.7% | 0.44 | 78% | 53% | 45% | 2.99 | 75.6% |
+| 2,000 | 22.9% | 0.51 | 76% | 56% | 38% | 3.64 | 74.0% |
+| 4,000 | 28.8% | 0.58 | **84%** | **64%** | **45%** | 3.26 | 72.8% |
+| P38k round 2, step 4,000 | 30.3% | 0.40 | 70% | 54% | 42% | 3.59 | 83.6% |
+
+**Step 4,000 in full:**
+
+| Reading | Found | Error | Identity | Held 8 | Agent | Count right |
+|---|---|---|---|---|---|---|
+| Carried, standard | 28.8% | 0.58 px | 84% | 64% | 26% | 45% |
+| Carried, held-out | 27.7% | 0.54 px | 86% | 65% | 26% | 36% |
+| Fresh windows, standard | 72.8% | 0.53 px | 47% | 82% | 67% | 61% |
+| Fresh windows, held-out | 64.7% | 0.47 px | 48% | 86% | 57% | 37% |
+
+**The checks at step 2,000:**
+- **Scales and positions** (`p38l_scales.py`; frames 9 / 19 / 29 / 39 / 49 / 59):
+  - scale median 1.4 / 1.6 / 2.6 / 9.6 / 17.4 / 17.8 px;
+  - position to centre of mass 0.1 / 0.1 / 0.3 / 5.1 / 33 / 42 px.
+- **Slots within 3 px of an object** (`p38i_drift.py`): 3.5 at frame 0 (1.2 an object, against P38k's 2.3), 5.4 at
+  frame 1, 4.7 at frame 10, 3.7 at frame 20 and 0 at frame 50.
+
+**What it showed:**
+- **Keeping positions in the frame stopped round 1's runaway.** The masks stayed near flat (80-127 px across the
+  episode at step 1,000).
+- **CMA halved the duplicates at the start,** but once carried, spare slots still join objects (5.4 near them by
+  frame 1).
+- **Against P38k round 2:** identity, held 8 steps and the count carried are the best of any run; found is level.
+  Error is worse (0.58 px against 0.40), and so is identity on fresh windows (47% against 76%): CMA's damped
+  updates bind more slowly in a fresh window's three iterations.
+- **The ceiling in both runs is the scales' growth:** from about 1.5 px to 17 px between frames 20 and 50, after
+  which the slots lose their objects.
+  - The scale feeds the attention's reach, which sets the next scale. Once that loop grows it does not come back.
+  - Training cuts the gradient every 9 frames, and the growth takes 20-30, so no window sees it whole.
+
+**P38l closes after both rounds, failed.** Back to you, with the scales' growth as the measured limit.
