@@ -38,12 +38,20 @@ Here slots do all of that, and nothing is told how many objects there are: `slot
 - **A decoder that sees each pixel alone** (`decoder_kernel=1`, P38b round 2): P37's 3 x 3 decoder painted a whole
   disc from a marked part, so the mask cost shrank the masks to markers. With 1 x 1 convolutions, an unmarked pixel
   has only frame s's features and cannot be rebuilt.
+- **Exclusive assignment** (`assignment='mesh'`, P38g; Zhang et al., "Unlocking Slot Attention by Changing Optimal
+  Transport Costs", ICML 2023, and their code, github.com/davzha/MESH): each frame's attention is a transport plan
+  between the pixels' masses and the columns' capacities (the nothing's and each slot's, learned as MESH's: MLPs and a
+  softmax scaled to the number of columns), by Sinkhorn, after MESH's steps down the plan's entropy from tiny noise,
+  which break ties between alike slots. Each pixel's shares of the plan are the attention, as before. P38c-P38f's
+  softmax at each pixel shared discs softly, merged them and left spare slots alike: slot attention's lack of
+  tie-breaking on identical inputs, which the paper names.
 - No labels, no colours and no count. Float32 throughout (P23: bf16 autocast in slot attention gave illegal memory
   accesses on this ROCm build); the LayerNorms are `models.norm`'s (affine gradients are wrong in this torch build's).
 - **Per-pixel linear layers run in blocks of at most `ROWS` rows** (`by_rows`): on this build (torch 2.12, ROCm 7.2) a
   linear layer with 64 outputs over more than 2^19 rows returns wrong rows, from the first on (P38's smoke: 144 frames
   of 4,096 pixels made 131,072 of 589,824 rows wrong; 2^19 rows and 128 outputs are right).
 """
+import math
 from dataclasses import asdict, dataclass
 
 import torch
@@ -86,6 +94,11 @@ class SlotConfig:
     scale_reach: float = 8.      # P38e: the profile's extent in scales (flat beyond); it starts as -u^2 / 2
     scale_init_px: float = 8.    # P38e: a window's first scales, so the start equals P38c's -d^2 / (2 x 8^2)
     scale_min_px: float = .5     # P38e: half a pixel, the image's resolution
+    assignment: str = 'softmax'  # P38g: 'mesh', each frame's attention a transport plan made near-exclusive (MESH)
+    mesh_lr: float = 8.          # P38g: MESH's reference settings (davzha/MESH, config/model/slot_attention/mesh.yaml)
+    mesh_steps: int = 4
+    sinkhorn_steps: int = 5
+    mesh_noise: float = 1e-3
     heads: int = 4
     mlp: int = 256               # the carry block's
     size: int = 64
@@ -121,6 +134,35 @@ class ProfileLookup(torch.autograd.Function):
         return grad.to(g.dtype), g*slope, None
 
 
+def sinkhorn(scores, log_a, log_b, steps, v=None):
+    """Log-space Sinkhorn (MESH's `sinkhorn`): scores (B, N, M) = -cost, marginals log_a (B, N), log_b (B, M), from the
+    column potentials `v` (B, M) or zero. Returns the potentials u (B, N), v (B, M); the plan is exp(scores + u + v),
+    its columns exactly b (v is updated last)."""
+    if v is None:
+        v = torch.zeros_like(log_b)
+    for _ in range(steps):
+        u = log_a-torch.logsumexp(scores+v[:, None], 2)
+        v = log_b-torch.logsumexp(scores+u[..., None], 1)
+    return u, v
+
+
+@torch.enable_grad()
+def minimise_entropy(scores, log_a, log_b, noise, lr, steps, sinkhorn_steps):
+    """MESH's `minimize_entropy_of_sinkhorn` on a detached copy: the scores (B, N, M) plus the noise, moved `steps`
+    times against the gradient of the plan's mean entropy, normalised over each frame (Zhang et al., ICML 2023). Returns
+    the adjustment to add to the scores (detached) and the last column potentials, for the warm start."""
+    base = scores.detach()
+    s, v, a, b = base+noise, None, log_a.detach(), log_b.detach()
+    for _ in range(steps):
+        s = s.detach().requires_grad_(True)
+        u, v = sinkhorn(s, a, b, sinkhorn_steps, v)
+        entropy = torch.special.entr((s+u[..., None]+v[:, None]).exp().clamp(1e-20, 1)).mean((1, 2)).sum()
+        (g,) = torch.autograd.grad(entropy, s)
+        g = F.normalize((g+1e-20).flatten(1), dim=1).view_as(g)
+        s, v = s-lr*g, v.detach()
+    return (s-base).detach(), v
+
+
 def grid(size, device):
     """Pixel centres (size * size, 2) px, (x, y), row-major."""
     c = torch.arange(size, dtype=torch.float32, device=device)+.5
@@ -145,27 +187,56 @@ class PositionalSlotAttention(nn.Module):
         self.profile = nn.Parameter(start)
         self.gru = nn.GRUCell(d, d)
         self.mlp = nn.Sequential(nn.Linear(d, c.hidden), nn.ReLU(), nn.Linear(c.hidden, d))
+        self.mesh = c.assignment == 'mesh'
+        if self.mesh:                                     # P38g: MESH's learned marginals
+            self.mesh_settings = c.mesh_lr, c.mesh_steps, c.sinkhorn_steps
+            self.total = float(c.slots+1)                 # MESH's scale_marginals: the number of columns
+            self.input_marginals = nn.Sequential(nn.Linear(d, c.hidden), nn.ReLU(), nn.Linear(c.hidden, 1, bias=False))
+            self.slot_marginals = nn.Sequential(nn.Linear(d, c.hidden), nn.ReLU(), nn.Linear(c.hidden, 1, bias=False))
+            self.nothing_marginal = nn.Parameter(torch.zeros(1))
+        elif c.assignment != 'softmax':
+            raise ValueError(f'unknown assignment {c.assignment}')
+
+    def assign(self, scores, log_a, slots, noise):
+        """P38g: the scores (B, 1 + K, N), the nothing's first, to each pixel's shares (B, 1 + K, N) of MESH's plan:
+        Sinkhorn between the pixels' masses (log_a (B, N)) and the columns' capacities (the nothing's learned number and
+        an MLP of each normalised slot (B, K, D), a softmax scaled to the number of columns), after MESH's entropy
+        steps from the noise (B, N, 1 + K); the gradient passes through the last Sinkhorn iterations."""
+        lr, steps, sinkhorn_steps = self.mesh_settings
+        b = scores.shape[0]
+        log_b = torch.cat((self.nothing_marginal.expand(b, 1), self.slot_marginals(slots)[..., 0]), 1)
+        log_b = log_b.log_softmax(1)+math.log(self.total)
+        s = scores.transpose(1, 2)                                                                   # (B, N, 1 + K)
+        shift, v = minimise_entropy(s, log_a, log_b, noise, lr, steps, sinkhorn_steps)
+        s = s+shift
+        _, v = sinkhorn(s, log_a, log_b, sinkhorn_steps, v)
+        return (s+v[:, None]).softmax(2).transpose(1, 2)
 
     def locality(self, distance):
         """The learned profile at each distance (px), piecewise linear, flat beyond `reach` (`ProfileLookup`)."""
         return ProfileLookup.apply(self.profile, distance, self.reach)
 
-    def forward(self, inputs, slots, positions, centres, iterations, scales=None):
+    def forward(self, inputs, slots, positions, centres, iterations, scales=None, noise=None):
         """inputs (B, N, D), slots (B, K, D), positions (B, K, 2) px, centres (N, 2) px to slots, positions, attention
         (B, 1 + K, N), the nothing's first (each pixel's sums to 1), each slot's mass (B, K) in pixels, and (P38e) its
         scale (B, K) px: the square root of half its weighted mean squared distance from its position, which the
-        profile's distance is divided by (`scales` in; None without scale-relative locality)."""
+        profile's distance is divided by (`scales` in; None without scale-relative locality). With MESH (P38g),
+        `noise` (B, N, 1 + K) is the frame's, already scaled, the same for each iteration (MESH's)."""
         b, k, d = slots.shape
         x = by_rows(self.norm_inputs, inputs)
         keys, values = by_rows(self.k, x), by_rows(self.v, x)
         nothing = torch.einsum('d,bnd->bn', self.nothing, keys)[:, None]*self.scale
+        if self.mesh:
+            log_a = by_rows(self.input_marginals, x)[..., 0].log_softmax(1)+math.log(self.total)
         for _ in range(iterations):
-            q = self.q(self.norm_slots(slots))
+            normed = self.norm_slots(slots)
+            q = self.q(normed)
             distance = (positions[:, :, None]-centres[None, None]).norm(dim=-1)                     # (B, K, N)
             if self.relative:
                 distance = distance/scales[..., None]
             logits = torch.einsum('bkd,bnd->bkn', q, keys)*self.scale+self.locality(distance)
-            attention = torch.cat((nothing, logits), 1).softmax(1)
+            scores = torch.cat((nothing, logits), 1)
+            attention = self.assign(scores, log_a, normed, noise) if self.mesh else scores.softmax(1)
             own = attention[:, 1:]
             mass = own.sum(-1)
             weights = (own+self.eps)/(mass[..., None]+own.shape[-1]*self.eps)
@@ -282,8 +353,14 @@ class ObjectSlots(nn.Module):
                 if i or state is not None:
                     slots, positions = self.carry(slots, positions, actions[:, i-1 if state is None else i].float())
                 first = i == 0 and state is None
+                noise = None
+                if c.assignment == 'mesh':                # P38g: MESH's noise, drawn once a frame
+                    shape = (b, c.size*c.size, c.slots+1)
+                    noise = (torch.randn(shape, device=pixels.device, generator=generator)*c.mesh_noise
+                             if c.mesh_noise else torch.zeros(shape, device=pixels.device))
                 slots, positions, attention, mass, scales = self.attention(
-                    inputs[:, i], slots, positions, centres, c.first_iterations if first else c.iterations, scales)
+                    inputs[:, i], slots, positions, centres, c.first_iterations if first else c.iterations, scales,
+                    noise)
                 out.append((slots, positions, attention, mass))
             self.last_scales = None if scales is None else scales.detach()   # for continuing whole episodes
             return tuple(torch.stack(z, 1) for z in zip(*out))

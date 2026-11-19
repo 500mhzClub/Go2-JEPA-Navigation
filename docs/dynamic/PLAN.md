@@ -3249,6 +3249,93 @@ and merge checks at steps 2,000 and 4,000 and on the final model.
 **If it fails,** that is the third failure in a row. I then stop iterating and go back to the literature from first
 principles before anything else is built (your instruction of 19 November).
 
+### P38g. Exclusive assignment in the slot attention (MESH) (approved 19 November, option A of docs/REVIEW_2026-11-19.md; set out before any run)
+
+**Why** (the review, sections 2 and 3.1).
+- Every run since P38c showed soft sharing, merging, or spare slots alike. These are the failures that Zhang et al.
+  (ICML 2023) trace to slot attention's softmax over slots: alike slots are treated alike, so ties between identical
+  objects are never broken.
+- Their fix is in the assignment, not the loss. Each frame's attention is an optimal-transport plan with a capacity
+  for each slot (Sinkhorn). The costs are then nudged by a few gradient steps on the plan's entropy, from tiny noise,
+  so the plan comes out near-exclusive (MESH).
+- P38d minimised the entropy as a loss with no capacity, and one slot took everything.
+
+**The one change** against P38f: each frame's attention is MESH's transport plan, not a softmax at each pixel.
+- **Rows and columns:** the plan's rows are the 4,096 pixels. Its columns are the "nothing" and the 8 slots. The
+  costs are the negatives of P38f's logits: the query against the key, plus the distance profile.
+- **Learned marginals, as in MESH's reference code** (github.com/davzha/MESH, `slot_attention.py`):
+  - Each pixel's mass comes from an MLP of its features, as a softmax over the pixels.
+  - Each slot's capacity comes from an MLP of its vector, as a softmax over the nothing and the slots. The nothing's
+    is one learned number.
+  - Both sides are scaled to a total of 9, the number of columns, as in MESH's.
+  - A slot can learn a near-zero capacity and stay empty, so no count is given.
+  - Both start uniform, as in MESH's.
+- **Sinkhorn:** 5 iterations in log space.
+- **MESH:** 4 steps of descent on the plan's entropy with respect to the costs.
+  - Each step is 8, with the gradient normalised over each frame.
+  - It starts from the costs plus noise of 0.001, drawn once a frame. Sinkhorn's warm start is reused between steps.
+  - The adjusted costs pass the gradient on as if unadjusted (straight-through).
+  - These are MESH's settings (`config/model/slot_attention/mesh.yaml`).
+- **One departure from MESH's code:** the entropy steps run on a detached copy, so they also run in scoring, where
+  there is no gradient. The gradient then passes through the final 5 Sinkhorn iterations only, not through the warm
+  start.
+- **Everything downstream is unchanged.** Each pixel's shares of the plan (each pixel's row normalised to 1) are the
+  attention as before. They give the masks, the positions (centres of mass), the slot updates, the scales and the
+  measures. Everything else is as P38f: two-way rebuilding, scaled reach, the per-pixel decoder and soft masks.
+
+**What it should show if it works:**
+- A disc pixel's largest one-slot share near 1, against 0.44 in P38f's final model.
+- Fewer slots holding two or more objects, against 73% of first-frame slots in use.
+- Spare slots empty, so the count is right more often.
+
+**Capability tested, measures and bars:** as P38 (items 3 and 6, unchanged): none of the three directly, but all
+three need it.
+- The measures are read on fresh windows as before, with the whole-episode readings beside them. The review's
+  first-frame question (fresh windows or carried slots) is still yours, and the bars do not change without your word.
+- Beside them: the edge, split, sharing and merge checks at steps 2,000 and 4,000 and on the final model.
+
+**Before and during the run:**
+- Unit tests: the plan's marginals hold; the entropy falls; a tie between identical slots is broken; every parameter
+  learns; scoring repeats.
+- The CPU check, run with the noise off on both devices so that the draws match.
+- A smoke of 200 steps for speed and memory only.
+- Checkpoints every 500 steps, and readings at 500, 1,000, 2,000, 4,000, 6,000 and 8,000. The run stops at a reading
+  once the answer is clear (the stop rule).
+
+**Length:** P38f's 10,000 steps at batch 16, about 50 minutes plus 5 for the measures, if the smoke shows MESH adds
+little. That is past 45 minutes for the reason every P38 rung gave: the same steps as P37 and P38-P38f, so the readings
+compare. If the smoke puts the run past 70 minutes, the length is recorded here before the launch.
+
+**Recorded before the launch** (19 November, from the checks and smokes; STATUS):
+- **The CPU check passes:** the loss is equal, and every gradient is within 1.6e-4, with the noise off on both
+  devices.
+- **Length:** a step takes 0.40 s against P38f's 0.30 s, with a 3.4 GB peak. So 10,000 steps take about 67 minutes,
+  plus about 5 for the measures: about 72 in all. The reason for running past 45 minutes is the one above.
+- **The uniform start recovers:**
+  - At first the slots took the whole frame (mask mean 0.9998 at step 250). That is the trivial rebuild, with frame
+    t pasted everywhere.
+  - On the real schedule the mask cost brought it down to 0.15 by step 800, with the largest slot at 96 px and
+    still falling.
+  - P38f was at 0.05 by step 250, so P38g starts about 600 steps behind. Nothing is changed for it.
+- **A risk measured on a constructed case:**
+  - Take two identical slots at one point between two identical discs on a 64 x 64 frame. One call at MESH's
+    settings (4 steps of 8) parts their shares by at most 0.02-0.05.
+  - 64 steps part them only to 0.56/0.44.
+  - The step is normalised over the whole frame, and the discs are about 2% of it, so most of the step goes to the
+    background.
+  - Whether training uses the small asymmetry, as MESH's paper reports, is what the run shows. The step size is
+    MESH's and is not changed here.
+
+**What could defeat it, known beforehand:**
+- The grouping signal is unchanged (review, section 2). A slot that holds two discs exclusively still rebuilds them,
+  and its capacity is learned, so it can learn to hold two.
+- At the uniform start every column must take a ninth of the frame (455 px), so slots start on territories, not
+  objects, until the marginals learn.
+- The near-hard plan passes a weaker gradient (straight-through).
+
+**If it fails,** B (moving layers, approved with A on 19 November) is set out here before its run. P38g is the first
+failure counted since the review.
+
 ## Compute and order
 
 | Phase | Compute |

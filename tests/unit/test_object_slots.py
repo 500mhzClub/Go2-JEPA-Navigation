@@ -221,3 +221,66 @@ def test_rebuilding_both_ways_pastes_each_frame_from_its_own_masks():
     f = model.features(pixels.flatten(0, 1)).unflatten(0, pixels.shape[:2])
     expected = model.decoder(((1-m[:, 1:])*(1-m[:, :1])*f[:, 1:]+m[:, :1]*f[:, :1]).flatten(0, 1)).unflatten(0, back.shape[:2])
     assert torch.allclose(back, expected, atol=1e-6)
+
+
+def test_sinkhorn_meets_its_marginals():
+    from go2nav.models.object_slots import sinkhorn
+    g = torch.Generator().manual_seed(0)
+    scores = torch.randn(2, 30, 4, generator=g)*3
+    log_a = torch.randn(2, 30, generator=g).log_softmax(1)+torch.log(torch.tensor(4.))
+    log_b = torch.randn(2, 4, generator=g).log_softmax(1)+torch.log(torch.tensor(4.))
+    u, v = sinkhorn(scores, log_a, log_b, 200)
+    plan = (scores+u[..., None]+v[:, None]).exp()
+    assert torch.allclose(plan.sum(1), log_b.exp(), atol=1e-5)
+    assert torch.allclose(plan.sum(2), log_a.exp(), atol=1e-5)
+
+
+def test_mesh_lowers_the_entropy_and_noise_parts_identical_slots():
+    from go2nav.models.object_slots import minimise_entropy, sinkhorn
+    g = torch.Generator().manual_seed(0)
+    column = torch.randn(1, 50, 1, generator=g)
+    scores = torch.cat((torch.randn(1, 50, 1, generator=g), column, column), 2)        # slots 1 and 2 identical
+    log_a = torch.full((1, 50), torch.log(torch.tensor(3/50)).item())
+    log_b = torch.zeros(1, 3)
+    def entropy_and_gap(noise, steps):
+        shift, v = minimise_entropy(scores, log_a, log_b, noise, 8., steps, 5)
+        u, v = sinkhorn(scores+shift, log_a, log_b, 5, v)
+        plan = (scores+shift+u[..., None]+v[:, None]).exp()
+        return float(torch.special.entr(plan).mean()), float((plan[..., 1]-plan[..., 2]).abs().max())
+    plain, _ = entropy_and_gap(torch.zeros_like(scores), 1)
+    u, v = sinkhorn(scores, log_a, log_b, 5)
+    before = float(torch.special.entr((scores+u[..., None]+v[:, None]).exp()).mean())
+    after, tied = entropy_and_gap(torch.zeros_like(scores), 4)
+    _, parted = entropy_and_gap(torch.randn(1, 50, 3, generator=g)*1e-3, 4)
+    assert after < before
+    assert tied == 0. and parted > 0.
+
+
+def test_mesh_attention_sums_to_one_learns_everywhere_and_repeats():
+    from dataclasses import replace
+    torch.manual_seed(0)
+    config = replace(SMALL, masks='attention', decoder_kernel=1, scale_locality=True, scale_init_px=4.,
+                     assignment='mesh')
+    model = ObjectSlots(config)
+    pixels, actions = window()
+    _, positions, attention, mass = model(pixels, actions, torch.Generator().manual_seed(1))
+    assert torch.allclose(attention.sum(2), torch.ones_like(attention[:, :, 0]), atol=1e-5)
+    own = attention[:, :, 1:]
+    w = (own+1e-8)/(own.sum(-1, keepdim=True)+own.shape[-1]*1e-8)
+    assert torch.allclose(positions, torch.einsum('btkn,nc->btkc', w, grid(16, pixels.device)), atol=1e-3)
+    optimiser = torch.optim.Adam(model.parameters(), lr=1e-2)
+    for step in range(4):
+        pixels, actions = window(seed=step)
+        loss, _ = losses(model, pixels, actions, .02, torch.Generator().manual_seed(step), both_ways=True)
+        optimiser.zero_grad()
+        loss.backward()
+        if step < 3:
+            optimiser.step()
+    dead = [n for n, p in model.named_parameters() if p.grad is None or not torch.isfinite(p.grad).all()
+            or float(p.grad.abs().max()) == 0]
+    assert not dead, dead
+    model.eval()
+    with torch.no_grad():
+        a = model(pixels, actions, torch.Generator().manual_seed(7))
+        b = model(pixels, actions, torch.Generator().manual_seed(7))
+    assert all(torch.equal(x, y) for x, y in zip(a, b))
