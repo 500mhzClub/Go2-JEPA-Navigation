@@ -62,11 +62,13 @@ def losses(model, pixels, actions, mask_weight, generator=None, initial=None, bo
     slots, positions, attention, mass = model(pixels, actions, generator, initial=initial)
     masks = model.masks(slots, positions, attention)
     mass = masks[:, :, 1:].sum(-1)
+    rebuild_with = model.rebuild if model.config.rebuild == 'paste' else (            # P38h: moving layers
+        lambda p, m, reverse=False: model.move(p, m, positions, reverse))
     if both_ways:                                   # P38f: t from s and s from t, the mean of the two
-        rebuilt, m, back = model.rebuild(pixels, masks, reverse=True)
+        rebuilt, m, back = rebuild_with(pixels, masks, reverse=True)
         rebuild = (F.mse_loss(rebuilt, pixels[:, 1:].float())+F.mse_loss(back, pixels[:, :1].float().expand_as(back)))/2
     else:
-        rebuilt, m = model.rebuild(pixels, masks)
+        rebuilt, m = rebuild_with(pixels, masks)
         rebuild = F.mse_loss(rebuilt, pixels[:, 1:].float())
     cover = m.mean()
     terms = dict(rebuild=rebuild, cover=cover, mass=mass, positions=positions)

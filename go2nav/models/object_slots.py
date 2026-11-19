@@ -45,6 +45,10 @@ Here slots do all of that, and nothing is told how many objects there are: `slot
   which break ties between alike slots. Each pixel's shares of the plan are the attention, as before. P38c-P38f's
   softmax at each pixel shared discs softly, merged them and left spare slots alike: slot attention's lack of
   tie-breaking on identical inputs, which the paper names.
+- **Moving layers** (`rebuild='move'`, P38h, option B of docs/REVIEW_2026-11-19.md): frame t is rebuilt by moving
+  each slot's share of frame s, with s's features under it, by the slot's own displacement, in place of pasting frame
+  t's features inside the masks. What moves together must then share a slot ("common fate"): in P38g a slot of one
+  disc's capacity often held parts of two.
 - No labels, no colours and no count. Float32 throughout (P23: bf16 autocast in slot attention gave illegal memory
   accesses on this ROCm build); the LayerNorms are `models.norm`'s (affine gradients are wrong in this torch build's).
 - **Per-pixel linear layers run in blocks of at most `ROWS` rows** (`by_rows`): on this build (torch 2.12, ROCm 7.2) a
@@ -99,6 +103,7 @@ class SlotConfig:
     mesh_steps: int = 4
     sinkhorn_steps: int = 5
     mesh_noise: float = 1e-3
+    rebuild: str = 'paste'       # P38h: 'move', each slot's layer of frame s moved by its own displacement (B)
     heads: int = 4
     mlp: int = 256               # the carry block's
     size: int = 64
@@ -397,3 +402,43 @@ class ObjectSlots(nn.Module):
             if not reverse:
                 return rebuilt, m
             return rebuilt, m, self.decode(kept*f[:, 1:]+used[:, :1]*f[:, :1])
+
+    def warp(self, layers, shift):
+        """P38h: layers (B, K, C, H, W) moved by shift (B, L, K, 2) px, each slot's by its own: (B, L, C, H, W), the slots
+        summed. Each pixel centre x takes the layer at x - shift, bilinear, zero outside the frame."""
+        b, k, ch, h, w = layers.shape
+        n = shift.shape[1]
+        at = (grid(self.config.size, layers.device)[None, None, None]-shift[..., None, :])/self.config.size*2-1
+        moved = F.grid_sample(layers[:, None].expand(b, n, k, ch, h, w).reshape(b*n*k, ch, h, w),
+                              at.reshape(b*n*k, h, w, 2), mode='bilinear', padding_mode='zeros', align_corners=False)
+        return moved.view(b, n, k, ch, h, w).sum(2)
+
+    def move(self, pixels, masks, positions, reverse=False):
+        """P38h's rebuilding (option B of docs/REVIEW_2026-11-19.md, moving layers): frame t of each window from its
+        frame s (the first) by moving each slot's layer, its share of s times s's features, by its own displacement
+        p_t - p_s (the slots' positions, (B, T, K, 2) px). Where no moved layer lands, the background: frame s's
+        features, and frame t's where s's objects were (what their moving away uncovers):
+            F <- sum_k warp(m_k,s F_s) + (1 - W)(1 - M_s) F_s + (1 - W) M_s F_t,  W = sum_k warp(m_k,s).
+        A slot over two objects that move differently cannot rebuild both. Returns as `rebuild`: the rebuilt frames
+        (B, T - 1, 3, H, W) and M (B, T, 1, H, W); with `reverse`, frame s rebuilt from each later frame t the same way
+        (each t's layers moved by p_s - p_t), third."""
+        with torch.autocast(device_type=pixels.device.type, enabled=False):
+            b, t, _, h, w = pixels.shape
+            k = masks.shape[2]-1
+            m = (1-masks[:, :, 0]).reshape(b, t, 1, h, w)
+            own = masks[:, :, 1:].reshape(b, t, k, 1, h, w)
+            f = self.features(pixels.flatten(0, 1).float()).unflatten(0, (b, t))
+            shift = positions[:, 1:]-positions[:, :1]                                       # (B, T - 1, K, 2)
+
+            def compose(source_own, source_f, source_m, target_f, by):
+                layers = torch.cat((source_own*source_f[:, None], source_own), 2)            # (B', K, C + 1, H, W)
+                moved = self.warp(layers, by)
+                cover = (1-moved[:, :, -1:]).clamp(min=0)
+                return moved[:, :, :-1]+cover*((1-source_m[:, None])*source_f[:, None]+source_m[:, None]*target_f)
+
+            rebuilt = self.decode(compose(own[:, 0], f[:, 0], m[:, 0], f[:, 1:], shift))
+            if not reverse:
+                return rebuilt, m
+            back = compose(own[:, 1:].flatten(0, 1), f[:, 1:].flatten(0, 1), m[:, 1:].flatten(0, 1),
+                           f[:, :1].expand(-1, t-1, -1, -1, -1).flatten(0, 1)[:, None], -shift.flatten(0, 1)[:, None])
+            return rebuilt, m, self.decode(back.unflatten(0, (b, t-1))[:, :, 0])

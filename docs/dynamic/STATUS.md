@@ -3935,7 +3935,7 @@ P38f (PLAN: P38e plus rebuilding in both directions) ran its 10,000 steps (53 mi
 **P38f closes, failed: the third failure in a row** (P38d, P38e, P38f). As you asked, I stop iterating and go back to
 the literature from first principles; the review is docs/REVIEW_2026-11-19.md.
 
-## P38g: exclusive assignment in the slot attention (MESH), running (19 November)
+## P38g: MESH makes the sharing exclusive and the count nearer right, but slots still merge objects; failed (19 November)
 
 P38g (PLAN: P38f with MESH's transport-plan attention, option A of the review, approved 19 November) was launched at
 07:54 as `p38g.service`, with the checker beside it.
@@ -3955,3 +3955,48 @@ P38g (PLAN: P38f with MESH's transport-plan attention, option A of the review, a
   - Take two identical slots at one point between two identical discs on a 64 x 64 frame. One call at MESH's
     settings parts their shares by at most 0.02-0.05, and 64 steps only to 0.56/0.44.
   - MESH's step is normalised over the whole frame, and the discs are about 2% of it.
+
+**Scored at step 10,000** (the run took 70 minutes, plus 2 for the measures):
+
+| | Found | Error | Identity | Held 8 | Agent | Count right |
+|---|---|---|---|---|---|---|
+| Standard windows | 48.2% | 0.43 px | 25% | 25% | 45% | 50% (too few 28%, too many 22%) |
+| Whole episodes, slots carried throughout (diagnosis) | 32.2% | 0.31 px | 61% | 30% | 28% | 28% |
+| Held-out (4-5 obstacles) | 32.5% | 0.39 px | 21% | 33% | 27% | 25% |
+| P38f, standard windows, for comparison | 18.5% | 0.29 px | 66% | 71% | 9% | 34% |
+
+**Readings on the way** (standard windows):
+
+| Step | Found (any slot) | Error | Identity | Held 8 | Agent | Count right | Slots in use / objects |
+|---|---|---|---|---|---|---|---|
+| 500 | 0.7% (0.7%) | 0.65 | 6% | 0% | 1% | 0% | 8.00 / 3.00 |
+| 1,000 | 8.2% (8.2%) | 0.65 | 5% | 5% | 8% | 0% | 7.45 / 3.00 |
+| 2,000 | 54.7% (61.0%) | 0.52 | 15% | 43% | 46% | 52% | 3.11 / 3.00 |
+| 4,000 | **60.7%** (66.5%) | 0.50 | 24% | 36% | 56% | 52% | 3.21 / 3.00 |
+| 6,000 | 59.2% (67.1%) | 0.43 | 36% | 36% | 54% | 53% | 2.94 / 3.00 |
+| 8,000 | 41.6% (49.5%) | 0.43 | 25% | 19% | 38% | 48% | 2.73 / 3.00 |
+
+**The checks on first frames** (diagnosis):
+
+| | Step 2,000 | Step 4,000 | Final | P38f final |
+|---|---|---|---|---|
+| Slots in use a frame (objects 2.99) | 3.02 | 2.88 | 2.00 | |
+| Slots in use holding 2+ objects | 44% | 36% | 48% (3+: 17%) | 73% |
+| A disc pixel's largest one-slot share, median | 0.78 | 0.81 | **0.99** | 0.44 |
+| Objects split between 2+ slots | 38% | 36% | 19% | |
+| Largest holder's distance from the centre, median | 2.34 px | 1.45 px | 6.37 px | 5.8 px |
+| Each frame's mask on its own discs | 0.94-0.97 | 0.94-0.97 | 0.94-0.96 | 0.83-0.88 (step 2,000) |
+
+- **MESH did what it is for.** By the end the sharing was exclusive (a pixel's largest share 0.99). At steps 2,000 to
+  6,000 the slots in use matched the objects (2.9-3.2 a frame for 3.0), and found reached 60.7%, the best of any
+  P38 run.
+- **It did not make one slot one object.** Each slot learned about one disc's capacity, but which pixels it took did
+  not follow the objects. At step 4,000, 36% of slots in use held parts of two or more.
+- **After step 6,000 the slots merged whole objects:** 2.0 slots in use for 3.0 objects by the end, 48% of them
+  holding two or more (a median 15.3 px apart), each exclusively. Found fell to 48.2%, and held 8 steps to 25%.
+- **The review's warning, measured:** a slot that holds two discs exclusively still rebuilds them, because frame
+  t's features are pasted inside the masks, and its learned capacity grew to hold two. The partition is not in the
+  objective.
+
+**P38g closes, failed.** That is the first failure since the review. B (moving layers), approved with A, is next:
+PLAN P38h.

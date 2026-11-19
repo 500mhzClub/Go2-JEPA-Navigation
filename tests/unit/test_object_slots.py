@@ -284,3 +284,68 @@ def test_mesh_attention_sums_to_one_learns_everywhere_and_repeats():
         a = model(pixels, actions, torch.Generator().manual_seed(7))
         b = model(pixels, actions, torch.Generator().manual_seed(7))
     assert all(torch.equal(x, y) for x, y in zip(a, b))
+
+
+def _moving_discs(shifts, size=16, owners=None):
+    """Two frames of uniform background with discs moved by `shifts`, identity features and decoder, and masks with
+    each disc owned by the slot in `owners` (default one each)."""
+    from dataclasses import replace
+    model = ObjectSlots(replace(SMALL, masks='attention', decoder_kernel=1, rebuild='move'))
+    model.features, model.decoder = torch.nn.Identity(), torch.nn.Identity()
+    centres = grid(size, 'cpu')
+    starts = torch.tensor([[5., 8.], [11., 8.]])
+    owners = owners or [0, 1]
+    pixels = torch.full((1, 2, 3, size, size), -.5)
+    masks = torch.zeros(1, 2, 4, size*size)
+    positions = torch.zeros(1, 2, 3, 2)
+    for frame in range(2):
+        for disc, (start, shift) in enumerate(zip(starts, torch.tensor(shifts))):
+            centre = start+frame*shift
+            inside = (centres-centre).norm(dim=-1) < 2
+            pixels[0, frame, :, inside.view(size, size)] = .8
+            masks[0, frame, 1+owners[disc], inside] = 1.
+        for slot in set(owners):
+            held = [i for i, o in enumerate(owners) if o == slot]
+            positions[0, frame, slot] = torch.stack([starts[i]+frame*torch.tensor(shifts[i]) for i in held]).mean(0)
+    masks[:, :, 0] = 1-masks[:, :, 1:].sum(2)
+    return model, pixels, masks, positions
+
+
+def test_moving_layers_rebuild_a_translated_disc_exactly_both_ways():
+    model, pixels, masks, positions = _moving_discs([[3., 0.], [0., 2.]])
+    rebuilt, m, back = model.move(pixels, masks, positions, reverse=True)
+    assert torch.allclose(rebuilt[:, 0], pixels[:, 1], atol=1e-6)
+    assert torch.allclose(back[:, 0], pixels[:, 0], atol=1e-6)
+    assert torch.equal(m[:, :, 0], (1-masks[:, :, 0]).view(1, 2, 16, 16))
+    wrong = model.move(pixels, masks, torch.zeros_like(positions)+positions[:, :1])[0]   # no motion: wrong
+    assert float((wrong-pixels[:, 1:]).abs().max()) > .5
+
+
+def test_a_slot_over_two_discs_moving_apart_cannot_rebuild_them():
+    model, pixels, masks, positions = _moving_discs([[-2., 0.], [2., 0.]], owners=[0, 0])
+    merged = float((model.move(pixels, masks, positions)[0]-pixels[:, 1:]).square().mean())
+    model, pixels, masks, positions = _moving_discs([[-2., 0.], [2., 0.]])
+    apart = float((model.move(pixels, masks, positions)[0]-pixels[:, 1:]).square().mean())
+    assert apart < 1e-10 and merged > 1e-2
+
+
+def test_moving_layers_pass_the_gradient_to_positions_and_learn_everywhere():
+    from dataclasses import replace
+    model, pixels, masks, positions = _moving_discs([[1.5, 0.], [0., -.5]])
+    positions = positions.clone().requires_grad_(True)
+    (model.move(pixels, masks, positions)[0]-pixels[:, 1:]).square().mean().backward()
+    assert float(positions.grad[0, 1].abs().sum()) > 0
+    torch.manual_seed(0)
+    model = ObjectSlots(replace(SMALL, masks='attention', decoder_kernel=1, scale_locality=True, scale_init_px=4.,
+                                assignment='mesh', rebuild='move'))
+    optimiser = torch.optim.Adam(model.parameters(), lr=1e-2)
+    for step in range(4):
+        pixels, actions = window(seed=step)
+        loss, _ = losses(model, pixels, actions, .02, torch.Generator().manual_seed(step), both_ways=True)
+        optimiser.zero_grad()
+        loss.backward()
+        if step < 3:
+            optimiser.step()
+    dead = [n for n, p in model.named_parameters() if p.grad is None or not torch.isfinite(p.grad).all()
+            or float(p.grad.abs().max()) == 0]
+    assert not dead, dead

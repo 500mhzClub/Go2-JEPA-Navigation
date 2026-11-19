@@ -3251,6 +3251,13 @@ principles before anything else is built (your instruction of 19 November).
 
 ### P38g. Exclusive assignment in the slot attention (MESH) (approved 19 November, option A of docs/REVIEW_2026-11-19.md; set out before any run)
 
+**Closed 19 November: failed** (STATUS).
+- MESH made the sharing exclusive (a pixel's largest share 0.99) and the count nearly right through steps 2,000-6,000.
+  Found reached 60.7% at step 4,000, the best of any P38 run.
+- Slots still held parts of two discs, and after step 6,000 they merged whole objects. The final model has 2.0
+  slots in use for 3.0 objects, and 48% of them hold two or more. Final: found 48.2%, held 8 steps 25%.
+- B (moving layers) follows as P38h.
+
 **Why** (the review, sections 2 and 3.1).
 - Every run since P38c showed soft sharing, merging, or spare slots alike. These are the failures that Zhang et al.
   (ICML 2023) trace to slot attention's softmax over slots: alike slots are treated alike, so ties between identical
@@ -3335,6 +3342,71 @@ compare. If the smoke puts the run past 70 minutes, the length is recorded here 
 
 **If it fails,** B (moving layers, approved with A on 19 November) is set out here before its run. P38g is the first
 failure counted since the review.
+
+### P38h. Moving layers: each slot's share of frame s moved by its own displacement (approved 19 November with P38g, option B of docs/REVIEW_2026-11-19.md; set out before any run)
+
+**Why** (the review, sections 2 and 3.4; P38g's checks).
+- **What P38g fixed:** MESH's capacities made the sharing near-exclusive and the count nearly right, with about one
+  disc's capacity a slot. Found reached 60.7% at step 4,000, with 3.2 slots in use for 3.0 objects.
+- **What it did not fix:** which pixels a slot takes. A slot of one disc's capacity often held parts of two
+  neighbouring discs (36% of slots in use at step 4,000). After step 6,000 the slots merged whole
+  objects: 48% of the final model's first-frame slots hold two or more, a median 15.3 px apart, each exclusively.
+- **The cause, named in the review:** the rebuilding pastes frame t's features inside the masks, so two discs and
+  one blob of both rebuild equally well. Nothing says which pixels belong together.
+- **The first-principles signal is common fate:** pixels that move together belong together. If each slot's layer
+  of frame s must be moved by the slot's own displacement to rebuild frame t, then a slot over two objects moving
+  differently cannot rebuild both. A slot's position must also track its object to sub-pixel precision for the
+  moved layer to land.
+
+**The one change** against P38g: the rebuilding (`rebuild='move'`).
+- Frame t is rebuilt from the window's first frame s by moving each slot's layer: its share of s times s's
+  features, moved by p_t - p_s, the slot's own position change (bilinear, zero outside the frame). The slots' layers
+  are summed.
+- Where no moved layer lands, the background is s's features, and t's where s's objects were (what their moving
+  away uncovers): F <- sum_k warp(m_k,s F_s) + (1 - W)((1 - M_s) F_s + M_s F_t), with W the moved masks' sum.
+- Both directions as P38f-P38g: s from each t with t's layers moved by p_s - p_t.
+- Everything else is as P38g: MESH's assignment, scaled reach, the per-pixel decoder, soft masks and the mask
+  cost.
+- No labels, colours or counts, and no new loss.
+
+**What it should show if it works:** fewer slots holding two or more objects (against P38g's 36% at step 4,000 and 48% at the end), the
+largest holder nearer the centre, and with them found, identity and held 8 steps up.
+
+**Capability tested, measures and bars:** as P38 (items 3 and 6, unchanged): none of the three directly, but all
+three need it. The motion each slot must explain is the agent's action effect (capability 1), the obstacles'
+response (2) and their own motion (3), but the measures here are the slots', not the forecasts'. The edge, split,
+sharing and merge checks at steps 2,000 and 4,000 and on the final model.
+
+**Before and during the run:**
+- Unit tests: a translated disc is rebuilt exactly in both directions, and not with no motion; a slot over two discs
+  moving apart cannot rebuild them, and two slots can; the gradient reaches the positions; every parameter learns.
+- The CPU check (noise off on both devices), and a smoke for speed and memory.
+- Checkpoints every 500 steps, readings at 500, 1,000, 2,000, 4,000, 6,000 and 8,000; the stop rule.
+
+**Length:** 10,000 steps at batch 16, as every P38 rung, so the readings compare.
+- A step takes 0.59 s against P38g's 0.40, since the warp runs in both directions. So 10,000 steps take about 98
+  minutes, plus 5 for the measures.
+- That is past 45 minutes for the reason every P38 rung gave: the same steps, so the readings compare. The stop
+  rule ends it early at a reading once the answer is clear.
+- **The CPU check:**
+  - The whole loss is equal on both devices (0.0624905). With the warp's displacement detached, every gradient
+    agrees within 8.3e-4.
+  - With it attached, the carry's step differs by 11%. The bilinear warp's gradient jumps at pixel lines, and a
+    slot that hardly moves has its sample points on them, so the two devices take opposite one-sided gradients.
+  - `grid_sample` on its own matches float64 on the CPU everywhere except within 1e-4 of a pixel line: 3 to 13 of
+    4.2 million points, the same jump. This is not a fault; both sides are valid one-sided gradients, as at a ReLU's
+    kink.
+
+**What could defeat it, known beforehand:**
+- Rigid translation fits discs; walkers that deform would need affine or per-slot flow (later).
+- A split of one rigidly moving object between two slots is not charged: both halves move alike.
+- A slot could fling a large layer out of the frame so that the uncovered term pastes frame t: the same economics
+  as pasting today, held by the mask cost.
+- Objects entering the frame between s and t cannot be rebuilt from s.
+- The window's first frame is still bound from random slots.
+
+**If it fails,** that is the second failure since the review (P38g, P38h). I record it and come back to you with the
+results before anything else is built, since A and B were what you approved.
 
 ## Compute and order
 
