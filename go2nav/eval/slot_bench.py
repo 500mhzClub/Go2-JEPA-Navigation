@@ -119,10 +119,13 @@ def measure(detections, in_use, chains, truth, live, vis, agent, agent_found=Non
         da = np.linalg.norm(agent[:, :, None]-detections, axis=-1)
         agent_found = np.where(in_use & np.isfinite(da), da, np.inf).min(-1) < FOUND_PX
         used = in_use.sum(-1)
+        on_obstacles = used-agent_found                       # the slots in use less one on the agent, if any
     else:
         used = in_use.sum(-1)+1
+        on_obstacles = in_use.sum(-1)                         # the trackers' detections are obstacles only
     clear = (~live[:, None] | (vis > VISIBLE)).all(-1)                                         # (W, L)
     gap = (used-(1+live.sum(-1))[:, None])[clear]
+    gap_obstacles = (on_obstacles-live.sum(-1)[:, None])[clear]     # 19 November: obstacles only (the Go2 sees no agent)
     parts = situations(truth, live, vis, agent)
     breakdown = {name: dict(share=float((m & counted).sum()/counted.sum()), found=float(found[m & counted].mean()),
                             error_px=float(best[m & found].mean()) if (m & found).any() else None)
@@ -132,6 +135,9 @@ def measure(detections, in_use, chains, truth, live, vis, agent, agent_found=Non
                 held_8=float(held.sum()/max(1, asked.sum())), agent_found=float(agent_found.mean()),
                 count_right=float((gap == 0).mean()), count_too_few=float((gap < 0).mean()),
                 count_too_many=float((gap > 0).mean()), in_use_a_frame=float(used.mean()),
+                obstacle_count_right=float((gap_obstacles == 0).mean()),
+                obstacle_count_too_few=float((gap_obstacles < 0).mean()),
+                obstacle_count_too_many=float((gap_obstacles > 0).mean()),
                 objects_a_frame=float(1+live.sum(-1).mean()), counted=int(counted.sum()), windows=len(truth),
                 breakdown=breakdown)
 

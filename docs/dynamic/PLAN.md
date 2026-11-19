@@ -4051,6 +4051,22 @@ embedding's addition ran in every earlier check, then at zero.
   worked in P40-P40b.
 - A wrong pairing in the tracker (an identity switch) now misleads the predictor too.
 
+### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
+
+- **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
+  to detect dynamic obstacles, and predict them, self-supervised.
+- **Measures:** the obstacle measures are primary: found, error, identity, held 8 steps, and a new obstacle-only
+  count (`obstacle_count_right` in `eval.slot_bench`, which leaves out a slot on the agent). The obstacles' forecasts
+  likewise. The agent's measures (agent found, the count with the agent, the agent's forecast) are reported beside,
+  not as the headline. The bar values are unchanged.
+- **A gap to close before the Go2:**
+  - The moving-layers rebuild assumes a still camera: whatever did not move is copied from frame s. On an egocentric
+    camera everything shifts with the robot's motion, static obstacles included.
+  - The bridge is a toy variant where the camera follows the agent and the agent is not drawn. The rebuild must then
+    explain ego-motion, and the predictor's action-conditioning becomes how the view shifts with the action:
+    capability 1 in its Go2 form.
+  - It is to be set out once the obstacles' own motion is learned on the current toy.
+
 ## Compute and order
 
 | Phase | Compute |

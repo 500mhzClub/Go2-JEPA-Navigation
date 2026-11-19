@@ -89,11 +89,12 @@ def test_the_measures_score_the_truth_as_perfect():
     obstacles = np.where(truth[1][:, None, :, None], truth[0], np.nan)
     as_slots = np.concatenate((truth[3][:, :, None], obstacles), 2)
     perfect = sb.measure(as_slots, np.isfinite(as_slots[..., 0]), as_slots, *truth)
-    for key in ('found', 'identity', 'held_8', 'agent_found', 'count_right'):
+    for key in ('found', 'identity', 'held_8', 'agent_found', 'count_right', 'obstacle_count_right'):
         assert perfect[key] == 1., (key, perfect[key])
     tracker = sb.measure(obstacles, np.isfinite(obstacles[..., 0]), obstacles, *truth,
                          agent_found=np.ones(truth[3].shape[:2], bool))
     assert tracker['found'] == 1. and tracker['count_right'] == 1. and tracker['in_use_a_frame'] == perfect['in_use_a_frame']
+    assert tracker['obstacle_count_right'] == 1.
     blind = sb.measure(as_slots+200., np.isfinite(as_slots[..., 0]), as_slots+200., *truth)   # off the frame
     assert blind['found'] == 0. and blind['agent_found'] == 0.
 

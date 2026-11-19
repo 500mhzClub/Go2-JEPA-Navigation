@@ -101,6 +101,12 @@ In order. Each is set out in PLAN with its bars before it runs.
 
 ## 5. Risks to the novelty claim
 
+- **The Go2 sees no agent** (your direction of 19 November). Its camera is egocentric: the robot's own motion appears
+  as the whole view shifting, and what must be detected and predicted, self-supervised, are the dynamic obstacles.
+  - The toy's agent measures are therefore secondary.
+  - The moving-layers rebuild must learn to explain ego-motion (it now assumes a still camera). An egocentric toy
+    variant is the bridge to milestone M4.
+
 - **The field moves fast.** NavThinker (March 2026) and InJePA (September 2026) are recent, and a concurrent paper
   could close the gap. The search of 19 November was not exhaustive; repeat it before writing.
 - **"It's a toy."** Reviewers will want a result at the robot's scale (M4).
