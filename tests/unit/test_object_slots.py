@@ -187,3 +187,22 @@ def test_the_sharing_cost_charges_soft_sharing_only():
     separate = sharing(masks(disc, other, none))
     assert float(whole) < 1e-6 and float(merged) < 1e-6 and float(separate) < 1e-6
     assert math.isclose(float(halves), math.log(2)*10/64, rel_tol=1e-4)
+
+
+def test_scale_relative_locality_keeps_each_slot_s_spread_and_continues():
+    from dataclasses import replace
+    torch.manual_seed(0)
+    config = replace(SMALL, masks='attention', decoder_kernel=1, scale_locality=True, scale_init_px=4., scale_reach=8.)
+    model = ObjectSlots(config)
+    pixels, actions = window()
+    _, positions, attention, _ = model(pixels, actions, torch.Generator().manual_seed(1))
+    own = attention[:, -1, 1:]
+    w = (own+1e-8)/(own.sum(-1, keepdim=True)+own.shape[-1]*1e-8)
+    centres = grid(16, pixels.device)
+    spread = (w*(centres[None, None]-positions[:, -1, :, None]).square().sum(-1)).sum(-1)
+    expected = (spread/2).sqrt().clamp(.5, 8.)
+    assert torch.allclose(model.last_scales, expected, atol=1e-4)
+    assert float(model.attention.profile[0]) == 0. and float(model.attention.profile[-1]) == -32.   # -u^2 / 2 over 0-8
+    state = (torch.randn(2, 3, 16), torch.rand(2, 3, 2)*16, torch.full((2, 3), 2.))
+    out = model(pixels, torch.randn(2, 4, 2), state=state)
+    assert out[1].shape == (2, 4, 3, 2)

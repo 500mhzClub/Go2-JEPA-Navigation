@@ -75,7 +75,7 @@ def slot_episodes(model, frames, actions, device, batch=25, chunk=10):
             a = actions[i:i+batch, s:s+chunk-1] if state is None else actions[i:i+batch, s-1:s+chunk-1]
             slots, p, att, _ = model(px, torch.from_numpy(np.ascontiguousarray(a)).to(device), g, state)
             m = model.masks(slots, p, att)[:, :, 1:].sum(-1)
-            state = (slots[:, -1], p[:, -1])
+            state = (slots[:, -1], p[:, -1], getattr(model, 'last_scales', None))
             ps.append(p.cpu().numpy()), ms.append(m.cpu().numpy())
         pos.append(np.concatenate(ps, 1)), mass.append(np.concatenate(ms, 1))
     return np.concatenate(pos), np.concatenate(mass)

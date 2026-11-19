@@ -80,6 +80,10 @@ class SlotConfig:
     offset_px: float = 8.        # the decoder's offsets are in units of this
     hard_masks: bool = False     # P38b: the rebuilding's masks rounded at 0.5, straight-through
     decoder_kernel: int = 3      # P38b round 2: 1, a decoder that sees each pixel alone
+    scale_locality: bool = False # P38e: the profile read on distance over each slot's own spread
+    scale_reach: float = 8.      # P38e: the profile's extent in scales (flat beyond); it starts as -u^2 / 2
+    scale_init_px: float = 8.    # P38e: a window's first scales, so the start equals P38c's -d^2 / (2 x 8^2)
+    scale_min_px: float = .5     # P38e: half a pixel, the image's resolution
     heads: int = 4
     mlp: int = 256               # the carry block's
     size: int = 64
@@ -125,12 +129,17 @@ def grid(size, device):
 class PositionalSlotAttention(nn.Module):
     def __init__(self, c, eps=1e-8):
         super().__init__()
-        d, self.eps, self.scale, self.reach = c.dim, eps, c.dim**-.5, c.reach
+        d, self.eps, self.scale = c.dim, eps, c.dim**-.5
+        self.relative, self.bounds = c.scale_locality, (c.scale_min_px, c.size/2)
+        self.reach = c.scale_reach if c.scale_locality else c.reach
         self.norm_inputs, self.norm_slots, self.norm_mlp = LayerNorm(d), LayerNorm(d), LayerNorm(d)
         self.q, self.k, self.v = (nn.Linear(d, d, bias=False) for _ in range(3))
         self.nothing = nn.Parameter(torch.randn(d)*d**-.5)
-        knots = torch.linspace(0, c.reach, c.knots)
-        start = -knots.square()/(2*c.profile_init_px**2) if c.profile_init_px else torch.zeros(c.knots)
+        knots = torch.linspace(0, self.reach, c.knots)
+        if c.scale_locality:                              # P38e: in scales, -u^2 / 2
+            start = -knots.square()/2
+        else:
+            start = -knots.square()/(2*c.profile_init_px**2) if c.profile_init_px else torch.zeros(c.knots)
         self.profile = nn.Parameter(start)
         self.gru = nn.GRUCell(d, d)
         self.mlp = nn.Sequential(nn.Linear(d, c.hidden), nn.ReLU(), nn.Linear(c.hidden, d))
@@ -139,9 +148,11 @@ class PositionalSlotAttention(nn.Module):
         """The learned profile at each distance (px), piecewise linear, flat beyond `reach` (`ProfileLookup`)."""
         return ProfileLookup.apply(self.profile, distance, self.reach)
 
-    def forward(self, inputs, slots, positions, centres, iterations):
+    def forward(self, inputs, slots, positions, centres, iterations, scales=None):
         """inputs (B, N, D), slots (B, K, D), positions (B, K, 2) px, centres (N, 2) px to slots, positions, attention
-        (B, 1 + K, N), the nothing's first (each pixel's sums to 1), and each slot's mass (B, K) in pixels."""
+        (B, 1 + K, N), the nothing's first (each pixel's sums to 1), each slot's mass (B, K) in pixels, and (P38e) its
+        scale (B, K) px: the square root of half its weighted mean squared distance from its position, which the
+        profile's distance is divided by (`scales` in; None without scale-relative locality)."""
         b, k, d = slots.shape
         x = by_rows(self.norm_inputs, inputs)
         keys, values = by_rows(self.k, x), by_rows(self.v, x)
@@ -149,6 +160,8 @@ class PositionalSlotAttention(nn.Module):
         for _ in range(iterations):
             q = self.q(self.norm_slots(slots))
             distance = (positions[:, :, None]-centres[None, None]).norm(dim=-1)                     # (B, K, N)
+            if self.relative:
+                distance = distance/scales[..., None]
             logits = torch.einsum('bkd,bnd->bkn', q, keys)*self.scale+self.locality(distance)
             attention = torch.cat((nothing, logits), 1).softmax(1)
             own = attention[:, 1:]
@@ -158,7 +171,10 @@ class PositionalSlotAttention(nn.Module):
                              slots.reshape(b*k, d)).reshape(b, k, d)
             slots = slots+self.mlp(self.norm_mlp(slots))
             positions = torch.einsum('bkn,nc->bkc', weights, centres)
-        return slots, positions, attention, mass
+            if self.relative:
+                spread = (weights*(centres[None, None]-positions[:, :, None]).square().sum(-1)).sum(-1)
+                scales = (spread/2).clamp(min=1e-12).sqrt().clamp(*self.bounds)
+        return slots, positions, attention, mass, scales
 
 
 class Carry(nn.Module):
@@ -238,15 +254,16 @@ class ObjectSlots(nn.Module):
 
     def forward(self, pixels, actions, generator=None, state=None, initial=None):
         """A window's frames (B, T, 3, H, W) in [-1, 1] and actions (B, T - 1, 2) px to the slots (B, T, K, D),
-        positions (B, T, K, 2) px, attention (B, T, 1 + K, N) and masses (B, T, K) px. `state` (slots, positions)
-        continues from an earlier frame (whole episodes in chunks); `actions` (B, T, 2) then holds the one before each
-        frame. `initial` (noise (B, K, D), positions (B, K, 2) px) gives the first frame's draw (checks across
-        devices)."""
+        positions (B, T, K, 2) px, attention (B, T, 1 + K, N) and masses (B, T, K) px. `state` (slots, positions) or
+        (slots, positions, scales) (P38e) continues from an earlier frame (whole episodes in chunks); `actions` (B, T, 2)
+        then holds the one before each frame. `initial` (noise (B, K, D), positions (B, K, 2) px) gives the first frame's
+        draw (checks across devices). The last frame's scales (P38e) are kept in `last_scales`."""
         with torch.autocast(device_type=pixels.device.type, enabled=False):
             b, t = pixels.shape[:2]
             c = self.config
             inputs = self.encode(pixels.flatten(0, 1)).unflatten(0, (b, t))
             centres = grid(c.size, pixels.device)
+            scales = torch.full((b, c.slots), c.scale_init_px, device=pixels.device) if c.scale_locality else None
             if state is None and initial is not None:
                 noise, positions = initial
                 slots = self.mu+self.log_sigma.exp()*noise
@@ -255,15 +272,18 @@ class ObjectSlots(nn.Module):
                 slots = self.mu+self.log_sigma.exp()*noise
                 positions = torch.rand(b, c.slots, 2, device=pixels.device, generator=generator)*c.size
             else:
-                slots, positions = state
+                slots, positions, *rest = state
+                if rest and rest[0] is not None:
+                    scales = rest[0]
             out = []
             for i in range(t):
                 if i or state is not None:
                     slots, positions = self.carry(slots, positions, actions[:, i-1 if state is None else i].float())
                 first = i == 0 and state is None
-                slots, positions, attention, mass = self.attention(inputs[:, i], slots, positions, centres,
-                                                                   c.first_iterations if first else c.iterations)
+                slots, positions, attention, mass, scales = self.attention(
+                    inputs[:, i], slots, positions, centres, c.first_iterations if first else c.iterations, scales)
                 out.append((slots, positions, attention, mass))
+            self.last_scales = None if scales is None else scales.detach()   # for continuing whole episodes
             return tuple(torch.stack(z, 1) for z in zip(*out))
 
     def masks(self, slots, positions, attention):
