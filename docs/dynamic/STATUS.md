@@ -4121,3 +4121,22 @@ at a quarter or more. A pixel's largest share is 0.75, and the slots together ho
 
 **P38i closes, failed.** Option 2 (a MESH step normalised per pixel, approved with option 1) follows as P38j, on top
 of P38i, since the bars are now read on carried slots.
+
+**Option 2's premise, checked before building it** (19 November; `outputs/learned_slots/diagnosis/p38j_duplicate.py`):
+two identical slots at the centre of one disc (32 px) on a 64 x 64 frame, through MESH's Sinkhorn and entropy steps.
+
+| Capacities | Step | Duplicate 1 | Duplicate 2 | Disc pixels held 0.9+ by one duplicate |
+|---|---|---|---|---|
+| Equal, a disc each | MESH's (8, normalised over the frame) | 16 px | 16 px | 0% |
+| Equal, a disc each | Per pixel, 8 (option 2) | 20 px | 12 px (and 71 px of background) | 100% |
+| Equal, a disc each | Per pixel, 1 | 19 px | 13 px | 100% |
+| Equal, a disc each | MESH's, 64 steps | 20 px | 12 px | 100% |
+| Equal, half a disc each | Per pixel, 8 | 19 px | 13 px | 100% |
+| One disc and nearly nothing | Any of the four | 30-32 px | 0-2 px | 100% |
+
+- **A stronger step makes the split hard, not one-sided.** Whether a duplicate empties is set by its capacity, and
+  MESH learns each slot's capacity from that slot's own vector, so near-identical duplicates get near-equal
+  capacities.
+- **Nothing in the objective prefers one slot to two for a disc:** the moving layers rebuild it from two halves as
+  well as from one, and the mask cost sees the same total.
+- So option 2 would turn soft duplicates into hard half-discs. I have not built it, and have come back to you.
