@@ -50,6 +50,8 @@ class SlotWorldConfig:
     held_px: float = 1.           # a slot holds something from one pixel's mass (the image's own unit)
     slot_identity: bool = False   # P40c: keep Q3's learned per-slot-index embedding: within an episode a slot's index is
                                   # its identity (the tracker carries it), so the predictor can pair it across frames
+    raw_slots: bool = False       # predict the raw slot states (vector, position), SlotFormer's way: one linear layer in
+                                  # and out, no projector and no SIGReg (`raw_world_losses`)
 
     def to_dict(self):
         return asdict(self)
@@ -84,6 +86,11 @@ class SlotWorldModel(nn.Module):
         nn.init.zeros_(self.pred_proj.net[-1].weight)                # residual: starts as a copy of the last frame
         nn.init.zeros_(self.pred_proj.net[-1].bias)
         self.head = nn.Sequential(nn.Linear(c.latent, 256), nn.GELU(), nn.Linear(256, 2))
+        if c.raw_slots:                                              # SlotFormer's way: linear in and out of the predictor
+            self.state_in = nn.Linear(c.slot_dim+2, c.latent)
+            self.state_out = nn.Linear(c.latent, c.slot_dim+2)
+            nn.init.zeros_(self.state_out.weight)                     # residual: starts as a copy
+            nn.init.zeros_(self.state_out.bias)
         self.place = nn.Sequential(nn.Linear(c.latent, 256), nn.GELU(), nn.Linear(256, 2))   # P40b, trained jointly
         self.register_buffer('scales', math.pi*2.**torch.arange(c.frequencies), persistent=False)
 
@@ -115,6 +122,49 @@ class SlotWorldModel(nn.Module):
             predicted.append(nxt)
             sequence = torch.cat((sequence, nxt), dim=1)
         return torch.cat(predicted, dim=1)
+
+
+def slot_state(world, slots, positions):
+    """The raw slot state (…, D + 2): the vector and the position over the frame's size."""
+    return torch.cat((slots, positions/world.config.size), -1)
+
+
+def predict_state(world, states, actions):
+    """Raw slot states (B, T, K, D + 2) and actions (B, T, 2) to the next states at every position, residual."""
+    out = world.predictor(world.state_in(states), world.action_encoder(actions))
+    return states+world.state_out(out)
+
+
+def rollout_state(world, states, actions, steps):
+    """The history's raw states (B, N, K, D + 2) and N - 1 + steps actions to the next `steps` states, each fed back."""
+    n = world.config.history
+    sequence, predicted = states, []
+    for k in range(steps):
+        nxt = predict_state(world, sequence[:, -n:], actions[:, k:k+n])[:, -1:]
+        predicted.append(nxt)
+        sequence = torch.cat((sequence, nxt), dim=1)
+    return torch.cat(predicted, dim=1)
+
+
+def raw_world_losses(world, slots, positions, mass, actions, rollout_steps):
+    """SlotFormer's way on the raw slot states: teacher-forced (`pred`) and rolled out (`rollout`) against the slots'
+    own states, the vector and the position each scaled by its own spread (P39's latent loss), each slot weighted by
+    the mass it holds; `world` = pred + rollout. The targets carry no gradient."""
+    n, d = world.config.history, world.config.slot_dim
+    s = slot_state(world, slots, positions)
+    target, w = s.detach(), mass.detach()
+    spread_v, spread_p = target[..., :d].var()+1e-8, target[..., d:].var()+1e-8
+
+    def error(a, b, m):
+        e = (a[..., :d]-b[..., :d]).square().mean(-1)/spread_v+(a[..., d:]-b[..., d:]).square().mean(-1)/spread_p
+        return (e*m).sum()/(m.sum()+1e-8)
+
+    pred = predict_state(world, s[:, :n], actions[:, :n])
+    rolled = rollout_state(world, s[:, :n], actions, rollout_steps)
+    terms = dict(pred=error(pred, target[:, 1:n+1], w[:, 1:n+1]),
+                 rollout=error(rolled, target[:, n:n+rollout_steps], w[:, n:n+rollout_steps]))
+    terms['world'] = terms['pred']+terms['rollout']
+    return terms
 
 
 def world_losses(world, slots, positions, mass, actions, sigreg, lam, rollout_steps, generator=None,

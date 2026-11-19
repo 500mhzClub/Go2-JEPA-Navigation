@@ -4051,6 +4051,36 @@ embedding's addition ran in every earlier check, then at zero.
   worked in P40-P40b.
 - A wrong pairing in the tracker (an identity switch) now misleads the predictor too.
 
+### P40d. Quick test: the predictor on the raw slot states, SlotFormer's way (approved 19 November after three refuted explanations; set out before the run)
+
+**Capability tested:** 3, how obstacles move on their own (the agent's forecast, capability 1, is reported beside).
+
+**Why.**
+- Three explanations for the obstacles' missing motion were refuted: pairing (P40c), binding drift in the training
+  history, and the loss's weighting of position (the quick test of `position_by_spread`).
+- What the published object-centric predictors have and ours lacks: SlotFormer ([arXiv 2210.05861](https://arxiv.org/abs/2210.05861))
+  and OCVP ([arXiv 2302.11850](https://arxiv.org/abs/2302.11850)) predict the slots themselves.
+- Ours predicts a projected token shaped by SIGReg, in which position is one small part of a mixed 128-wide vector.
+  Constant velocity on the slot positions is 2.4 times better than our predictor for obstacles, so the information
+  is there but the token does not expose it.
+
+**The one change.** The predictor reads and predicts the raw slot state, the vector and the position over the frame's
+size, through one linear layer in and out. It is residual and starts as a copy.
+- The loss: teacher-forced plus 8 steps rolled out, against the slots' own states. The vector and the position are
+  each scaled by their own spread (P39's latent loss), and each slot is weighted by its mass.
+- There is no projector and no SIGReg, and the slots are frozen (lr 0, detached).
+- Everything else is as in the last quick test: Q3's predictor (4 blocks, width 128, 3 history frames, AdaLN on
+  actions), the slot identity on, P38h's bounded slots, 2,000 steps.
+- The code: `raw_slots` in `models.slot_world`, with `raw_world_losses`. A unit test covers it, and the GPU matches
+  the CPU (loss equal, worst gradient difference 4e-7).
+
+**The reading and its prediction** (the forecast-probe test, P40c's, plus the forecast's own position read directly):
+- **If the token was the cause,** the obstacles' 8-step forecast, read directly or by the probe, falls clearly below
+  the current-state probe (about 8.3 px), towards constant velocity (3.4-4.6 px).
+- **If not,** that is a fourth miss: the predictor itself (its size, its 3-frame history, or the toy's dynamics)
+  becomes the question, and I stop to reassess with you.
+- About 35 minutes in all.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

@@ -32,7 +32,7 @@ from torch.nn import functional as F
 from go2nav.data import reactive_balls as data
 from go2nav.models.lewm import SIGReg
 from go2nav.models.object_slots import ObjectSlots, SlotConfig
-from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, world_losses
+from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, raw_world_losses, world_losses
 from go2nav.training.balls import schedule, to_pixels
 
 DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., mask_weight=.02, boundary_weight=0.,
@@ -149,9 +149,13 @@ def losses(model, pixels, actions, mask_weight, generator=None, initial=None, bo
     if world is not None and world_weight:           # P40: the JEPA world model on the slots, trained jointly
         between = actions if state is None else actions[:, 1:]        # the action between each pair of frames
         given = (slots.detach(), positions.detach(), mass.detach()) if world_detach else (slots, positions, mass)
-        terms.update(world_losses(world, *given, between, sigreg, sigreg_weight, world_rollout, generator,
-                                  position_weight, position_by_spread))        # P40b: detached, the world loss does not reshape the slots
-        loss = loss+world_weight*terms['world']+terms['head']
+        if world.config.raw_slots:                   # SlotFormer's way: the raw slot states, no projector or SIGReg
+            terms.update(raw_world_losses(world, *given, between, world_rollout))
+            loss = loss+world_weight*terms['world']
+        else:
+            terms.update(world_losses(world, *given, between, sigreg, sigreg_weight, world_rollout, generator,
+                                      position_weight, position_by_spread))    # P40b: detached, the slots are not reshaped
+            loss = loss+world_weight*terms['world']+terms['head']
     return loss, terms
 
 

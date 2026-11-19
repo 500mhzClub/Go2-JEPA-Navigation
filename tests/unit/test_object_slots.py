@@ -574,3 +574,21 @@ def test_slot_identity_restores_q3s_learned_per_slot_embedding():
     off, on = SlotWorldModel(SlotWorldConfig(**small)), SlotWorldModel(SlotWorldConfig(**small, slot_identity=True))
     assert not off.predictor.space_embedding.requires_grad and float(off.predictor.space_embedding.abs().sum()) == 0
     assert on.predictor.space_embedding.requires_grad and float(on.predictor.space_embedding.abs().sum()) > 0
+
+
+def test_the_raw_slot_predictor_starts_as_a_copy_and_learns_from_slot_states():
+    from dataclasses import replace
+    from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, raw_world_losses, rollout_state, slot_state
+    torch.manual_seed(0)
+    model = ObjectSlots(replace(SMALL, masks='attention', decoder_kernel=1, scale_locality=True, scale_init_px=4.,
+                                assignment='mesh', rebuild='move', state_size=1.))
+    world = SlotWorldModel(SlotWorldConfig(slot_dim=16, slots=3, size=16, width=32, latent=16, hidden=32, history=3,
+                                           depth=1, heads=2, head_dim=8, mlp=32, raw_slots=True, slot_identity=True))
+    pixels, actions = window(t=6)
+    slots, positions, _, mass = model(pixels, actions, torch.Generator().manual_seed(1))
+    s = slot_state(world, slots.detach(), positions.detach())
+    rolled = rollout_state(world, s[:, :3], actions, 3)
+    assert torch.allclose(rolled, s[:, 2:3].expand(-1, 3, -1, -1), atol=1e-6)
+    terms = raw_world_losses(world, slots.detach(), positions.detach(), mass.detach(), actions, 3)
+    terms['world'].backward()
+    assert float(terms['world']) > 0 and world.state_out.weight.grad.abs().sum() > 0
