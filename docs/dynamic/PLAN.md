@@ -3934,6 +3934,30 @@ the measures. That is past 45 minutes for the reason every P38 rung gave: 10,000
 - Obstacle forecasts never beat holding still, and after step 2,000 both slots and forecasts slipped while the
   training losses fell.
 
+### P40a. The ablation: P40 without the world loss (approved 19 November, option 1 after P40; set out before any run)
+
+**Why.**
+- P39 and P40 both rose, then slipped after about 1,000-2,000 steps while their training losses kept falling.
+- What they share is fine-tuning P38h's model with the bounded state (`state_size` 3.59) on fresh windows at 4e-5.
+- This run separates the fine-tune from the world model's loss. The paper's ablation table needs it either way.
+
+**The one change** against P40: no world loss (`world_weight` 0). Everything else is P40's: P38h's start, the bounded
+state, 11-frame fresh windows, both directions, 4e-5, 10,000 steps, checkpoints every 500.
+
+**Readings and how they are read:**
+- The slot bars on carried slots, at 500, 1,000, 2,000, 4,000, 6,000 and 8,000, against P40's at the same steps.
+- **If P40a slips as P40 did,** the fine-tune itself is the cause, and the world loss is cleared.
+- **If it holds,** the world loss pulls the slots towards predictability (P35's failure arriving slowly), and the
+  world model needs its gradient into the slots limited.
+- No bar of its own: it is a comparison, read against P40 and the ledger.
+
+**Before the run:** no new code. P40's configuration passed the CPU check, and this only sets one weight to zero.
+
+**Length:** about 1.7 hours (P40's speed less the world model). The reason for more than 45 minutes is the one every
+P38 rung gave: 10,000 steps, so the readings compare. The stop rule applies once the comparison is clear.
+
+**Then option 2,** Q4's latent constant-velocity prior in P40's predictor, set out here before its run.
+
 ## Compute and order
 
 | Phase | Compute |
