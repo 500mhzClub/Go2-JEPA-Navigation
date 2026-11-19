@@ -4113,6 +4113,28 @@ never motion that needs the same slot's previous frame. This check takes everyth
 loss on the slots' own tracks scores constant velocity 0.185 against hold still's 0.087, because the largest 1% of
 residuals give 46% of the error (track jumps).
 
+### P40f. A check: the same two models with an L1 loss (approved 19 November, "L1 check, then JEPA rung"; set out before the run)
+
+**Capability tested:** 3, how obstacles move on their own.
+
+**Why.** P40e found that squared error on the slots' own jumpy tracks makes holding still the better bet: constant
+velocity scores 0.185 against hold still's 0.087, because the largest 1% of residuals give 46% of the error. Under an
+absolute-error loss the median case wins instead, and the median case here is constant velocity. V-JEPA's predictor
+is trained with L1 ([arXiv 2404.08471](https://arxiv.org/abs/2404.08471)).
+
+**The one change.** P40e's check (`pairing_check.py`) with `LOSS=l1`: the absolute error summed over x and y, over the
+positions' spread, mass-weighted. Everything else is unchanged. About 15 minutes.
+
+**What each outcome means** (obstacles at 8 steps; constant velocity 3.42 px, P40e's B 7.10 and A 8.16):
+
+| B (pairing built in) | Meaning |
+|---|---|
+| 5 px or less | **The mechanism is confirmed:** the JEPA rung follows, with OCVP-style per-slot temporal attention, the L1 loss and the JEPA loss into the encoder (its bars set out first). |
+| Clearly better than 7.10 but above 5 px | The mechanism is partly confirmed; the tracks' jumps must also come down. |
+| About 7 px or worse | Not the loss: reassess. |
+
+A is read beside, to show whether Q3's predictor also gains once the loss stops rewarding damping.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
