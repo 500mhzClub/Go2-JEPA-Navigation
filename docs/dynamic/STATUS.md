@@ -4140,3 +4140,32 @@ two identical slots at the centre of one disc (32 px) on a 64 x 64 frame, throug
 - **Nothing in the objective prefers one slot to two for a disc:** the moving layers rebuild it from two halves as
   well as from one, and the mask cost sees the same total.
 - So option 2 would turn soft duplicates into hard half-discs. I have not built it, and have come back to you.
+
+## P38j: the slot cost empties every slot; stopped at step 1,000 (19 November)
+
+P38j (PLAN: P38i with a cost on the number of slots in use, weight 5e-4) was launched at 11:40 and stopped by hand
+after its step-1,000 reading (the stop rule).
+
+| Step | Found, carried | Found, fresh windows | Slots in use a frame, carried | All slots' mask, frame 0 / 1-9 / 10+ | Training mask mean | Rebuild |
+|---|---|---|---|---|---|---|
+| 500 | 0.0% | 0.1% | 0.04 | 274 / 49 / 0 px | 0.0000 | 0.036 |
+| 1,000 | 0.0% | 0.4% | 0.04 | 34 / 13 / 0 px | 0.0000 | 0.028 |
+| (training only) 2,000 | | | | | 0.0000 | 0.029 |
+
+**What happened:** by step 500 every slot was empty and the nothing held every disc. The rebuild error stayed at
+0.028-0.033, near explaining no motion at all.
+
+**Why, measured against the plan's own numbers:**
+- I set the weight by comparing totals: a slot holding a whole disc against what leaving the disc unexplained costs.
+  What decides whether a slot grows is the slope at an empty slot.
+- log(1 + m) has a slope of 1 per pixel at m = 0, so the cost's slope there is the weight, 5e-4 a pixel.
+- The rebuild gains about 0.016 / 38 = 4.2e-4 for each pixel of a moving disc a slot takes.
+- So a slot starting to take a disc pays more than it gains, and the empty state traps every slot.
+- That is the known fault of concave counting costs on continuous masses: zero is always locally attractive.
+  AdaSlot avoids it by putting its cost on a discrete keep-or-drop decision per slot, not on the masses.
+
+**Lesson:** for a cost on a learned quantity, compare marginal effects at the states training passes through (here
+an empty slot), not only totals at the state you want.
+
+**P38j closes, failed** (the idea itself is not yet tested: the weight's slope at zero exceeded the rebuild's
+gain). Back to you for the next rung.

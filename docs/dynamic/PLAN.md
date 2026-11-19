@@ -3485,6 +3485,11 @@ reason every P38 rung gave: 10,000 steps, so the readings compare.
 
 ### P38j. A cost on the number of slots in use (approved 19 November, in place of option 2; set out before any run)
 
+**Closed 19 November: stopped at step 1,000, failed** (STATUS).
+- Every slot was empty by step 500. The weight's slope at an empty slot (5e-4 a pixel) exceeded what the rebuilding
+  gains for each pixel of a moving disc a slot takes (4.2e-4), so the empty state trapped every slot.
+- The idea is untested.
+
 **Why** (P38h, P38i, and the check of option 2 in STATUS).
 - In P38h, 54% of objects were held by two slots at once. Carried training (P38i) made that universal: spare slots
   moved onto the objects, and every disc was spread over several slots under the in-use mark.
