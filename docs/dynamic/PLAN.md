@@ -3490,6 +3490,19 @@ reason every P38 rung gave: 10,000 steps, so the readings compare.
   gains for each pixel of a moving disc a slot takes (4.2e-4), so the empty state trapped every slot.
 - The idea is untested.
 
+**Round 2** (approved 19 November, set out before its run; the one retry the rules allow):
+- **The one change:** the weight is 1e-4, derived from the marginal rule round 1 broke.
+  - The cost's slope at an empty slot (the weight, a pixel) must sit below what the rebuilding gains for each pixel
+    of a moving disc a slot takes (4.2e-4, from the same measurement as round 1). 1e-4 is a quarter of it.
+  - A slot on a moving disc can then grow, while pixels with no motion to explain still cost a slot more than they
+    give back (the mask cost's slope there is 0.02 / 4,096 = 4.9e-6 a pixel; the slot cost's is 1e-4).
+- **What it gives up:** the push to fold a duplicate into its partner is a fifth of round 1's. Two duplicates of 19
+  px each sit at a balance that only an asymmetry tips.
+- **Unchanged:** everything else, the bars and the readings.
+- **The CPU check is not repeated:** the code is round 1's, which passed, and only a number changes.
+- About 98 minutes plus 3. If it fails, I come back to you with AdaSlot's keep-or-drop decisions, the slot
+  curriculum and the frozen-encoder probe.
+
 **Why** (P38h, P38i, and the check of option 2 in STATUS).
 - In P38h, 54% of objects were held by two slots at once. Carried training (P38i) made that universal: spare slots
   moved onto the objects, and every disc was spread over several slots under the in-use mark.
