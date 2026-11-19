@@ -52,6 +52,9 @@ class SlotWorldConfig:
                                   # its identity (the tracker carries it), so the predictor can pair it across frames
     raw_slots: bool = False       # predict the raw slot states (vector, position), SlotFormer's way: one linear layer in
                                   # and out, no projector and no SIGReg (`raw_world_losses`)
+    loss: str = 'squared'         # P41: 'l1' (V-JEPA's): squared error made damped forecasts best even on obstacle slots
+    own_history: bool = False     # P41b: OCVP's split in one attention: a slot sees its own history and, within a frame,
+                                  # every slot; never another slot's past. Pairing is built in, so no slot index is needed
 
     def to_dict(self):
         return asdict(self)
@@ -69,6 +72,22 @@ class Projector(nn.Module):
         return self.net(x)
 
 
+class OwnHistoryPredictor(ARPredictor):
+    """Q3's predictor with OCVP's temporal and relational attention in one mask (Villar-Corrales et al. 2023): a token
+    attends to its own slot's tokens up to its frame, and to every slot's token in its own frame."""
+
+    def forward(self, x, c):
+        b, t, s, _ = x.shape
+        x = (x+self.pos_embedding[:, :t, None]+self.space_embedding).flatten(1, 2)
+        c = c[:, :, None].expand(-1, -1, s, -1).flatten(1, 2)
+        frame = torch.arange(t, device=x.device).repeat_interleave(s)
+        slot = torch.arange(s, device=x.device).repeat(t)
+        mask = ((frame[None] <= frame[:, None]) & (slot[None] == slot[:, None])) | (frame[None] == frame[:, None])
+        for block in self.layers:
+            x = self.run(block, x, c, mask)
+        return self.norm(x).unflatten(1, (t, s))
+
+
 class SlotWorldModel(nn.Module):
     def __init__(self, config=SlotWorldConfig()):
         super().__init__()
@@ -77,8 +96,9 @@ class SlotWorldModel(nn.Module):
                                    nn.Linear(c.width, c.width))
         self.projector = Projector(c.width, c.hidden, c.latent)
         self.action_encoder = Embedder(c.action_dim, 10, c.latent, 4)
-        self.predictor = ARPredictor(num_frames=c.history, depth=c.depth, heads=c.heads, dim_head=c.head_dim,
-                                     mlp_dim=c.mlp, dim=c.latent, tokens=c.slots)
+        self.predictor = (OwnHistoryPredictor if c.own_history else ARPredictor)(
+            num_frames=c.history, depth=c.depth, heads=c.heads, dim_head=c.head_dim, mlp_dim=c.mlp, dim=c.latent,
+            tokens=c.slots)
         if not c.slot_identity:                                       # P40-P40b: no per-index embedding
             nn.init.zeros_(self.predictor.space_embedding)
             self.predictor.space_embedding.requires_grad_(False)
@@ -153,10 +173,16 @@ def raw_world_losses(world, slots, positions, mass, actions, rollout_steps):
     n, d = world.config.history, world.config.slot_dim
     s = slot_state(world, slots, positions)
     target, w = s.detach(), mass.detach()
-    spread_v, spread_p = target[..., :d].var()+1e-8, target[..., d:].var()+1e-8
+    spread_v = target[..., :d].var()+1e-8 if d else None
+    spread_p = target[..., d:].var()+1e-8
 
     def error(a, b, m):
-        e = (a[..., :d]-b[..., :d]).square().mean(-1)/spread_v+(a[..., d:]-b[..., d:]).square().mean(-1)/spread_p
+        if world.config.loss == 'l1':                    # P41: absolute error over each part's own spread (its std)
+            e = ((a[..., :d]-b[..., :d]).abs().mean(-1)/spread_v.sqrt() if d else 0.) \
+                + (a[..., d:]-b[..., d:]).abs().mean(-1)/spread_p.sqrt()
+        else:
+            e = ((a[..., :d]-b[..., :d]).square().mean(-1)/spread_v if d else 0.) \
+                + (a[..., d:]-b[..., d:]).square().mean(-1)/spread_p
         return (e*m).sum()/(m.sum()+1e-8)
 
     pred = predict_state(world, s[:, :n], actions[:, :n])

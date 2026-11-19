@@ -4738,3 +4738,28 @@ positions, no labels):
 
 **So the obstacles' missing motion comes from the tracks' tails meeting a squared-error objective, with pairing a
 smaller part.** It is not the token, the loss weights or the history.
+
+## P40f: L1 alone barely helps on positions only, because that check could not tell an obstacle slot from the others (19 November)
+
+**The check with `LOSS=l1`** (median px at 1 / 4 / 8 steps). Obstacles: A 1.33 / 4.59 / 8.24; B 0.81 / 3.23 / 6.81,
+against 7.10 under squared error. The agent: A 3.63 at 8 steps, B 4.05. That is the table's "about 7 px" row.
+
+**The reassessment found a flaw in P40e's design** (`target_by_kind.py`: training targets sorted by what each slot is
+on, labels used only to sort):
+
+| Slot on (share of the loss weight) | Squared: hold / velocity / half velocity | L1: hold / velocity / half velocity |
+|---|---|---|
+| An obstacle (53%) | 0.069 / 0.064 / **0.040** | 0.259 / **0.157** / 0.172 |
+| The agent (22%) | 0.098 / 0.154 / 0.082 | 0.316 / 0.349 / 0.271 |
+| Neither: spare, partial or duplicate (25%) | 0.116 / 0.467 / 0.178 | 0.313 / 0.419 / 0.303 |
+
+94% of slots on an obstacle are still within 3 px of it 8 steps on.
+
+**What this shows:**
+- **Squared error rewards a damped forecast even on obstacle slots**, from the tails. Under L1 constant velocity is
+  clearly the best for them.
+- **The agent and the spare slots want something else**, and P40e/P40f's models saw positions only. They could not tell
+  which kind a slot is, so no loss could teach constant velocity for obstacles alone. That was my design error. The
+  slot vector carries the kind.
+- **Hence P41:** the full slot states (vector and position), with the L1 loss. Q3's predictor (P41a) and an OCVP-style
+  predictor with pairing built in (P41b) run in parallel.

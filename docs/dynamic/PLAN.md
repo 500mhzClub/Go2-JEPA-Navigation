@@ -4135,6 +4135,40 @@ positions' spread, mass-weighted. Everything else is unchanged. About 15 minutes
 
 A is read beside, to show whether Q3's predictor also gains once the loss stops rewarding damping.
 
+**Closed 19 November** (STATUS): B 6.81 px. The positions-only design could not tell an obstacle slot from the agent
+or a spare one. Sorted by kind, L1 makes constant velocity the best target for obstacle slots (0.157 against hold
+still's 0.259), and squared error does not (0.064 against half velocity's 0.040).
+
+### P41. The world model with an L1 loss on the full slot states (overnight, 19-20 November, under your instruction to iterate on evidence; set out before the runs)
+
+**Capability tested:** 3, how obstacles move on their own (the agent's forecast reported beside).
+
+**Why** (P40f's reassessment):
+- Sorted by what each slot is on, squared error rewards a damped forecast even for obstacle slots, from the track
+  jumps' tails. L1 makes constant velocity their best target.
+- The slot vector tells an obstacle slot from the agent and from spare slots. P40d had the vector but squared error;
+  P40e and P40f had L1 but positions only.
+
+**Two quick tests in parallel** (the world model alone on P38h's frozen bounded slots, 2,000 steps, P40d's settings
+otherwise; about 35 minutes each; two GPU processes, at about 3% of memory each):
+- **P41a:** P40d with `loss='l1'`. One change: the loss.
+- **P41b:** P41a with `own_history=True`, OCVP's split in one attention mask. A slot attends to its own history and
+  to every slot in its own frame, never to another slot's past. The slot identity tag is off: pairing is built in.
+  One change against P41a: the predictor's mask.
+- The code: unit test `test_the_own_history_predictor_never_reads_another_slots_past`; the GPU matches the CPU
+  (worst gradient difference 3e-7 and 5e-7).
+
+**Bars** (obstacles, P40d's forecast-probe test, median px):
+- **Pass:** the forecast position read directly is 5.0 px or less at 8 steps, at least 2 px below the current-state
+  probe, and below hold still at 1 step (1.24).
+- **Meaningful progress** (the ledger): at least 1 px better at 8 steps than the best so far on full slot states
+  (P40d, 8.10 by the probe, 8.57 read directly).
+- **If both miss**, that is the first round of the new path without progress. The next step comes from what the two
+  show.
+
+**After a pass:** the JEPA loss back into the encoder (joint training, not detached, the rebuild as the anchor) with
+the winning predictor and loss, read on the slot bars, obstacles first, and on the forecasts.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

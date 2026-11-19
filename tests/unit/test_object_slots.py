@@ -592,3 +592,23 @@ def test_the_raw_slot_predictor_starts_as_a_copy_and_learns_from_slot_states():
     terms = raw_world_losses(world, slots.detach(), positions.detach(), mass.detach(), actions, 3)
     terms['world'].backward()
     assert float(terms['world']) > 0 and world.state_out.weight.grad.abs().sum() > 0
+
+
+def test_the_own_history_predictor_never_reads_another_slots_past():
+    from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, predict_state, raw_world_losses
+    torch.manual_seed(0)
+    world = SlotWorldModel(SlotWorldConfig(slot_dim=4, slots=3, width=16, latent=16, hidden=16, history=3, depth=1,
+                                           heads=2, head_dim=8, mlp=16, raw_slots=True, own_history=True, loss='l1'))
+    for prm in world.parameters():
+        prm.data.add_(.1*torch.randn_like(prm))
+    states, actions = torch.randn(2, 3, 3, 6), torch.randn(2, 3, 2)
+    moved = states.clone()
+    moved[:, 0, 1] += 5.                                   # slot 1's past
+    a, b = predict_state(world, states, actions), predict_state(world, moved, actions)
+    assert torch.allclose(a[:, 2, 0], b[:, 2, 0]) and torch.allclose(a[:, 2, 2], b[:, 2, 2])   # one block: unseen
+    assert not torch.allclose(a[:, 2, 1], b[:, 2, 1])                                          # its own past: seen
+    moved = states.clone()
+    moved[:, 2, 1] += 5.                                   # slot 1 now, in the same frame: seen by the others
+    assert not torch.allclose(a[:, 2, 0], predict_state(world, moved, actions)[:, 2, 0])
+    terms = raw_world_losses(world, torch.randn(2, 6, 3, 4), torch.rand(2, 6, 3, 2)*64, torch.rand(2, 6, 3), torch.randn(2, 5, 2), 3)
+    assert torch.isfinite(terms['world'])
