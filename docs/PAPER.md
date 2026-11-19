@@ -4,6 +4,9 @@ A living document. It records what the paper will claim, why that is new, what i
 shown before it can be written. Results stay in docs/dynamic/STATUS.md and bars in docs/dynamic/PLAN.md; this file
 only points to them. Update it when a milestone (section 4) passes or fails, or when the literature moves (section 5).
 
+A shareable copy for collaborators (a Claude Doc, private until shared from its Share menu):
+https://claude.ai/artifact/K9kDNpsy2P3oECyFqGb6i3. This file stays the record; update both when either changes.
+
 ## 1. The goal
 
 **The claim we are working towards:**
