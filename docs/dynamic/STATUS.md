@@ -3934,3 +3934,24 @@ P38f (PLAN: P38e plus rebuilding in both directions) ran its 10,000 steps (53 mi
 
 **P38f closes, failed: the third failure in a row** (P38d, P38e, P38f). As you asked, I stop iterating and go back to
 the literature from first principles; the review is docs/REVIEW_2026-11-19.md.
+
+## P38g: exclusive assignment in the slot attention (MESH), running (19 November)
+
+P38g (PLAN: P38f with MESH's transport-plan attention, option A of the review, approved 19 November) was launched at
+07:54 as `p38g.service`, with the checker beside it.
+
+**Before the launch:**
+- **Unit tests:** 18 pass, 3 of them new. Sinkhorn meets its marginals. MESH lowers the plan's entropy. Two identical
+  slots stay exactly tied without noise and part with it. MESH's attention sums to 1 at each pixel, every parameter
+  learns, and scoring repeats.
+- **The CPU check:** the loss is equal, and every gradient is within 1.6e-4 (noise off on both devices).
+- **Speed:** 0.40 s a step at batch 16 against P38f's 0.30, with a 3.4 GB peak. 10,000 steps take about 67 minutes.
+- **The first smoke** (200 steps, a compressed schedule) ended with the slots covering the whole frame (mask mean
+  0.9999). That is the trivial rebuild, with frame t pasted everywhere.
+- **The second smoke** (the real schedule, stopped at step 800) showed the uniform start recovering. The mask mean
+  was 0.9998 at step 250, 0.84 at 600 and 0.15 at 800, with the largest slot at 96 px. P38f was at 0.05 by step 250,
+  so P38g starts about 600 steps behind. Nothing was changed.
+- **A risk measured on a constructed case:**
+  - Take two identical slots at one point between two identical discs on a 64 x 64 frame. One call at MESH's
+    settings parts their shares by at most 0.02-0.05, and 64 steps only to 0.56/0.44.
+  - MESH's step is normalised over the whole frame, and the discs are about 2% of it.
