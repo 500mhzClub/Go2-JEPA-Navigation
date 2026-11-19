@@ -4431,3 +4431,24 @@ update to a root-mean-square of 3.15, its typical size in P38k round 2's first w
   bounded, three passes are worse (40%).
 - **Left against the bars** (95%, 0.2 px): detection quality (duplicates, precision), the agent (72%) and the count
   (61%).
+
+**The bounded state on other models, at inference** (each model's own typical size: the median slot root-mean-square
+on fresh validation windows):
+
+| Model, carried, 1 pass | State size | Found | Error | Identity | Held 8 | Agent | Count right | Found, frames 0 / 1-9 / 10-19 / 20-49 / 50-99 |
+|---|---|---|---|---|---|---|---|---|
+| **P38h** (fresh windows only) | 3.59 | **86.6%** | **0.39 px** | 79% | **82%** | **78%** | **73%** | 73 / 80 / 86 / 86 / 87% |
+| P38k round 2 (carried training) | 3.15 | 80.6% | 0.41 px | 82% | 81% | 72% | 61% | 71 / 77 / 80 / 80 / 82% |
+| P38m stage 1 (step 4,000) | 6.92 | 40.3% | 0.55 px | 74% | 50% | 0% | 23% | 73 / 71 / 60 / 43 / 30% |
+
+- **P38h with its state bounded is the best carried model of the line.** The carried-training rungs (P38i to P38l)
+  were compensating for the unbounded state.
+- **P38m is stopped** in stage 1 after its step-4,000 reading (the stop rule). Its variant (fixed reach in pixels,
+  CMA) reads 40.3% carried even bounded, falling through the episode, and never finds the agent. Its fresh-window
+  reading for obstacles was the best of any run (found 92.5%, held 94%).
+
+**The ledger's best is now P38h with a bounded state** (inference only): found 86.6%, error 0.39 px, identity 79%,
+held 82%, agent 78%, count right 73%.
+
+**Lesson:** a model whose state is carried should be checked for what grows without bound before anything else. Here
+the slot vector's size was invisible to every part that read it through a LayerNorm.

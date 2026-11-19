@@ -495,3 +495,13 @@ def test_forward_returns_each_carried_frames_forecast_and_the_latent_loss_trains
     dead = [n for n, p in model.named_parameters() if p.grad is None or not torch.isfinite(p.grad).all()
             or float(p.grad.abs().max()) == 0]
     assert not dead, dead
+
+
+def test_bounded_keeps_each_slots_direction_at_a_fixed_size():
+    from go2nav.models.object_slots import bounded
+    g = torch.Generator().manual_seed(0)
+    slots = torch.randn(2, 3, 16, generator=g)*torch.tensor([1., 50., 1e6])[None, :, None]
+    out = bounded(slots, 3.)
+    assert torch.allclose(out.square().mean(-1).sqrt(), torch.full((2, 3), 3.), atol=1e-4)
+    assert torch.allclose(torch.nn.functional.normalize(out, dim=-1), torch.nn.functional.normalize(slots, dim=-1), atol=1e-5)
+    assert torch.equal(bounded(slots, 0.), slots)

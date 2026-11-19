@@ -3743,6 +3743,54 @@ the 10,000 steps every P38 rung has used, so its readings compare; the two toget
   steps above 79%.
 - If not, the attention-mechanism line stops, and the first-principles reassessment (being written meanwhile)
   decides what follows.
+- **Closed 19 November: stopped in stage 1 after step 4,000** (STATUS). The root cause of the carried ceiling turned
+  out to be an unbounded slot state. With it bounded at inference, P38m's model reads 40.3% carried against P38h's
+  86.6%.
+
+### P38n. Re-detection in training: every carried frame gets 3 attention passes (approved 19 November, option A of docs/REVIEW_2026-11-19_third.md; set out before any run)
+
+**Why** (the third review):
+- Trackers that work detect, associate and persist. Carried slots never re-detected: one attention pass corrected
+  each frame, so errors only accumulated, and eight rungs hit the same ceiling.
+- Given 3 passes a carried frame at inference, with no retraining, P38k round 2's model read carried found 46.3%,
+  flat to frame 99. That is the best of any run (the ledger's best was 32%). But identity fell from 76% to 38%,
+  because nothing had trained the slots to keep identities while re-binding.
+- SAVi's predictor-corrector re-binds every frame, in training as in use.
+
+**The one change** against P38k round 2: `iterations` = 3, so every carried frame gets the 3 passes a fresh window's
+first frame gets.
+- Training then asks the carry to hand the re-detection slots it can re-bind to the same objects. That is
+  association, learned.
+- It starts from P38h's model as P38k round 2 did (the loader allows `iterations` to differ; no parameters change),
+  with carried training through whole episodes at 4e-5 for 10,000 steps.
+- Everything else is P38k round 2: MESH, moving layers, both directions, scale-relative reach, no CMA.
+
+**The world model's loss** (your approval: "use the world model's loss if advantageous") is the next rung, not this
+one. It is added once this one shows how far training with re-detection recovers identity, so its own effect can
+be measured.
+
+**The gate** (the ledger): progress only if carried found clearly beats 32% **and** held 8 steps beats 79%. Identity
+has to come back for the second.
+
+**Capability tested, measures and bars:** as P38 (items 3 and 6, values unchanged, read on continuously carried
+slots). The drift, scale and re-detection checks on the final model.
+
+**Before the run:** a CPU check with 3 passes a carried frame, a smoke for speed, readings at 500, 1,000, 2,000,
+4,000, 6,000 and 8,000, and the stop rule.
+
+**Length:** set by the smoke. Each carried frame does three passes of MESH's attention, so a step costs perhaps 1.5
+times P38k's (about 2.5 hours). That is past 45 minutes for the reason every P38 rung gave: 10,000 steps, so the
+readings compare.
+
+**What could defeat it, known beforehand:**
+- Re-binding may keep swapping identities even when trained for it, since the rebuilding still asks nothing about
+  identity. That is where the world model's loss comes in.
+- Scale-relative reach is still on. With re-detection the late masks stayed flat at inference (120 px over frames
+  50-99), but training may differ.
+- Duplicates (2.3 slots an object) are not targeted.
+
+**If it fails the gate,** the next rung adds the world model's latent prediction loss (P39's) if association is what
+fails. Otherwise I come back to you.
 
 ## Compute and order
 
