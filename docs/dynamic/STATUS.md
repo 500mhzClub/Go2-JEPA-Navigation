@@ -4699,3 +4699,42 @@ Training losses at the end: teacher-forced 0.021 and rolled out 0.069, in units 
   too. On the easy toy (P27b, P30) each obstacle looked different and could be paired by its look.
 
 **Four misses in a row** (pairing tag, binding drift, loss weighting, the token), as set out: stopped to reassess.
+
+## P40e: pairing is only part of it; the squared-error objective on jumpy slot tracks makes holding still the better bet (19 November)
+
+**The check** (PLAN P40e; `pairing_check.py`, positions only, read directly, median px at 1 / 4 / 8 steps). The GPU
+matched the CPU for both models (worst gradient differences 5e-7 and 2e-7).
+
+| | Agent | Obstacles |
+|---|---|---|
+| A, Q3's predictor | 0.99 / 3.03 / 4.97 | 1.30 / 4.54 / 8.16 |
+| B, own history (pairing built in) | 0.80 / 2.60 / 4.60 | 0.89 / 3.47 / **7.10** |
+| Hold still | 1.75 / 5.63 / 9.32 | 1.24 / 4.63 / 8.80 |
+| Constant velocity | 1.03 / 4.93 / 11.14 | **0.51 / 1.48 / 3.42** |
+
+- Built-in pairing helps by about 1 px at every horizon, but B is far from constant velocity. That is the "both
+  fail" row of PLAN's table, although B can represent constant velocity exactly.
+
+**Why** (`target_tails.py`: 200 training episodes' carried slots, the check's own loss against the slots' own future
+positions, no labels):
+
+| Forecast | Training loss |
+|---|---|
+| Hold still | 0.087 |
+| Constant velocity | **0.185** |
+| Half the velocity | 0.084 |
+| The trained models | 0.05-0.07 |
+
+- Under the self-supervised squared-error objective, constant velocity scores more than twice as badly as holding
+  still. The trained models beat both, so they are doing their job: the objective rewards a damped forecast.
+- **The cause is heavy tails in the slot tracks.** For constant velocity's 1-step residual on slots in use: median
+  0.62 px, 90% quantile 2.19 px, 99% quantile 4.64 px. The largest 1% of residuals give 46% of its squared error, and
+  the largest 5% give 63%.
+  - These are track jumps: binding switches, duplicates, mass moving between slots. Extrapolating one 8 steps costs a
+    lot, so squared error teaches the model not to trust a slot's last displacement.
+  - The agent escapes this because its motion is read from the action, not from its own past.
+- **Against the truth,** constant velocity on the same slots is the best forecast (3.42 px at 8 steps). The median
+  case is clean; the mean is dominated by the jumps.
+
+**So the obstacles' missing motion comes from the tracks' tails meeting a squared-error objective, with pairing a
+smaller part.** It is not the token, the loss weights or the history.

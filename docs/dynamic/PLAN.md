@@ -4109,6 +4109,10 @@ never motion that needs the same slot's previous frame. This check takes everyth
 | Fails | Fails | Not pairing: the slots' positions themselves are the problem. Reassess. |
 | Succeeds | Succeeds | Position is pairable once the slot vector is gone, so the vector drowns it in the input. Reassess. |
 
+**Closed 19 November** (STATUS). A 8.16 px, B 7.10 px: the "both fail" row. The reassessment found that the squared
+loss on the slots' own tracks scores constant velocity 0.185 against hold still's 0.087, because the largest 1% of
+residuals give 46% of the error (track jumps).
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
