@@ -3502,6 +3502,8 @@ reason every P38 rung gave: 10,000 steps, so the readings compare.
 - **The CPU check is not repeated:** the code is round 1's, which passed, and only a number changes.
 - About 98 minutes plus 3. If it fails, I come back to you with AdaSlot's keep-or-drop decisions, the slot
   curriculum and the frozen-encoder probe.
+- **Closed 19 November: round 2 stopped at step 2,000, failed** (STATUS): the same collapse. Carried slots emptied,
+  and only a sweep's first window kept any. P38j closes after both rounds.
 
 **Why** (P38h, P38i, and the check of option 2 in STATUS).
 - In P38h, 54% of objects were held by two slots at once. Carried training (P38i) made that universal: spare slots

@@ -4169,3 +4169,21 @@ an empty slot), not only totals at the state you want.
 
 **P38j closes, failed** (the idea itself is not yet tested: the weight's slope at zero exceeded the rebuild's
 gain). Back to you for the next rung.
+
+**P38j round 2** (weight 1e-4; launched 12:04, stopped by hand at about 12:22 after step 2,000, the stop rule):
+
+| Step | Found, carried | Slots in use a frame, carried | All slots' mask, frame 0 / 1-9 / 10-19 / 20+ | Training mask mean | Rebuild |
+|---|---|---|---|---|---|
+| 500 | 0.0% | 0.34 | 337 / 67 / 42 / 0 px | 0.0001 | 0.036 |
+| 1,000 | 0.0% | 0.00 | 44 / 9 / 9 / 2 px | 0.0000 | 0.028 |
+| 1,250-2,000 (training) | | | | 0.0000, except 0.006 in a sweep's first window | 0.029-0.033 |
+
+- **The same collapse as round 1:** slots live in an episode's first window and die once carried. The rebuild
+  error matches round 1's.
+- **So the slope at zero was not the whole story.** At a quarter of the per-pixel gain, carried slots still empty.
+  The gain I estimated assumed a slot already on a disc and moving with it. A carried slot whose displacement is
+  wrong gains nothing from its pixels, so any count cost shrinks it.
+- **That is three failures in a row on carried slots** (P38i, P38j, P38j round 2). P38h, on fresh windows, is still
+  the best working part (found 79%).
+
+**P38j closes, failed after both rounds.** Back to you.
