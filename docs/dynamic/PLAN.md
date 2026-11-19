@@ -3907,7 +3907,17 @@ and the world model's loss is revisited with your input.
 **Length:** a shared-GPU step took 1.6-1.7 s; alone, about 0.75 s is expected (11-frame windows), so about 2 hours plus
 the measures. That is past 45 minutes for the reason every P38 rung gave: 10,000 steps.
 
-**It starts automatically when P39 finishes** (a watcher), with its checker.
+**It starts automatically when P39 finishes** (a watcher), with its checker. (In the event P39 was stopped at step
+2,000 and P40 launched by hand at 17:23.)
+
+**Amendment before any forecast result** (19 November, at step 2,000; the bars unchanged):
+- The position head trained alongside is still 8.7 px RMS from the slots' own positions. That would swamp
+  8-step forecasts whose baselines are 3-11 px.
+- P27b's lesson was to check the head before blaming the latent (Q0: the precision limit was the head).
+- So the forecast bars are read with a probe fitted after training on the frozen tokens (`--fit-head`: an MLP of 3
+  hidden layers of 1,024, 10,000 steps, on 200 training episodes' carried slots in use, against the slots' own
+  positions).
+- The jointly trained head's reading is reported beside it, and both report the head's own error at t0.
 
 **What could defeat it, known beforehand:**
 - SIGReg dominates the world term at the start (0.66 of 0.71), so the prediction terms get little weight until the

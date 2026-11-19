@@ -9,7 +9,12 @@ and 8 steps is compared with the object's true position, against two baselines f
 its position at t0, and constant velocity from t0 - 1 to t0. The agent and the obstacles are reported apart: the
 agent's motion is the action's effect (capability 1), the obstacles' their own motion and responses (2 and 3).
 
-    python -m go2nav.eval.slot_forecasts --data ROOT --run RUN_DIR [--name NAME]
+    python -m go2nav.eval.slot_forecasts --data ROOT --run RUN_DIR [--name NAME] [--fit-head]
+
+With `--fit-head` (P40's amendment, P27b's Q0 lesson: check the head before blaming the latent), positions are read by
+a probe fitted after training on the frozen tokens (`fit_head`: 3 hidden layers of 1,024, 10,000 steps, on the
+training split's carried slots that hold at least `IN_USE_PX`, against the slots' own positions), in place of the
+small head trained alongside.
 
 writes RUN_DIR/forecasts_NAME.json and prints a table.
 """
@@ -49,8 +54,35 @@ def carried(model, frames, actions, device, batch=25):
     return tuple(torch.cat(x) for x in out)
 
 
+def fit_head(model, world, frames, actions, device, steps=10000, batch=4096, episodes=200, seed=0):
+    """A position probe on frozen tokens: an MLP (latent -> 1,024 x 3 -> 2) fitted to the slots' own positions over
+    the carried slots of `episodes` training episodes that hold at least `IN_USE_PX`. Returns it, in eval mode."""
+    vectors, positions, masses = carried(model, frames[:episodes], actions[:episodes], device)
+    with torch.no_grad():
+        z = torch.cat([world.tokens(vectors[i:i+25].to(device), positions[i:i+25].to(device), masses[i:i+25].to(device))
+                       for i in range(0, len(vectors), 25)])
+    keep = (masses >= sb.IN_USE_PX).to(device)
+    x, y = z[keep], positions.to(device)[keep]/world.config.size
+    d = world.config.latent
+    head = torch.nn.Sequential(torch.nn.Linear(d, 1024), torch.nn.GELU(), torch.nn.Linear(1024, 1024), torch.nn.GELU(),
+                               torch.nn.Linear(1024, 1024), torch.nn.GELU(), torch.nn.Linear(1024, 2)).to(device)
+    opt = torch.optim.Adam(head.parameters(), lr=1e-3)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
+    g = torch.Generator(device=device).manual_seed(seed)
+    for _ in range(steps):
+        i = torch.randint(0, len(x), (batch,), device=device, generator=g)
+        loss = (head(x[i])-y[i]).square().mean()
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        opt.step()
+        sched.step()
+    print(f'fitted head on {len(x)} tokens: final RMS {float(loss.detach().sqrt())*world.config.size:.2f} px', flush=True)
+    size = world.config.size
+    return lambda t: head(t)*size
+
+
 @torch.no_grad()
-def score(root, run, name=None):
+def score(root, run, name=None, fit=False):
     device = torch.device('cuda')
     torch.cuda.set_per_process_memory_fraction(.3)
     run = Path(run)
@@ -61,6 +93,12 @@ def score(root, run, name=None):
     world = SlotWorldModel(SlotWorldConfig(**state['config'])).to(device)
     world.load_state_dict(state['model'])
     world.eval()
+    reader = world.head
+    if fit:
+        train_frames, train_labels, _ = data.load(root, 'interactive', 'train', 't2', mmap=True)
+        with torch.enable_grad():
+            reader = fit_head(model, world, np.ascontiguousarray(train_frames[:200]),
+                              train_labels['actions'][:200].astype(np.float32), device)
     vectors, positions, masses = carried(model, frames, actions, device)
     n, horizon = world.config.history, max(STEPS)
     length = frames.shape[1]
@@ -73,8 +111,8 @@ def score(root, run, name=None):
         hist = slice(t0-n+1, t0+1)
         z = world.tokens(vectors[:, hist].to(device), positions[:, hist].to(device), masses[:, hist].to(device))
         a = torch.from_numpy(actions[:, t0-n+1:t0+horizon]).to(device)
-        guess = world.head(world.rollout(z, a, horizon)).cpu().numpy()                     # (E, 8, K, 2)
-        read = world.head(z[:, -1]).cpu().numpy()                                           # (E, K, 2)
+        guess = reader(world.rollout(z, a, horizon)).cpu().numpy()                         # (E, 8, K, 2)
+        read = reader(z[:, -1]).cpu().numpy()                                               # (E, K, 2)
         p0, p1 = positions[:, t0].numpy(), positions[:, t0-1].numpy()
         used = masses[:, t0].numpy() >= sb.IN_USE_PX
         targets = [('agent', agent[:, t0], agent, np.ones(len(agent), bool)[:, None])]
@@ -93,7 +131,7 @@ def score(root, run, name=None):
                 rows[kind][k]['model'].append(np.linalg.norm(guess[e, k-1, k_]-truth, axis=-1))
                 rows[kind][k]['hold'].append(np.linalg.norm(p0[e, k_]-truth, axis=-1))
                 rows[kind][k]['velocity'].append(np.linalg.norm(p0[e, k_]+k*(p0[e, k_]-p1[e, k_])-truth, axis=-1))
-    out = dict(data=str(root), run=str(run), moments=len(moments))
+    out = dict(data=str(root), run=str(run), moments=len(moments), head='fitted' if fit else 'trained alongside')
     for kind in rows:
         out[f'{kind}_head_now'] = dict(median=float(np.median(np.concatenate(reading[kind]))),
                                        mean=float(np.mean(np.concatenate(reading[kind]))))
@@ -117,8 +155,9 @@ def main():
     parser.add_argument('--data', required=True)
     parser.add_argument('--run', required=True)
     parser.add_argument('--name')
+    parser.add_argument('--fit-head', action='store_true')
     args = parser.parse_args()
-    score(args.data, args.run, args.name)
+    score(args.data, args.run, args.name, args.fit_head)
 
 
 if __name__ == '__main__':
