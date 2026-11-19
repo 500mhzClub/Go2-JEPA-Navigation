@@ -4378,3 +4378,17 @@ scored the same way for every rung):
 **The rule from here:** a rung is progress only if it clearly beats this ledger's best carried reading (found 32%,
 held 8 steps 79%, identity 89%). Two rungs in a row without that means a first-principles reassessment, not another
 mechanism. P38m, running, is gated on it.
+
+**Re-detection tested at inference** (`outputs/learned_slots/diagnosis/redetect.py`; docs/REVIEW_2026-11-19_third.md):
+every carried frame given 3 attention passes in place of the 1 trained with, no retraining.
+
+| Model, carried | Found | Error | Identity | Held 8 | Count right | Found, frames 0 / 1-9 / 10-19 / 20-49 / 50-99 |
+|---|---|---|---|---|---|---|
+| P38k round 2, 1 pass (as trained) | 29.5% | 0.44 px | 76% | 52% | 18% | 71 / 83 / 77 / 45 / 1% |
+| P38k round 2, 3 passes | **46.3%** | 0.62 px | 38% | 35% | 27% | 71 / 51 / 45 / 45 / **46%** |
+| P38l round 2 (step 4,000), 3 passes | 34.5% | 0.69 px | 52% | 34% | 37% | 42 / 49 / 55 / 56 / 13% |
+
+- **Re-detection cures persistence:** found stays near 46% to frame 99. That is the highest carried found of any run
+  (the ledger's best was 32%).
+- **It breaks association:** identity falls from 76% to 38%, since nothing trained the slots to keep identities
+  while re-binding.
