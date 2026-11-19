@@ -4473,3 +4473,44 @@ launched at 16:57 and stopped by hand at 17:23, after its step-2,000 reading (th
 **P39 closes, failed.** The latent loss on a predictor this small (1 block, width 64, no history) gave a brief gain
 in association and did not hold it. P39a (the ablation) was not run: you replaced it with P40, the world model at
 Q3's size, launched at 17:23.
+
+## P40: the jointly trained world model learns the action's effect by step 2,000, then slots and forecasts both slip; stopped at step 4,000 (19 November)
+
+P40 (PLAN: Q3's predictor on P38h's bounded slots, trained jointly, world weight 0.011) was launched at 17:23 and
+stopped by hand after its step-4,000 reading (the stop rule).
+
+**The slots, carried (the bars' reading):**
+
+| Step | Found | Error | Identity | Held 8 | Agent | Count right | In use (objects 3) |
+|---|---|---|---|---|---|---|---|
+| 500 | 85.2% | 0.41 px | 71% | 76% | 77% | 69% | 2.91 |
+| 1,000 | 85.3% | 0.41 px | 73% | 78% | 77% | 52% | 3.19 |
+| **2,000** | **87.9%** | **0.39 px** | 76% | 80% | **83%** | 63% | 3.13 |
+| 4,000 | 78.9% | 0.44 px | 63% | 68% | 70% | 57% | 2.97 |
+| Gate: P38h bounded, inference | 86.6% | 0.39 px | 79% | 82% | 78% | 73% | 2.85 |
+
+**The forecasts** (`eval.slot_forecasts --fit-head`: a probe fitted on frozen tokens, the PLAN's amendment; median px
+at 1 / 4 / 8 steps; the probe's own error at t0 0.61-0.67 px):
+
+| | Step 2,000 | Step 4,000 | Hold still | Constant velocity |
+|---|---|---|---|---|
+| Agent | 1.46 / 4.19 / **7.36** | 2.05 / 5.64 / 9.41 | 1.75 / 5.55 / 9.17 | 1.07 / 5.00 / 11.38 |
+| Obstacles | 1.83 / 5.89 / 10.41 | 2.27 / 7.07 / 12.34 | 1.26 / 4.68 / 8.87 | 0.55 / 1.69 / 4.05 |
+
+**Training:**
+- From step 250 to step 3,750, the rolled-out term fell from 0.024 to 0.012 and SIGReg from 3.8 to 1.6.
+- The jointly trained head fell from 8.7 px RMS at step 2,000 to about 5 px.
+
+**What it showed:**
+- **Joint training did not break binding at first.** At step 2,000 carried found (87.9%) and the agent (83%) were
+  the best readings of any run.
+- **At step 2,000 the world model forecast the agent better than both baselines** at 8 steps (7.4 px against 9.2
+  and 11.4): capability 1, learned from self-learned slots.
+- **It never forecast the obstacles as well as holding still.**
+- **After step 2,000 both slipped while the training losses kept falling.** That is the sign of tokens becoming
+  easier to predict rather than more informative, P35's failure arriving slowly.
+  - P39 slipped the same way after step 1,000. What the two share is fine-tuning P38h with the bounded state on fresh
+    windows.
+  - The ablation that would separate the two, training without the world loss (P39a), was not run.
+
+**P40 closes, failed.** Its step-2,000 checkpoint is the best jointly trained model so far.

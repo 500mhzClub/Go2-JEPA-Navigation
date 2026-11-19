@@ -3928,6 +3928,12 @@ the measures. That is past 45 minutes for the reason every P38 rung gave: 10,000
 - Constant velocity is a strong prior for straight-moving obstacles (3.38 px at 8 steps). Beating it needs the
   bounces and responses.
 
+**Closed 19 November: stopped at step 4,000, failed** (STATUS).
+- At step 2,000: carried found 87.9%, the agent 83% (the best yet), and the agent's 8-step forecast beating both
+  baselines.
+- Obstacle forecasts never beat holding still, and after step 2,000 both slots and forecasts slipped while the
+  training losses fell.
+
 ## Compute and order
 
 | Phase | Compute |
