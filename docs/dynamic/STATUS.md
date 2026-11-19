@@ -3898,3 +3898,39 @@ under the stop rule. It is the second failure in a row.
   steps fell to 3%.
 - **Next** (PLAN P38f, the third and last fix before the literature): rebuild in both directions, so that each
   frame's masks must cover that frame's own discs.
+
+## P38f: rebuilding both ways gives each frame its own masks, but slots still do not hold one object each; the third failure in a row (19 November)
+
+P38f (PLAN: P38e plus rebuilding in both directions) ran its 10,000 steps (53 minutes).
+
+**Scored at step 10,000:**
+
+| | Found | Error | Identity | Held 8 | Agent | Count right |
+|---|---|---|---|---|---|---|
+| Standard windows | 18.5% | 0.29 px | 66% | 71% | 9% | 34% (too few 38%, too many 28%) |
+| Whole episodes, slots carried throughout (diagnosis) | 31.5% | 0.27 px | 89% | 79% | 26% | 26% |
+| Held-out (4-5 obstacles) | 13.4% | 0.32 px | 56% | 65% | 7% | 30% |
+
+**Readings on the way** (standard windows):
+
+| Step | Found (any slot) | Error | Identity | Held 8 | Agent | Count right | Nearest slot, first / last frame |
+|---|---|---|---|---|---|---|---|
+| 500 | 21.3% (24.3%) | 0.56 | 20% | 3% | 19% | 8% | 2.2 / 2.7 px |
+| 1,000 | 31.6% (32.2%) | 0.54 | 11% | 8% | 21% | 7% | 3.1 / 1.7 px |
+| 2,000 | 35.3% (47.6%) | 0.51 | 18% | 39% | 38% | 31% | 3.2 / 0.8 px |
+| 4,000 | 36.8% (56.9%) | 0.39 | 61% | 77% | 19% | 32% | 2.1 / 0.4 px |
+| 6,000 | 25.8% (49.2%) | 0.34 | 71% | 77% | 7% | 32% | 2.2 / 0.6 px |
+| 8,000 | 22.8% (45.6%) | 0.29 | 64% | 69% | 11% | 32% | 2.5 / 0.8 px |
+
+- **Rebuilding both ways did its job at step 2,000.** Each frame's masks covered its own discs (0.83-0.88) and not the
+  other frame's (0.04-0.12). Merges fell to 12% of slots in use, against 50-54% in P38c and P38d.
+- **Its best readings were the best of any P38 run:** found 36.8% and held 8 steps 77% at step 4,000; the nearest
+  slot 0.4 px from each object by the last frame.
+- **It did not last:** found fell after step 4,000. In the final model, on a window's first frame, 73% of slots in
+  use hold two or more objects (a median 14.7 px apart, 44% over 16 px). The largest holder sits 5.8 px from an
+  object's centre, and the sharing is soft again (a pixel's largest share 0.44).
+- **The first frame is the weak point throughout.** Slots carried through whole episodes score better than windows
+  started fresh (found 31.5% against 18.5%, identity 89% against 66%).
+
+**P38f closes, failed: the third failure in a row** (P38d, P38e, P38f). As you asked, I stop iterating and go back to
+the literature from first principles; the review is docs/REVIEW_2026-11-19.md.

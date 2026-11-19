@@ -3214,6 +3214,12 @@ The second failure in a row would be counted if it fails.
 
 ### P38f. Rebuilding in both directions (19 November, after P38e; set out before any run; the third fix before the literature)
 
+**Closed 19 November: failed, the third failure in a row** (STATUS).
+- Each frame's masks covered its own discs, and merges fell at step 2,000. The best readings of any run came at
+  step 4,000 (found 36.8%, held 8 steps 77%).
+- By step 10,000 first-frame slots merged and shared again: found 18.5%, count right 34%.
+- Iteration stops here for the literature review (docs/REVIEW_2026-11-19.md).
+
 **Why.**
 - **What P38e measured:** with scaled reach, the first frame's masks almost vanished (0.07 on its own discs at step
   4,000). Frame t's masks covered where frame s's discs had been as well as their own (0.49 there), since the
