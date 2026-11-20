@@ -4629,7 +4629,7 @@ object dynamics.
    - **Progress:** the obstacles' 8-step forecast in the view at least 0.5 px better than P48's 4.41, with the action
      still worth at least as much.
 
-### P56. Learn the slots while standing still, use them while moving (set out 20 November, 13:00)
+### P56. Learn the slots while standing still, use them while moving (set out 20 November, 12:53)
 
 **Capabilities:** finding and keeping the dynamic obstacles in the egocentric view, which the egocentric JEPA reads.
 
