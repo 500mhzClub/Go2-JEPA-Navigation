@@ -4567,6 +4567,18 @@ target, or depth).
   - **If both,** both.
 - Builds on the CPU (about 2 minutes each); two runs of about 35 minutes, one after the other.
 
+**P53 (set out at 10:25; runs if P52b confirms the moving view): the strip frame s cannot supply is dropped from the
+loss.**
+- **Why:** under a moving view up to a fifth of each rebuilt frame (13% on average, against the still camera's 2%) is
+  filled with the target's own features, mostly the strip entering the view (STATUS).
+- **The one change from P43e:** `drop_entering`. Pixels outside frame s's moved frame are dropped from the rebuild's
+  loss, both ways, instead of filled. The fill where frame s's objects uncover stays, inside s's frame.
+- Otherwise P43e's settings, on the egocentric toy, 2,000 steps, the bench at 1,000 and 2,000; about 55 minutes.
+- **Bars:** P51a's (pass: fully visible found 81% or more, identity and held at least 74% and 77%; progress: 3 points
+  above the best egocentric reading on found, identity or held, none more than 2 below).
+- **The key reading:** unlike every egocentric fine-tune so far, the slots should not end worse than untrained (71.7%
+  found).
+
 **P51b, the learned ego latent** (set out after P51a, only on its pass or progress):
 - A global JEPA latent of each egocentric frame, trained on frames and actions with Slow SVReg's recipe (no
   stop-gradient, a sliced variance floor, a gated residual predictor, slowness on a few channels).

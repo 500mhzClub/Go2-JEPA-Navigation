@@ -5490,3 +5490,22 @@ P52a (PLAN P52: P43b's fine-tune, the still-camera rebuild, on the top-down hard
   on identity (+4.8), held (+2.2) and error, with found within a point.
 - **The speck texture does not break training. The moving view is the prime suspect;** P52b, the moving view without
   specks, confirms or refutes it.
+
+**A mechanism specific to the moving view** (`free_fill.py`, P38h, 4 batches of training windows; no labels).
+- In the moving-layers rebuild, wherever neither a slot's moved layer nor frame s's moved background lands, frame t's
+  own features are copied in.
+- The share of each rebuilt frame filled that way (above 0.5), by gap:
+
+| Gap (frames) | 1 | 2 | 4 | 6 | 8 | 10 | Mean |
+|---|---|---|---|---|---|---|---|
+| Hard toy, still camera | 0.01 | 0.01 | 0.02 | 0.02 | 0.02 | 0.02 | 0.02 |
+| Egocentric, background fitted (P43e) | 0.03 | 0.05 | 0.10 | 0.14 | 0.18 | 0.21 | 0.13 |
+
+- Under a moving view, up to a fifth of the frame is handed to the rebuild for free, 6.5 times the still camera's
+  share. Most of it is the strip entering the view, where a slot moving an obstacle in can only add error against a
+  perfect fill.
+- That fits every egocentric fine-tune weakening the slots. It is the candidate cause should P52b confirm the moving
+  view as the culprit.
+- The standard remedy in video prediction under camera motion: pixels the source frame cannot supply are dropped from
+  the loss. P53's code (`drop_entering`, with a unit test) does this, keeping the fill where frame s's objects
+  uncover.
