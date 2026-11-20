@@ -4495,7 +4495,7 @@ no more than 0.2 px worse than 3.05.
 at 06:32: unchanged otherwise. It reproduces if within 0.5 px of 2.73 at 8 steps, and below constant velocity at
 bounces and with the agent near.
 
-### P50 (proposed, awaiting approval): milestone M3, planning with the learned-slot JEPA
+### P50 (approved 20 November, 16:30): milestone M3, planning with the learned-slot JEPA
 
 **Why now:** the JEPA world model on learned slots keeps all three capabilities on the hard toy on two seeds (P47a,
 P47c). C3, forecasts that improve decisions, is the paper's weakest contribution: P34's gains were small and on the
@@ -4514,6 +4514,27 @@ easy toy with a colour detector.
   truth, and contacts per task no more than constant velocity's.
 - **Compute:** CEM's 64 tapes x 100 tasks x 12 steps through the world model each step. Measured before the run and
   sized to 45 minutes.
+
+**As built** (`eval.slot_planning`, approved 20 November):
+- P34's task, CEM planner, cost and episode loop (`eval.toy_planning`), unchanged. The hard toy's rendering: all three
+  obstacles in one grey, two bars as P33 draws them. Its own seeds.
+- Forecasters:
+  - `truth`, the simulator from a copy of the state;
+  - `cv`, constant velocity on true positions;
+  - `slots_cv`, constant velocity on the learned slots' own positions (the fair baseline);
+  - `jepa`: P38h's bounded slots carried through the task, fresh at its first frame, and P49's world model rolled out
+    along each tape. The obstacles are the in-use slots more than 3 px from the agent's known position.
+- The agent's own path is its actions with the walls applied in every forecaster, as in P34.
+- A 20-task smoke run of `jepa` checked the plumbing and the timing (28 s); its numbers are not used.
+
+**Before any JEPA run:**
+- `truth` and `cv` on 200 tasks at limits of 24, 28 and 32 steps. The limit is the one where `truth` most exceeds
+  `cv`, as in P34. `slots_cv` is then run at that limit.
+
+**Bars, at the chosen limit on 1,000 tasks:**
+- the JEPA's success without contact at least `slots_cv`'s plus half the gap from `slots_cv` to `truth`;
+- its contacts a task no more than `slots_cv`'s.
+- Reported beside: `cv` on true positions, and success alone.
 
 ### P51. The egocentric slots reopened: an ego model explains the view's motion, the slots take what moves independently (approved 20 November; set out before any run)
 
