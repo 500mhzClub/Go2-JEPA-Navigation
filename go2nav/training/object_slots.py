@@ -42,7 +42,7 @@ DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., 
                 carried=False, slot_cost_weight=0., start_from=None, start_allow=(), latent_weight=0.,
                 world_weight=0., world={}, world_lr=3e-4, world_rollout=8, sigreg_weight=.09, sigreg_projections=128,
                 position_weight=0., world_detach=False, position_by_spread=False, frozen_slots=False, world_from=None,
-                world_through='all', world_prior=None, register_input=False, still_windows=False,
+                world_through='all', world_prior=None, register_input=False, still_windows=False, min_visible=0,
                 log_every=250, checkpoint_every=2000, keep_checkpoints=False, memory_fraction=.5, policy='interactive',
                 model={})
 
@@ -203,6 +203,9 @@ def train(root, out, seed=0, overrides=None):
     if cfg['still_windows']:                         # P56: the (episode, start) of every window with every action zero
         still = actions.norm(dim=-1) < 1e-6                                              # (E, T - 1)
         run = still.unfold(1, cfg['window']-1, 1).all(-1)                                # (E, T - window + 1)
+        if cfg['min_visible']:                       # P57, a diagnosis: labels choose windows dense in obstacles
+            seen = torch.from_numpy(((labels['visible'] > .5) & labels['active'][:, None]).sum(-1)).to(device)
+            run &= seen.unfold(1, cfg['window'], 1).min(-1).values >= cfg['min_visible']
         still_starts = run.nonzero()
         print(f'still windows: {len(still_starts)} of {run.numel()} ({len(still_starts)/run.numel():.1%})', flush=True)
     if cfg['start_from'] and not (out/'checkpoint.pt').exists():     # P38k: bind first (a fresh-window run), then carry

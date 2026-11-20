@@ -4659,6 +4659,23 @@ object dynamics.
 - **Beside it:** P52a's transfer (71.4%, 69.3%, 69.6%). Learning on the egocentric view itself should do at least as
   well as learning on the top-down one.
 
+### P57. A diagnosis: is it the frames' sparseness? (set out 20 November, 13:45)
+
+**Why:** egocentric training degrades the slots even with a still camera (P56). Egocentric frames hold 1.4-1.5
+objects against the top-down 2.9, and over half hold one or none (STATUS).
+
+**The one change from P56:** `min_visible=2`. Only still windows in which at least two obstacles are visible (more
+than half in view) in every frame are drawn. The labels choose the subset and nothing else; it is a diagnosis, not a
+recipe.
+
+**Reading,** on the standard moving egocentric validation set:
+- **If density is the cause,** training no longer degrades the slots: found, identity and held at or above untrained
+  P38h's (71.7%, 60.2%, 64.2%) at step 2,000, as P52a's training improved them. A label-free fix follows: denser
+  worlds, or windows the model selects by its own detections.
+- **If it still degrades,** density is not the cause, and the remaining egocentric differences are the suspects (the
+  arena's edge and the region beyond it, objects cut by the view's edge, the agent not drawn).
+- About 35 minutes.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

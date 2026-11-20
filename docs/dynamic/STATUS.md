@@ -5623,3 +5623,33 @@ on the moving egocentric view, untrained there):
   moves hurts.
 - **The first-principles new path, P56:** learn the slots from the robot's own egocentric frames while it stands
   still, and use them while it moves. It is label-free, since the robot knows from its own actions when it is still.
+
+## P56: training on still egocentric windows also degrades the slots, so P52's conclusion was confounded; frames' density is the new suspect (20 November)
+
+P56 (PLAN P56: P38h fine-tuned on egocentric windows in which the robot stands still; 40% of windows are still). The
+moving egocentric validation set, carried:
+
+| | Found | Error | Identity | Held 8 | Obstacle count right |
+|---|---|---|---|---|---|
+| P38h untrained | 71.7% | 0.45 px | 60.2% | 64.2% | 74.4% |
+| P56, step 1,000 | 62.8% | 0.48 px | 51.8% | 52.2% | 65.0% |
+| P56, step 2,000 | 51.4% | 0.55 px | 41.6% | 42.6% | 48.0% |
+
+- Where the in-use slots sit: 95.2% on an obstacle (P38h 95.5%, P52a 96.5%). They do not stray; there are fewer of
+  them, and they are less precise.
+- **P56 fails.** It also shows that **egocentric frames degrade training even with a still camera.** P52's
+  conclusion, "the moving view breaks training", was confounded: variant B changed the rendering (the arena's edge,
+  objects cut by the view's edge, no agent, fewer objects) as well as the motion. Corrected here.
+
+**What differs, measured: the number of objects in a frame**
+
+| Training frames | Objects a frame | 0 / 1 / 2 / 3+ |
+|---|---|---|
+| Top-down hard toy (the agent drawn) | 2.93 | 0% / 2% / 35% / 63% |
+| Top-down with specks (P52a; training improves) | 2.90 | 0% / 1% / 36% / 63% |
+| Egocentric, moving | 1.51 | 8% / 47% / 31% / 14% |
+| Egocentric, pausing (P56) | 1.43 | 13% / 45% / 30% / 13% |
+
+The slot model's assignment and mask cost were learned on about three objects a frame. Over half the egocentric
+frames hold one or none. **P57 tests whether that is the cause:** P56 trained only on still windows with at least two
+obstacles visible throughout. The labels are used only to choose the subset, as a diagnosis, not a recipe.
