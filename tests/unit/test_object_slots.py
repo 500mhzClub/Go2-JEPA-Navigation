@@ -779,3 +779,15 @@ def test_the_registered_wrapper_converts_positions_and_carries_state():
     more = torch.cat((actions[:, -1:], actions[:, :2]), 1)                  # the action into the next window, then 2
     out = model(pixels[:, :3], more, torch.Generator().manual_seed(2), state=state)
     assert out[1].shape == a[1][:, :3].shape
+
+
+def test_ego_steps_are_zero_for_a_static_object_under_ego_motion():
+    from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, steps_px
+    world = SlotWorldModel(SlotWorldConfig(slot_dim=4, slots=2, width=16, latent=16, hidden=16, history=3, depth=1,
+                                           heads=2, head_dim=8, mlp=16, raw_slots=True, relative=True, ego_steps=True))
+    actions = torch.tensor([[[1.5, -.5], [-2., 1.], [.5, .5]]])           # the robot's steps after frames 0, 1, 2
+    view = torch.tensor([20., 30.])-torch.cat((torch.zeros(1, 2), actions[0, :2].cumsum(0)))   # a static object's view
+    states = torch.zeros(1, 3, 2, 6)
+    states[0, :, 0, -2:] = view/64
+    d, has = steps_px(world, states, actions)
+    assert torch.allclose(d[0, 2, 0], torch.zeros(4), atol=1e-5) and torch.allclose(d[0, 1, 0, :2], torch.zeros(2), atol=1e-5)

@@ -57,6 +57,8 @@ class SlotWorldConfig:
                                   # every slot; never another slot's past. Pairing is built in, so no slot index is needed
     relative: bool = False        # P42: each token also reads its slot's last two steps in px (translation equivariance),
                                   # and the position step comes out in px: a 1.2 px step was 0.019 in the inputs' units
+    ego_steps: bool = False       # P59: with `relative`, each step is the view's step plus the robot's own action at it:
+                                  # the slot's step relative to the ground (the view moves by minus the robot's step)
     position_fourier: bool = False  # P49: each token also reads Fourier features of its absolute position (Q3's), so where
                                   # it is (a wall 2 px away) is readable: 2 px is 0.03 in the position's own units
 
@@ -154,14 +156,19 @@ def slot_state(world, slots, positions):
     return torch.cat((slots, positions/world.config.size), -1)
 
 
-def steps_px(world, states):
+def steps_px(world, states, actions=None):
     """P42: each frame's last two steps of its slot's position in px, (B, T, K, 4), and whether each exists (B, T, K, 2):
-    frames at a window's start lack them."""
+    frames at a window's start lack them. P59 (`ego_steps`, `actions` (B, T, 2), frame t's action leading to t + 1):
+    each step plus the robot's action at it, so it is the step relative to the ground."""
     u = states[..., -2:]*world.config.size
     d1 = torch.zeros_like(u)
     d1[:, 1:] = u[:, 1:]-u[:, :-1]
     d2 = torch.zeros_like(u)
     d2[:, 2:] = u[:, 1:-1]-u[:, :-2]
+    if world.config.ego_steps and actions is not None:
+        a = actions.float()[:, :, None]
+        d1[:, 1:] = d1[:, 1:]+a[:, :-1]
+        d2[:, 2:] = d2[:, 2:]+a[:, :-2]
     has = torch.zeros(u.shape[:-1]+(2,), device=u.device, dtype=u.dtype)
     has[:, 1:, :, 0], has[:, 2:, :, 1] = 1., 1.
     return torch.cat((d1, d2), -1), has
@@ -172,7 +179,7 @@ def predict_state(world, states, actions):
     `relative` (P42) the inputs add the last two steps in px and the position step comes out in px."""
     x = states
     if world.config.relative:
-        x = torch.cat((states, *steps_px(world, states)), -1)
+        x = torch.cat((states, *steps_px(world, states, actions)), -1)
     if world.config.position_fourier:            # P49: sin and cos of the position at Q3's frequencies
         phase = (states[..., -2:]*2-1)[..., None]*world.scales
         x = torch.cat((x, phase.sin().flatten(-2), phase.cos().flatten(-2)), -1)

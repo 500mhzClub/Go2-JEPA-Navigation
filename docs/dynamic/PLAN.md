@@ -4690,6 +4690,25 @@ step-1,000 slots (68.9%, 70.2%, 71.5%, 0.38 px).
 **Progress:** the obstacles' 8-step forecast in the view at least 0.5 px better than P48's 4.41, with the action worth
 at least as much (P48: 4.0 px).
 
+### P59. The egocentric JEPA reads each slot's steps relative to the ground (20 November, 14:45; round 2 of the step back's path)
+
+**Capability tested:** 3 in the moving view (the obstacles' own motion), and 1 beside it.
+
+**Why:**
+- In the moving view the straight-moving obstacles lag most: 3.76 px at 8 steps against 1.92-2.05 top-down, and they
+  are 43% of the windows (P58).
+- An obstacle's view step is its own step minus the robot's. The model must undo the robot's part from the previous
+  frame's action, which is the same readability problem steps in px solved top-down (P42).
+
+**The one change from P58:** `ego_steps`. Each token's last two steps add the robot's own action at each step, giving
+the slot's step relative to the ground. It uses only the robot's actions, no labels.
+- Unit test: a static object under ego-motion has zero steps.
+- On the cached harness: P52a's slots on the egocentric toy; P58's world model, 8,000 steps; P58's own setting
+  retrained on the same cache as the like-for-like baseline. About 15 minutes for both.
+
+**Progress:** the obstacles' 8-step forecast at least 0.5 px better than the baseline on the same cache, the straight
+windows above all.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
