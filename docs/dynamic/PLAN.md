@@ -4376,7 +4376,7 @@ about 7 px.
 **P43d stopped** (STATUS): the slots bound to the textured floor. The cause: a background shift biased by the
 obstacles and out of reach across a window.
 
-**P43e (set out at 04:22): P43c with the background's shift made right** (`background_own`):
+**P43e (set out at 03:41): P43c with the background's shift made right** (`background_own`):
 - **The change:** the shift is fitted on the background only (weighted by the nothing's share in both frames), chained
   frame to frame, and refined by a direct match about the chained estimate. One change to P43c, the shift's
   estimator. Untrained on real windows it falls from 0.74 to 0.18 px median error, and the rebuild error halves.
@@ -4410,7 +4410,7 @@ fails under ego-motion. Then the rebuild learns the background's own motion: the
 displacement the model infers (not the action given to it). The JEPA world model's action-conditioning then
 predicts how the view shifts: capability 1 in its Go2 form.
 
-### P45. The JEPA world model as the tracker's prior, trained in place (route 2 of docs/REVIEW_2026-11-20_overnight.md; set out 20 November, 03:15)
+### P45. The JEPA world model as the tracker's prior, trained in place (route 2 of docs/REVIEW_2026-11-20_overnight.md; set out 20 November, 03:07)
 
 **Capabilities:** the slots that find and keep the obstacles, shaped by 3 and 2 (the world model's forecasts of the
 obstacles' motion and responses).
