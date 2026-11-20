@@ -3,6 +3,7 @@
 
     python -m go2nav.data.reactive_balls build --out OUT [--policy interactive confounded] [--workers N]
     python -m go2nav.data.reactive_balls build --out OUT --hard --policy interactive --splits val --counts 4 5   # P38
+    python -m go2nav.data.reactive_balls build --out OUT --ego --policy interactive                            # P43
 
 OUT/<policy>/<split>/ holds frames_t2.npy and frames_t1.npy (E, 100, 64, 64, 3) uint8 (kinds hidden and shown, the same
 episodes); labels.npz (the actions, kinds and per-frame states); branches.npz (t0, target, actions and states of the 4
@@ -33,15 +34,17 @@ def chunk(args):
     policy, split, index, count, *rest = args
     hard = bool(rest and rest[0])
     counts = tuple(rest[1]) if len(rest) > 1 and rest[1] is not None else None
+    ego = bool(len(rest) > 2 and rest[2])
     key = (SEED, INDEX[policy], INDEX[split], index)+((33,) if hard else ())          # P33: the hard variant's own seeds
+    key += (43,) if ego else ()                                                         # P43: the egocentric toy's own
     key += (38, *counts) if counts else ()                                  # P38: a held-out count range's own seeds
     rng = np.random.default_rng(key)
-    more = dict(obstacles=counts[1], counts=counts) if counts else {}
+    more = (dict(obstacles=counts[1], counts=counts) if counts else {}) | (dict(ego=True) if ego else {})
     return index, world.episodes(rng, count, FRAMES, policy, MOMENTS[split],
                                  with_branch_frames(policy, split) and not hard, hard=hard, **more)
 
 
-def build(out, policies=('interactive', 'confounded'), workers=16, hard=False, splits=None, counts=None):
+def build(out, policies=('interactive', 'confounded'), workers=16, hard=False, splits=None, counts=None, ego=False):
     """`splits`: the splits to build (all by default); `counts` (the hard variant only): the inclusive range of
     obstacles that exist, with as many slots as its top (P38's held-out set: 4-5); None keeps P33's 1-3."""
     out = Path(out)
@@ -63,7 +66,7 @@ def build(out, policies=('interactive', 'confounded'), workers=16, hard=False, s
             else:
                 branch_maps = {}
             labels, branches = {}, {}
-            jobs = [(policy, split, i, min(CHUNK, episodes-i*CHUNK), hard, counts)
+            jobs = [(policy, split, i, min(CHUNK, episodes-i*CHUNK), hard, counts, ego)
                     for i in range((episodes+CHUNK-1)//CHUNK)]
             with ProcessPoolExecutor(workers) as pool:
                 for index, (episode, branch) in pool.map(chunk, jobs):
@@ -82,7 +85,7 @@ def build(out, policies=('interactive', 'confounded'), workers=16, hard=False, s
                 partial.rename(partial.with_suffix(''))
             np.savez(folder/'labels.npz', **{k: np.concatenate(v) for k, v in labels.items()})
             np.savez(folder/'branches.npz', **{k: np.concatenate(v) for k, v in branches.items()})
-            meta = dict(schema='go2nav_reactive_balls.v1', hard=hard, counts=list(counts or (1, world.K)) if hard else None,
+            meta = dict(schema='go2nav_reactive_balls.v1', hard=hard, ego=ego, counts=list(counts or (1, world.K)) if hard else None,
                         policy=policy, split=split, episodes=episodes, frames=FRAMES,
                         moments=MOMENTS[split], seed=SEED, react=world.REACT, flee=world.FLEE, speed=list(world.SPEED),
                         delay=list(world.DELAY), tapes=list(world.TAPES), kinds=list(world.KINDS))
@@ -112,8 +115,9 @@ def main():
     b.add_argument('--hard', action='store_true', help="P33's hard variant: one colour, 1-3 obstacles, bars")
     b.add_argument('--splits', nargs='+', choices=sorted(SPLITS), default=None)
     b.add_argument('--counts', nargs=2, type=int, default=None, help='the hard variant: obstacles that exist, LO HI')
+    b.add_argument('--ego', action='store_true', help="P43: the hard variant seen from the agent (implies --hard)")
     args = parser.parse_args()
-    build(args.out, tuple(args.policy), args.workers, args.hard, args.splits, args.counts)
+    build(args.out, tuple(args.policy), args.workers, args.hard or args.ego, args.splits, args.counts, args.ego)
 
 
 if __name__ == '__main__':

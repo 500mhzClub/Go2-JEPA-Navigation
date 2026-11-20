@@ -35,6 +35,8 @@ RINGS = np.array(((0., 0., 0.), (255., 255., 255.), (255., 0., 255.)))         #
 SAME, OCCLUDER = np.array((200., 200., 200.)), np.array((90., 90., 90.))      # P33: the hard variant's colours
 PARK = -1000.                                                                  # P33: where an absent obstacle waits
 RING_RADIUS = 5.
+SPECKS, SPECK_RADIUS = 40, 1.                                                  # P43: the egocentric toy's static floor
+SPECK, OUTSIDE = np.array((70., 70., 70.)), np.array((35., 35., 60.))          # its specks; beyond the arena's walls
 TAPES = ('hold', 'approach', 'retreat', 'random')
 BRANCH_STEPS = 16
 
@@ -275,6 +277,50 @@ def harden(rng, state, counts=(1, K)):
     return np.stack((x0, y0, x0+w, y0+h), -1)
 
 
+def render_ego(agent, obstacle, active, occluders, specks, colour=SAME):
+    """P43's egocentric frames (B, 64, 64, 3) uint8: the view centred on the agent (B, 2), which is not drawn. Beyond
+    the arena's walls in OUTSIDE; the static floor specks (B, S, 2) in SPECK; the `active` obstacles (B, K, 2) in
+    `colour`; the bars (B, J, 4) over them in OCCLUDER. All in world px, shifted to the view at sub-pixel precision."""
+    shift = view_shift(agent)
+    centres = np.arange(SIZE)+.5
+
+    def disc(xy, r):
+        d = np.hypot(centres[None, None, :]-xy[:, 0, None, None], centres[None, :, None]-xy[:, 1, None, None])
+        return np.clip(r+.5-d, 0., 1.)[..., None]
+
+    inside = occluded(np.concatenate((shift, shift+SIZE), -1)[:, None])[..., None]           # the arena's coverage
+    frame = (1-inside)*OUTSIDE
+    for k in range(specks.shape[1]):
+        a = disc(specks[:, k]+shift, SPECK_RADIUS)
+        frame = a*SPECK+(1-a)*frame
+    for k in range(obstacle.shape[1]):
+        a = disc(obstacle[:, k]+shift, RADIUS)*active[:, k, None, None, None]
+        frame = a*colour+(1-a)*frame
+    cover = occluded(occluders+np.concatenate((shift, shift), -1)[:, None])[..., None]
+    return np.round(cover*OCCLUDER+(1-cover)*frame).astype(np.uint8)
+
+
+def view_shift(agent):
+    """P43: world px to view px, for agents (..., 2): the view is centred on the agent."""
+    return SIZE/2-agent
+
+
+def visible_ego(obstacle, occluders, agent):
+    """P43: the share of each obstacle's disc inside the view and not under a bar (N, K), for world obstacles (N, K, 2),
+    bars (N, J, 4) and agents (N, 2)."""
+    shift = view_shift(agent)
+    view = obstacle+shift[:, None]
+    centres = np.arange(SIZE)+.5
+    d0 = np.hypot(centres[None, :]-SIZE/2, centres[:, None]-SIZE/2)
+    whole = np.clip(RADIUS+.5-d0, 0., 1.).sum()                            # a disc's coverage wholly in view
+    out = []
+    for k in range(obstacle.shape[1]):
+        d = np.hypot(centres[None, None, :]-view[:, k, 0, None, None], centres[None, :, None]-view[:, k, 1, None, None])
+        out.append(np.clip(RADIUS+.5-d, 0., 1.).sum((1, 2))/whole)
+    in_view = np.clip(np.stack(out, -1), 0., 1.)
+    return in_view*visible(view, occluders+np.concatenate((shift, shift), -1)[:, None])
+
+
 def visible(obstacle, occluders):
     """The share of each obstacle's disc not under a bar (..., K), for obstacles (N, K, 2) and bars (N, J, 4)."""
     mask = occluded(occluders)
@@ -288,7 +334,7 @@ def visible(obstacle, occluders):
 
 
 def episodes(rng, batch, frames, policy='interactive', moments=0, branch_frames=False, hard=False, obstacles=K,
-             counts=(1, K)):
+             counts=(1, K), ego=False):
     """`batch` episodes of `frames` frames under a policy, with `moments` branch moments each. `obstacles` and
     `counts` (the hard variant's): the obstacle slots and the range that exist (P38's held-out set: 5 and 4-5).
 
@@ -318,7 +364,19 @@ def episodes(rng, batch, frames, policy='interactive', moments=0, branch_frames=
     flat = lambda x: x.reshape(-1, *x.shape[2:])
     kinds = np.repeat(state.kind, frames, 0)
     shape = (batch, frames, SIZE, SIZE, 3)
-    if hard:                                 # P33: one colour, absent obstacles undrawn, bars over the obstacles
+    if ego:                                  # P43: the hard toy seen from the agent, which is not drawn
+        live, cover = np.repeat(state.active, frames, 0), np.repeat(bars, frames, 0)
+        floor = rng.uniform(0, SIZE, (batch, SPECKS, 2))
+        agent_w, obstacle_w = flat(ep['agent']), flat(ep['obstacle'])
+        images = render_ego(agent_w, obstacle_w, live, cover, np.repeat(floor, frames, 0)).reshape(shape)
+        shift = view_shift(ep['agent'])                                                       # (B, T, 2)
+        ep = dict(ep, agent_world=ep['agent'], obstacle_world=ep['obstacle'], obstacle=ep['obstacle']+shift[:, :, None],
+                  agent=np.full_like(ep['agent'], SIZE/2))
+        extra = dict(active=state.active, bars=bars.astype(np.float32), specks=floor.astype(np.float32),
+                     visible=visible_ego(obstacle_w, cover, agent_w).reshape(batch, frames, obstacles).astype(np.float32))
+        episode = dict(frames=images, actions=np.stack(actions, 1).astype(np.float32), kind=state.kind.astype(np.int8),
+                       **extra, **{k: v.astype(np.float32) if v.dtype == np.float64 else v for k, v in ep.items()})
+    elif hard:                               # P33: one colour, absent obstacles undrawn, bars over the obstacles
         live, cover = np.repeat(state.active, frames, 0), np.repeat(bars, frames, 0)
         images = render(flat(ep['agent']), flat(ep['obstacle']), active=live, occluders=cover, colour=SAME).reshape(shape)
         extra = dict(active=state.active, bars=bars.astype(np.float32),

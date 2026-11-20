@@ -4247,7 +4247,7 @@ fresh windows. One change; the same bars.
   track jumps), with the rest held.
 - The run: 45 minutes, about 4,000 steps; the stop rule applies.
 
-### P43. The egocentric toy: the bridge to the Go2 (set out 20 November, 00:40; built on the CPU beside the GPU rungs)
+### P43. The egocentric toy: the bridge to the Go2 (set out 20 November, 00:30; built on the CPU beside the GPU rungs)
 
 **Why:**
 - On the Go2 the camera moves with the robot and the robot is not in view.
