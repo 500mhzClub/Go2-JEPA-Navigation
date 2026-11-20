@@ -5330,3 +5330,21 @@ P49 (PLAN P49: P47a with `position_fourier`). Forecast probe, median px, read di
 - The JEPA world model on learned slots now beats constant velocity on every kind of window: straight (marginally),
   bouncing (by 4.7 px) and with the agent near (by 2.0 px). Overall it is 2.73 against 3.42.
 - One seed; P49b, seed 1, follows.
+
+## P49b: the result reproduces on a second seed (20 November)
+
+P49b (PLAN P49: P49 with seed 1). Read directly, median px:
+
+| | Seed 0 (P49) | Seed 1 (P49b) | Constant velocity | Hold still |
+|---|---|---|---|---|
+| Obstacles, 1 / 4 / 8 steps | 0.47 / 1.25 / 2.73 | 0.47 / 1.17 / **2.57** | 0.51 / 1.48 / 3.42 | 1.24 / 4.63 / 8.80 |
+| ... straight, 8 steps | 2.05 | **1.90** | 2.11 | 9.19 |
+| ... bouncing, 8 steps | 3.76 | 3.73 | 8.44 | 7.78 |
+| ... the agent within reach, 8 steps | 3.98 | **3.80** | 5.97 | 8.44 |
+| The agent, 8 steps | 0.87 | 0.80 | 11.14 | 9.32 |
+
+**It reproduces:** within 0.16 px at 8 steps, and below constant velocity on every kind of window on both seeds.
+The JEPA world model on self-supervised learned slots, with no labels, keeps all three capabilities on the hard toy:
+- the agent's motion under its actions, 0.80-0.87 px over 8 steps;
+- the obstacles' own motion: straight 1.90-2.05 against constant velocity's 2.11, bounces 3.73-3.76 against 8.44;
+- their responses to the agent: 3.80-3.98 against 5.97.
