@@ -4307,6 +4307,18 @@ toy's validation set (`slot_bench score --data outputs/data/reactive_balls_ego`;
   edge and the bars, and found falls far below the hard toy's 86.6%. If found stays at 70% or more, the moving layers
   already cope with ego-motion.
 
+**P43a's result** (STATUS): carried found 71.7%, identity 60%, held 64%, obstacle count right 74%.
+
+**P43b (set out at 01:20): P38h's slots fine-tuned on the egocentric toy, as they are.**
+- **Capabilities:** finding and keeping the dynamic obstacles under ego-motion (the slots that 3 and 2 build on).
+- **The one change from the control P42b0:** the data. P38h bounded, carried fine-tuning at lr 4e-5 with the rebuild
+  alone, on `reactive_balls_ego`, for 2,000 steps, read carried at 1,000 and 2,000.
+- **The reading:** the bench on the egocentric validation set, with the obstacle measures and the obstacle count.
+- **Progress:** found, identity or held at least 3 points above P43a's 71.7%, 60% and 64%.
+- **Expected:** a limited gain. The still-camera rebuild must still explain a moving background by copying it, so its
+  error stays high, and slots may be drawn to the arena's edge or the bars, which move together. That would be the
+  measured case for P43c: the rebuild's background gets its own motion.
+
 **What followed this set-out (written before P43a):** P38h's slots on this toy as they are, to measure how badly a still-camera rebuild
 fails under ego-motion. Then the rebuild learns the background's own motion: the "nothing" layer moves too, by a
 displacement the model infers (not the action given to it). The JEPA world model's action-conditioning then
