@@ -5086,3 +5086,39 @@ P43c (PLAN P43: P43b plus `background_motion`). The bench on the egocentric vali
 - The moving background is right for the rebuild (it halves its error, and slots earn more with it), but fine-tuning
   a still-camera model drifts. Two egocentric fine-tunes (P43b, P43c) degraded in their second half.
 - P38h itself needed 10,000 steps from scratch. Next: P38h's recipe from scratch on the egocentric toy (P43d).
+
+## P44: on the egocentric toy the JEPA world model forecasts the obstacles in the moving view, and uses the action to predict the view's shift (20 November)
+
+P44 (PLAN P43: P42a round 2's world model on P43b's frozen step-1,000 egocentric slots, `reactive_balls_ego`,
+2,000 steps). The forecast probe on the egocentric validation set, obstacles in view coordinates, median px at
+1 / 4 / 8 steps. No agent rows: the agent is not drawn.
+
+| | True actions | Every action zeroed |
+|---|---|---|
+| **World model, read directly** | **0.73 / 2.35 / 5.19** | 1.24 / 4.17 / 8.15 |
+| Rolled-out state, by probe | 1.08 / 2.75 / 5.91 | 1.51 / 4.44 / 8.62 |
+| Current state only, by probe | 1.84 / 5.54 / 9.76 | 1.85 / 5.53 / 9.66 |
+| Hold still | 1.80 / 5.77 / 9.81 | |
+| Constant velocity in the view | 1.17 / 4.98 / 11.31 | |
+
+**At 8 steps, by what happens in the window** (read directly):
+
+| | Share | True actions | Actions zeroed | Hold still | Constant velocity |
+|---|---|---|---|---|---|
+| Straight and alone | 43% | **5.17** | 8.80 | 11.26 | 11.51 |
+| Bouncing (no agent near) | 8% | **5.76** | 9.54 | 10.65 | 13.25 |
+| The agent within reach | 49% | **5.15** | (below) | 8.44 | 10.79 |
+
+With the actions zeroed, the agent-within-reach rows read: agent within reach       (49%): rolled-out token 7.39, current token only 7.59, hold 8.44, velocity 10.79, forecast position, read directly 7.50
+
+**Reading:**
+- **It passes P44's bars:**
+  - 5.19 px at 8 steps, 4.6 px below the current-state probe;
+  - 0.73 px at 1 step against hold still's 1.80;
+  - near the agent, below constant velocity (5.15 against 10.79).
+- **Capability 1 in the Go2's form is learned.** Zeroing the actions costs 3 px at 8 steps (5.19 to 8.15): the
+  world model predicts how the view shifts with the robot's action. In the moving view constant velocity fails
+  (11.31, worse than holding still) because the robot changes direction. The world model beats it by 6 px.
+- These are the first forecasts of dynamic obstacles from a self-supervised object-level JEPA on an egocentric view,
+  with no labels and without the robot in view. The slots are weaker than on the hard toy (found 68.9%, identity 70%);
+  P43d, the slots from scratch, is running.

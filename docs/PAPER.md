@@ -95,6 +95,9 @@ The rung labels are defined in docs/dynamic/PLAN.md; each is explained here in p
   3.8 points.
 - **The egocentric toy** (the Go2 bridge) is built. Still-camera slots lose 15 points of found and 19 of identity on
   it.
+- **On the egocentric toy the JEPA world model works** (P44): obstacles forecast in the moving view at 5.19 px over
+  8 steps (hold still 9.81, constant velocity in the view 11.31). Zeroing the actions costs 3 px, so it predicts the
+  view's shift from the robot's action: capability 1 as the Go2 has it.
 - See docs/REVIEW_2026-11-20_overnight.md.
 
 ## 4. What must be shown before the paper can be written
