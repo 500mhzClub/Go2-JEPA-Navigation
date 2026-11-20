@@ -4724,6 +4724,30 @@ egocentric slots, 8,000 steps. Both are scored on the same moments (from frame 6
 **Progress:** the obstacles' 8-step forecast at least 0.5 px better than the baseline on the same moments, the straight
 windows above all (the yardstick's 4-step average reads 2.17 there).
 
+### P61. The egocentric JEPA predicts in the ground frame (20 November; the new path after P60's step back)
+
+**Capabilities:** 3 and 2 in the moving view; 1 enters as the robot's own odometry.
+
+**Why** (STATUS, P60's step back):
+- In the moving view the world model must apply the robot's known motion to every slot at every rollout step, as
+  well as learn the obstacles' dynamics.
+- In a ground frame the dynamics are easy (the yardstick: exact on true positions, 2.17 px on the slots).
+- The robot's motion is known from its own actions.
+
+**The change** (`robot_relative`; `training.world_cached.ground_frame`, `ground_losses`, `ground_rollout`):
+- The slots' positions are moved into each window's ground frame by the robot's summed actions. These are numbers,
+  not images, so nothing is cut off.
+- The world model predicts there. Each token also reads its slot's position relative to the robot (in 16 px units;
+  the reaction radius is 12 px), so reactions stay learnable.
+- Forecasts return to the view by the robot's future actions.
+- The ground-relative steps follow from `relative` on ground positions.
+- Unit test: static things stay still in the ground frame, and the rollout starts as a copy.
+- The cached harness with P52a's egocentric slots, 3 frames of history, 8,000 steps; scored against the baseline on
+  the same moments.
+
+**Progress:** the obstacles' 8-step forecast in the view at least 0.5 px better than the baseline (4.46), the straight
+windows above all (the yardstick reads 2.17 with averaging, 3.35 without).
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

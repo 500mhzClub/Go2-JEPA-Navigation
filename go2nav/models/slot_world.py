@@ -57,6 +57,8 @@ class SlotWorldConfig:
                                   # every slot; never another slot's past. Pairing is built in, so no slot index is needed
     relative: bool = False        # P42: each token also reads its slot's last two steps in px (translation equivariance),
                                   # and the position step comes out in px: a 1.2 px step was 0.019 in the inputs' units
+    robot_relative: bool = False  # P61: each token also reads its slot's position relative to the robot (`extra` to
+                                  # `predict_state`), for predicting in the ground frame where the robot itself moves
     ego_steps: bool = False       # P59: with `relative`, each step is the view's step plus the robot's own action at it:
                                   # the slot's step relative to the ground (the view moves by minus the robot's step)
     position_fourier: bool = False  # P49: each token also reads Fourier features of its absolute position (Q3's), so where
@@ -113,8 +115,8 @@ class SlotWorldModel(nn.Module):
         nn.init.zeros_(self.pred_proj.net[-1].bias)
         self.head = nn.Sequential(nn.Linear(c.latent, 256), nn.GELU(), nn.Linear(256, 2))
         if c.raw_slots:                                              # SlotFormer's way: linear in and out of the predictor
-            self.state_in = nn.Linear(c.slot_dim+2+(6 if c.relative else 0)+(4*c.frequencies if c.position_fourier else 0),
-                                      c.latent)
+            self.state_in = nn.Linear(c.slot_dim+2+(6 if c.relative else 0)+(4*c.frequencies if c.position_fourier else 0)
+                                      +(2 if c.robot_relative else 0), c.latent)
             self.state_out = nn.Linear(c.latent, c.slot_dim+2)
             nn.init.zeros_(self.state_out.weight)                     # residual: starts as a copy
             nn.init.zeros_(self.state_out.bias)
@@ -174,7 +176,7 @@ def steps_px(world, states, actions=None):
     return torch.cat((d1, d2), -1), has
 
 
-def predict_state(world, states, actions):
+def predict_state(world, states, actions, extra=None):
     """Raw slot states (B, T, K, D + 2) and actions (B, T, 2) to the next states at every position, residual. With
     `relative` (P42) the inputs add the last two steps in px and the position step comes out in px."""
     x = states
@@ -183,6 +185,8 @@ def predict_state(world, states, actions):
     if world.config.position_fourier:            # P49: sin and cos of the position at Q3's frequencies
         phase = (states[..., -2:]*2-1)[..., None]*world.scales
         x = torch.cat((x, phase.sin().flatten(-2), phase.cos().flatten(-2)), -1)
+    if world.config.robot_relative:              # P61: (B, T, K, 2), the slot's position relative to the robot
+        x = torch.cat((x, extra), -1)
     step = world.state_out(world.predictor(world.state_in(x), world.action_encoder(actions)))
     if world.config.relative:
         step = torch.cat((step[..., :-2], step[..., -2:]/world.config.size), -1)

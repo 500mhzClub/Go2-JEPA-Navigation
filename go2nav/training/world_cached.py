@@ -25,11 +25,58 @@ import torch
 from go2nav.data import reactive_balls as data
 from go2nav.eval import slot_bench as sb
 from go2nav.eval.slot_forecasts import carried
-from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, raw_world_losses, rollout_state, slot_state
+from go2nav.models.slot_world import (SlotWorldConfig, SlotWorldModel, predict_state, raw_world_losses, rollout_state,
+                                     slot_state)
 from go2nav.training.balls import schedule
 
 DEFAULTS = dict(steps=8000, batch=16, lr=3e-4, warmup=1000, clip=1., world_weight=.0102, rollout=8, seed=0,
                 world=dict(slot_identity=True, raw_slots=True, loss='l1', relative=True), memory_fraction=.3)
+
+
+ROBOT_SCALE = 16.          # P61: px; the slot's position relative to the robot is read in these units (reach: 12 px)
+
+
+def ground_frame(positions, between):
+    """P61: view positions (B, T, K, 2) and the actions between frames (B, T - 1, 2) to positions in the window's ground
+    frame (the first frame's view, static things fixed) and the robot's path in it (B, T, 2): the view moves by minus
+    the robot's step, so each frame's view is the first's moved by the summed actions."""
+    offset = torch.cat((torch.zeros_like(between[:, :1]), between.cumsum(1)), 1)               # (B, T, 2)
+    return positions+offset[:, :, None], positions.new_tensor(32.)+offset
+
+
+def ground_rollout(world, states, robot, actions, steps):
+    """P61: `rollout_state` in the ground frame. History states (B, N, K, D + 2) (positions over the frame size),
+    the robot's path over the history and the rollout (B, N + steps, 2) px, and N - 1 + steps actions."""
+    n, size = world.config.history, world.config.size
+    sequence, predicted = states, []
+    for k in range(steps):
+        window = sequence[:, -n:]
+        extra = (window[..., -2:]*size-robot[:, k:k+n, None])/ROBOT_SCALE
+        nxt = predict_state(world, window, actions[:, k:k+n], extra)[:, -1:]
+        predicted.append(nxt)
+        sequence = torch.cat((sequence, nxt), 1)
+    return torch.cat(predicted, 1)
+
+
+def ground_losses(world, slots, positions, mass, actions, rollout_steps):
+    """P61: `raw_world_losses` in the window's ground frame, with each slot's position relative to the robot as input."""
+    n, d, size = world.config.history, world.config.slot_dim, world.config.size
+    ground, robot = ground_frame(positions, actions)
+    s = slot_state(world, slots, ground)
+    target, w = s.detach(), mass.detach()
+    spread_v, spread_p = target[..., :d].var()+1e-8, target[..., d:].var()+1e-8
+
+    def error(a, b, m):
+        e = (a[..., :d]-b[..., :d]).abs().mean(-1)/spread_v.sqrt()+(a[..., d:]-b[..., d:]).abs().mean(-1)/spread_p.sqrt()
+        return (e*m).sum()/(m.sum()+1e-8)
+
+    extra = (ground[:, :n]-robot[:, :n, None])/ROBOT_SCALE
+    pred = predict_state(world, s[:, :n], actions[:, :n], extra)
+    rolled = ground_rollout(world, s[:, :n], robot, actions, rollout_steps)
+    terms = dict(pred=error(pred, target[:, 1:n+1], w[:, 1:n+1]),
+                 rollout=error(rolled, target[:, n:n+rollout_steps], w[:, n:n+rollout_steps]))
+    terms['world'] = terms['pred']+terms['rollout']
+    return terms
 
 
 def cache(slots_path, root, split, out, policy='interactive', register=False):
@@ -77,8 +124,9 @@ def train(cache_path, out, overrides=None):
             e = torch.randint(0, episodes, (cfg['batch'],), generator=g, device=device)
             s = torch.randint(0, length-window+1, (cfg['batch'],), generator=g, device=device)
             t = s[:, None]+torch.arange(window, device=device)
-            terms = raw_world_losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t],
-                                     a[e[:, None], t[:, :-1]], cfg['rollout'])
+            losses = ground_losses if config.robot_relative else raw_world_losses
+            terms = losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t], a[e[:, None], t[:, :-1]],
+                           cfg['rollout'])
             loss = cfg['world_weight']*terms['world']
             optimiser.zero_grad(set_to_none=True)
             loss.backward()
@@ -108,10 +156,18 @@ def score(cache_path, root, world_path, policy='interactive', name=None, first=2
     rows = {w: {k: [] for k in K} for w in ('model', 'model, actions zeroed', 'hold', 'velocity')}
     split = []
     for t0 in [t for t in range(2, v.shape[1]-8, 4) if t >= max(first, n-1)]:     # `first`: common moments
-        hist = slot_state(world, v[:, t0-n+1:t0+1], p[:, t0-n+1:t0+1])
         acts = a[:, t0-n+1:t0+8]
-        guess = {'model': rollout_state(world, hist, acts, 8)[..., -2:]*size,
-                 'model, actions zeroed': rollout_state(world, hist, torch.zeros_like(acts), 8)[..., -2:]*size}
+        if world.config.robot_relative:              # P61: forecast in the ground frame, then back into the view
+            guess = {}
+            for name, use in (('model', acts), ('model, actions zeroed', torch.zeros_like(acts))):
+                ground, robot = ground_frame(p[:, t0-n+1:t0+1], use[:, :n-1])
+                robot = torch.cat((robot, robot[:, -1:]+use[:, n-1:].cumsum(1)), 1)          # the robot's whole path
+                out = ground_rollout(world, slot_state(world, v[:, t0-n+1:t0+1], ground), robot, use, 8)
+                guess[name] = out[..., -2:]*size-(robot[:, n:, None]-32.)                     # minus the robot's offset
+        else:
+            hist = slot_state(world, v[:, t0-n+1:t0+1], p[:, t0-n+1:t0+1])
+            guess = {'model': rollout_state(world, hist, acts, 8)[..., -2:]*size,
+                     'model, actions zeroed': rollout_state(world, hist, torch.zeros_like(acts), 8)[..., -2:]*size}
         guess = {k: x.cpu().numpy() for k, x in guess.items()}
         p0, p1 = p[:, t0].cpu().numpy(), p[:, t0-1].cpu().numpy()
         used = m[:, t0].cpu().numpy() >= sb.IN_USE_PX

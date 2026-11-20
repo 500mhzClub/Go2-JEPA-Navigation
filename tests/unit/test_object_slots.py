@@ -791,3 +791,21 @@ def test_ego_steps_are_zero_for_a_static_object_under_ego_motion():
     states[0, :, 0, -2:] = view/64
     d, has = steps_px(world, states, actions)
     assert torch.allclose(d[0, 2, 0], torch.zeros(4), atol=1e-5) and torch.allclose(d[0, 1, 0, :2], torch.zeros(2), atol=1e-5)
+
+
+def test_the_ground_frame_holds_static_things_still_and_the_rollout_runs():
+    from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, slot_state
+    from go2nav.training.world_cached import ground_frame, ground_losses, ground_rollout
+    actions = torch.tensor([[[1.5, -.5], [-2., 1.], [.5, .5], [1., 0.]]])
+    view = torch.tensor([20., 30.])-torch.cat((torch.zeros(1, 2), actions[0].cumsum(0)))     # a static object, 5 frames
+    positions = view[None, :, None].expand(1, 5, 2, 2).clone()
+    ground, robot = ground_frame(positions, actions)
+    assert torch.allclose(ground, torch.tensor([20., 30.]).expand_as(ground), atol=1e-5)
+    assert torch.allclose(robot[0, -1], torch.tensor(32.)+actions[0].sum(0))
+    world = SlotWorldModel(SlotWorldConfig(slot_dim=4, slots=2, width=16, latent=16, hidden=16, history=3, depth=1, heads=2,
+                                           head_dim=8, mlp=16, raw_slots=True, relative=True, robot_relative=True, loss='l1'))
+    slots = torch.randn(1, 5, 2, 4)
+    out = ground_rollout(world, slot_state(world, slots[:, :3], ground[:, :3]), robot, actions, 2)
+    assert out.shape == (1, 2, 2, 6) and torch.allclose(out[..., -2:]*64, ground[:, 3:5], atol=1e-4)   # a copy at the start
+    terms = ground_losses(world, slots, positions, torch.ones(1, 5, 2), actions, 2)
+    assert torch.isfinite(terms['world'])
