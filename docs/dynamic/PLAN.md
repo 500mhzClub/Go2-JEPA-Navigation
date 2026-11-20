@@ -4491,6 +4491,10 @@ frequencies. GPU matches CPU (worst gradient difference 5e-7). 8,000 steps, froz
 **Progress:** the bounce rows read directly at least 1 px better than P47a's 6.32, with the overall 8-step forecast
 no more than 0.2 px worse than 3.05.
 
+**Closed 20 November, 06:30** (STATUS): bounces 3.76 (from 6.32), overall 2.73 (from 3.05). P49b, seed 1, set out
+at 06:32: unchanged otherwise. It reproduces if within 0.5 px of 2.73 at 8 steps, and below constant velocity at
+bounces and with the agent near.
+
 ### P50 (proposed, awaiting approval): milestone M3, planning with the learned-slot JEPA
 
 **Why now:** the JEPA world model on learned slots keeps all three capabilities on the hard toy on two seeds (P47a,
