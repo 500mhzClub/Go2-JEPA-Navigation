@@ -4309,7 +4309,7 @@ toy's validation set (`slot_bench score --data outputs/data/reactive_balls_ego`;
 
 **P43a's result** (STATUS): carried found 71.7%, identity 60%, held 64%, obstacle count right 74%.
 
-**P43b (set out at 01:20): P38h's slots fine-tuned on the egocentric toy, as they are.**
+**P43b (set out at 01:15): P38h's slots fine-tuned on the egocentric toy, as they are.**
 - **Capabilities:** finding and keeping the dynamic obstacles under ego-motion (the slots that 3 and 2 build on).
 - **The one change from the control P42b0:** the data. P38h bounded, carried fine-tuning at lr 4e-5 with the rebuild
   alone, on `reactive_balls_ego`, for 2,000 steps, read carried at 1,000 and 2,000.
