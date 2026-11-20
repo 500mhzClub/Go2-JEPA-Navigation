@@ -4254,6 +4254,25 @@ forecast probe.
   control, or the obstacle count better, or the forecast's damping on straight motion reduced (P42a round 2: 4.11
   against constant velocity's 2.11).
 
+**P42c closed** (STATUS): ahead of the control at step 500, 4-7 points behind at step 1,000; the direct forecast
+slipped 1.4 px. Round 2 of the joint path without progress.
+
+**P42d, round 3 (set out at 01:33): the JEPA world model as the tracker's motion prior, at inference.**
+- **Capabilities:** 3 and 2 feeding the slots that find the obstacles.
+- **Why:**
+  - The tracker's Carry forecasts each slot's next position with almost no velocity (correlation 0.2 with the true
+    step). It keeps its objects by re-finding them, and loses them where re-finding fails (close passes, bars).
+  - P42a round 2's world model forecasts an obstacle one step ahead to 0.55 px (hold still 1.24).
+  - A JEPA that improves the objects should do it as their motion model, not by reshaping their vectors.
+- **The one change, at inference only:** P38h's bounded slots carried through whole episodes, as the bench reads
+  them. From frame 3, each slot's forecast position before slot attention corrects it is the world model's one-step
+  forecast in place of the Carry's. The Carry still updates the vector. (`world_prior.py`; about 5 minutes.)
+- **Read** beside the unchanged tracker, on the hard toy's validation set.
+- **Progress:** identity or held at least 3 points up at no more than 2 points' cost in found.
+- **If so,** the next rung trains with the world model as the prior: the JEPA loss then improves tracking through
+  its forecasts, without reaching the vectors. **If not,** the joint path has had three rounds without progress: step
+  back, reassess from first principles, and go to the literature.
+
 **P42b, the JEPA loss into the encoder** (after a P42a pass):
 - The same world model, with the world loss's gradient reaching the slot model (not detached, not frozen; slots at
   lr 4e-5), from P38h's bounded slots and P42a's world model.

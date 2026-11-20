@@ -4966,3 +4966,32 @@ PLAN P43a: P38h's bounded slots, unchanged, scored on the egocentric toy's valid
   obstacles leave and re-enter it, and the background no longer rebuilds by being copied.
 - This is the egocentric baseline before any change. The next step on this toy is training the slots on it, as they
   are, then giving the rebuild's background its own motion.
+
+## P42c: the JEPA loss through the positions only helps at step 500, then falls behind the control (20 November)
+
+P42c (PLAN P42: P42b with `world_through='positions'`, 1,000 steps, the same schedule as the control):
+
+| Carried | Found | Error | Identity | Held 8 | Agent | Obstacle count right |
+|---|---|---|---|---|---|---|
+| P42c, step 500 | **83.7%** | 0.41 px | **76.9%** | **79.8%** | 77.9% | **69.9%** |
+| P42b0 (control), step 500 | 79.2% | 0.43 px | 71.1% | 73.6% | 74.4% | 57.7% |
+| P42c, step 1,000 | 76.1% | 0.41 px | 75.1% | 74.4% | 73.1% | **63.9%** |
+| P42b0 (control), step 1,000 | **79.9%** | 0.38 px | **82.1%** | **81.8%** | 78.7% | 59.1% |
+| P42b, step 1,000 | 73.9% | 0.45 px | 69.0% | 69.0% | 70.2% | 54.1% |
+
+**The forecasts after joint training** (obstacles, median px at 1 / 4 / 8 steps): read directly 0.62 / 2.33 / 5.88
+(P42a round 2: 0.55 / 1.88 / 4.50); by the probe 0.77 / 1.88 / 4.45 (4.40).
+- At 8 steps: straight 5.53 (constant velocity 1.96); bouncing 7.07 (8.11).
+- agent within reach       (35%): rolled-out token 4.78, current token only 8.08, hold 8.79, velocity 5.65, forecast position, read directly 6.02
+- agent     forecast position, read directly 0.71 / 1.94 / 3.79
+
+**Reading:**
+- At step 500 P42c led the control on every measure, by 4.5-12 points. By step 1,000, as the learning rate reached
+  its full value, it fell 4-7 points behind on found, identity and held. Only the obstacle count stayed ahead
+  (+4.8).
+- The direct forecast slipped 1.4 px: the world model chases slots that keep changing.
+- **It fails its bars.** Routing through positions roughly halves P42b's damage but does not make the JEPA loss a net
+  help. That is round 2 of the joint path without meaningful progress.
+- **Round 3 takes a different route,** from the measured facts: the Carry holds no velocity (correlation 0.2), while
+  the world model forecasts an obstacle one step ahead to 0.55 px. So the world model becomes the tracker's motion
+  prior, tried first at inference (P42d).
