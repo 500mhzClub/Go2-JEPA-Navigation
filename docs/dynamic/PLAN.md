@@ -4435,7 +4435,7 @@ without, at steps 500 and 1,000.
 **Progress:** with the prior, identity or held at least 3 points above the control P42b0 at step 1,000 (82.1%,
 81.8%), with found no more than 2 points below its 79.9%. Also beside P42d's untrained reading (83.7%, 82.4%, 82.1%).
 
-### P47. Strengthening the main result: the JEPA world model trained longer, and a second seed (set out 20 November, 04:50)
+### P47. Strengthening the main result: the JEPA world model trained longer, and a second seed (set out 20 November, 04:25)
 
 **Capabilities:** 3 and 2 on the hard toy (obstacles' own motion and responses), and 1 beside them.
 
