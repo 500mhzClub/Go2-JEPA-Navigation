@@ -5348,3 +5348,52 @@ The JEPA world model on self-supervised learned slots, with no labels, keeps all
 - the agent's motion under its actions, 0.80-0.87 px over 8 steps;
 - the obstacles' own motion: straight 1.90-2.05 against constant velocity's 2.11, bounces 3.73-3.76 against 8.44;
 - their responses to the agent: 3.80-3.98 against 5.97.
+
+## Findings to revisit (20 November, morning): the content-geometry paper, and what our slot vectors hold
+
+**The paper:** [The Content-Geometry Tradeoff in World Models](https://agenticlearning.ai/content-geometry-tradeoff/)
+(Ren, Wang, Hoang, Kuang, LeCun; NYU and AMI Labs; 2026 technical report, not peer-reviewed, no code linked).
+- **Its setting:** one global JEPA latent per frame, trained from pixels; CEM planning to a goal image.
+- **Its claim:** stop-gradient keeps content but gives jagged latent paths; a variance floor without stop-gradient
+  gives smooth latent maps but drops slowly changing, hard-to-predict factors (an object that moves only on contact).
+- **Slow SVReg:**
+  - a one-sided variance floor along random directions, without stop-gradient;
+  - a slowness term on a few slow channels;
+  - a gated residual predictor, z' = z + c * f(z, a), with c starting at 0.1.
+- **Results:** best planning on five tasks over six seeds. First-person mazes (hard goals): 93-96% against 21-42% with
+  stop-gradient. Latent street maps from city walks.
+
+**How it applies to us:**
+
+| Our question | Applies? | Why |
+|---|---|---|
+| Egocentric detection of dynamic obstacles | No | No objects or slots; nothing moves on its own but the agent and a pushed object; the city walks are static splat scenes |
+| Why the JEPA loss into the slots failed | Its theory fits on paper, but our measurement contradicts its mechanism (below) | |
+| The robot's own state from its camera (capability 1 in the Go2's form) | Yes | A JEPA learns the agent's position from first-person frames and actions: a candidate separate ego latent beside the slots (P51) |
+| Route 4 for the JEPA shaping the slots | Possible, not yet justified | No stop-gradient, a variance floor, a gated residual, slowness on identity |
+
+**The cheap test of its mechanism on P42b** (`copy_collapse.py`; 50 hard-toy validation episodes, slots carried, in
+use at consecutive frames):
+
+| Slots | Slowness ratio, E\|v' - v\|^2 / (2 tr Var v) | Effective dimensions (of 64) | Agent-against-obstacle linear probe |
+|---|---|---|---|
+| P38h (the start) | 0.150 | 2.5 | 70.4% (majority rate 68.8%) |
+| P42b0, control, step 1,000 | 0.154 | 2.4 | 67.7% |
+| P42b, JEPA loss, step 1,000 | **0.320** | 3.3 | 69.6% |
+| P42c, positions only, step 1,000 | 0.161 | 2.7 | 69.8% |
+
+- The paper predicts that stop-gradient with a copy-initialised predictor makes latents trivially copyable and
+  collapses dimensions. Under our JEPA loss the slot vectors became twice as jittery and gained a dimension.
+  **That mechanism does not explain P42b.** The 30-minute test of its recipe is not justified by this evidence.
+
+**To revisit later:**
+1. **Our slot vectors carry almost no content:** 2.5 effective dimensions of 64, and the agent told from an obstacle at
+   70.4% against a 68.8% majority rate, although the agent is red. Everything the world model uses is in the slots'
+   positions and masses.
+   - Fine on the toy. But on the Go2 telling a person from a cart will need the slots to say what things are: the
+     paper's "content" in another form.
+   - Candidates: a content target for the vectors, slow channels for identity and kind, or features from the
+     rebuild.
+2. **Route 4 for the JEPA shaping the slots,** the paper's recipe in place of stop-gradient targets. Worth a rung only
+   if a later failure shows its signature.
+3. **The paper's ego-state latent** (P51b) as the robot's own state for planning on the Go2.

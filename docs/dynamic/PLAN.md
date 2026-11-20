@@ -4515,6 +4515,51 @@ easy toy with a colour detector.
 - **Compute:** CEM's 64 tapes x 100 tasks x 12 steps through the world model each step. Measured before the run and
   sized to 45 minutes.
 
+### P51. The egocentric slots reopened: an ego model explains the view's motion, the slots take what moves independently (approved 20 November; set out before any run)
+
+**Capabilities:** the slots that find and keep the dynamic obstacles as the Go2 sees them. And 1 in the Go2's form:
+the view's motion from the robot's own action.
+
+**Why:**
+- Five egocentric slot attempts failed (P43b-P43e, `track_ego`). A fully visible obstacle is found about 12 points
+  less often than on the top-down toy.
+- On the egocentric toy the view's motion is the dominant, action-explained motion, and the obstacles' own motion is
+  the small residual.
+- The content-geometry paper (STATUS, findings to revisit) finds that predictive objectives give capacity to
+  action-explained factors over independently moving ones. That analogy argues for giving the view's motion its own
+  model, so the slots are left only what moves independently.
+- In the toy the view's motion is exactly minus the robot's executed step. The commanded action equals that step on
+  88% of steps; the rest are at walls or contacts.
+
+**Stages, each set out with its bars before it runs:**
+
+**P51a, the cheap bound: the view's motion from the robot's own action.** The ego model is replaced by the action
+itself: the commanded step, which the model already has, so no labels. If even this does not let the slots hold the
+obstacles, a learned ego latent will not either, and the line moves to a different slot signal (VideoSAUR's motion
+target, or depth).
+- **The one change from P43e:** `ego_from_action`. In the rebuild, the background moves by minus the window's summed
+  actions instead of a matched shift. In the tracker, every slot's forecast moves by minus the action before
+  attention corrects it (P46's compensation, from the action, not from matching).
+- Otherwise P43e's settings: from P38h bounded, carried fine-tuning at lr 4e-5 on the egocentric toy, 2,000 steps,
+  the bench at 1,000 and 2,000. About 55 minutes, as P43e: its failure appeared after step 1,000.
+- **Read:** the egocentric bench's carried measures, obstacles first. Found split fully visible / partly visible
+  (`ego_edges.py`).
+- **Bars:**
+  - **Pass** (the design works on the toy): fully visible found at least 81% (the hard toy's 86.6% less 5), and
+    identity and held at least 74% and 77% (the hard toy's 79% and 82% less 5).
+  - **Progress** (worth stage b even without a pass): found, identity or held at least 3 points above the best
+    egocentric reading (71.7%, 70.2%, 71.5%), none more than 2 below.
+- An inference reading of the same compensation on P38h, untrained, is reported beside it, as P46's was.
+
+**P51b, the learned ego latent** (set out after P51a, only on its pass or progress):
+- A global JEPA latent of each egocentric frame, trained on frames and actions with Slow SVReg's recipe (no
+  stop-gradient, a sliced variance floor, a gated residual predictor, slowness on a few channels).
+- Its predicted view motion replaces the action in P51a.
+- This is the part that carries to the Go2, where the view's motion is not a translation of the action.
+
+**P51c, the JEPA world model on the ego token and the slots** (after b): the ego latent as an extra token beside the
+slots, so the world model forecasts the obstacles in the moving view and the robot's own state together.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
