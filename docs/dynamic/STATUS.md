@@ -5592,3 +5592,34 @@ pixel; with a moving one it resamples it at sub-pixel shifts.
     1.75 px a frame;
   - the model learned all of these with a still camera.
 - Compensating only the forecasts (P46, P51a) did not help. Compensating the input itself has not been tried.
+
+## P55a: registering within a 64 px canvas makes things worse; the path stops by its bar. P52a's slots transfer best (20 November)
+
+**P55a** (PLAN P55: P38h untrained behind registration, `slot_bench score --register`):
+
+| Moving view, carried | Found | Error | Identity | Held 8 | Obstacle count right |
+|---|---|---|---|---|---|
+| P38h, unregistered | 71.7% | 0.45 px | 60.2% | 64.2% | 74.4% |
+| P38h, registered | 61.4% | 0.46 px | 59.1% | 63.7% | 58.8% |
+| P38h, registered, plain floor | 62.7% | 0.45 px | 57.6% | 62.9% | 59.1% |
+
+- Fully visible obstacles by frames since entering the view, found within 1 px: 1-2, 11.4%; 3-5, 33.8%; 6-10,
+  55.0%; 11-30, 69.5%; 31 or more, 69.8%; in view from the start, 65.4%.
+- **The cause, a design flaw:** registering each 10-frame chunk to its first frame inside the same 64 px canvas cuts
+  off what the view has moved onto, up to about 17 px at the leading edge by a chunk's end. That is where obstacles
+  enter.
+- A fair test needs a canvas larger than the view, which means a new input size. **The path stops here, by the bar
+  set before the run.**
+
+**What transfers best: slots trained with a still camera on frames that have the texture** (P52a's step-2,000 slots
+on the moving egocentric view, untrained there):
+
+| Moving view, carried | Found | Error | Identity | Held 8 | Obstacle count right | Settled obstacles within 2 px |
+|---|---|---|---|---|---|---|
+| P38h | 71.7% | 0.45 px | 60.2% | 64.2% | 74.4% | 88-91% |
+| **P52a** | 71.4% | **0.41 px** | **69.3%** | **69.6%** | 72.9% | **92-94%** |
+
+- Training while the camera is still helps under a moving camera (+9 identity, +5 held, sharper); training while it
+  moves hurts.
+- **The first-principles new path, P56:** learn the slots from the robot's own egocentric frames while it stands
+  still, and use them while it moves. It is label-free, since the robot knows from its own actions when it is still.

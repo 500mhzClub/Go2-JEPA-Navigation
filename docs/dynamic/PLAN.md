@@ -4629,6 +4629,36 @@ object dynamics.
    - **Progress:** the obstacles' 8-step forecast in the view at least 0.5 px better than P48's 4.41, with the action
      still worth at least as much.
 
+### P56. Learn the slots while standing still, use them while moving (set out 20 November, 13:00)
+
+**Capabilities:** finding and keeping the dynamic obstacles in the egocentric view, which the egocentric JEPA reads.
+
+**Why** (STATUS):
+- The slot recipe trains well with a still camera and badly with a moving one: seven unregistered fine-tunes, then
+  P55a.
+- Slots trained with a still camera on textured frames transfer to the moving view better than any other: identity
+  69.3% against 60.2%, held 69.6% against 64.2%, error 0.41 against 0.45 px.
+- A robot can make its own still camera by standing still, and it knows when it does from its own actions, with no
+  labels. On the Go2 that is pausing to watch the obstacles move, a natural curriculum.
+
+**The change:**
+- **Data:** the egocentric toy with a policy that stands still in stretches (`pausing`: every 12-30 steps, standing
+  still for the stretch with probability one half, otherwise the interactive policy). Train 2,000 and val 200
+  episodes.
+- **Training:** P38h bounded, fine-tuned on fresh 11-frame windows in which every action is zero (`still_windows`):
+  the egocentric view with a still camera. P38h's own still-camera rebuild, lr 4e-5, 2,000 steps.
+- Unit test: the policy stands still about half the time, in stretches of 12 or more steps, and the view does not
+  move then.
+- **Read:** the egocentric bench on the standard, moving validation set (the interactive policy), carried, and the
+  split by time in view. About 40 minutes.
+
+**Bars:**
+- **Progress:** found, identity or held at least 3 points above the best egocentric reading (71.7%, 70.2%, 71.5%),
+  none more than 2 below.
+- **Pass:** P51's (fully visible found at least 81%, identity at least 74%, held at least 77%).
+- **Beside it:** P52a's transfer (71.4%, 69.3%, 69.6%). Learning on the egocentric view itself should do at least as
+  well as learning on the top-down one.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

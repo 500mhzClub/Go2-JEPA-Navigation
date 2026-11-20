@@ -42,7 +42,7 @@ DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., 
                 carried=False, slot_cost_weight=0., start_from=None, start_allow=(), latent_weight=0.,
                 world_weight=0., world={}, world_lr=3e-4, world_rollout=8, sigreg_weight=.09, sigreg_projections=128,
                 position_weight=0., world_detach=False, position_by_spread=False, frozen_slots=False, world_from=None,
-                world_through='all', world_prior=None, register_input=False,
+                world_through='all', world_prior=None, register_input=False, still_windows=False,
                 log_every=250, checkpoint_every=2000, keep_checkpoints=False, memory_fraction=.5, policy='interactive',
                 model={})
 
@@ -199,6 +199,12 @@ def train(root, out, seed=0, overrides=None):
     frames = torch.from_numpy(frames).to(device)
     actions = torch.from_numpy(labels['actions'].astype(np.float32)).to(device)
     episodes, length = frames.shape[:2]
+    still_starts = None
+    if cfg['still_windows']:                         # P56: the (episode, start) of every window with every action zero
+        still = actions.norm(dim=-1) < 1e-6                                              # (E, T - 1)
+        run = still.unfold(1, cfg['window']-1, 1).all(-1)                                # (E, T - window + 1)
+        still_starts = run.nonzero()
+        print(f'still windows: {len(still_starts)} of {run.numel()} ({len(still_starts)/run.numel():.1%})', flush=True)
     if cfg['start_from'] and not (out/'checkpoint.pt').exists():     # P38k: bind first (a fresh-window run), then carry
         start_from(model, cfg['start_from'], cfg['start_allow'])
     if cfg['world_prior']:                           # P45: a frozen JEPA world model as the tracker's motion prior
@@ -242,7 +248,10 @@ def train(root, out, seed=0, overrides=None):
     starts, at, carried = sweep(length, cfg['window']), None, None      # P38i: the sweep's place and the slots carried
     while step < cfg['steps']:
         g = torch.Generator(device=device).manual_seed(run_seed*10_000_000+step)
-        if not cfg['carried']:
+        if not cfg['carried'] and cfg['still_windows']:   # P56: only windows in which the agent stands still
+            pick = still_starts[torch.randint(0, len(still_starts), (cfg['batch'],), generator=g, device=device)]
+            pixels, acts = windows(frames, actions, pick[:, 0], pick[:, 1], cfg['window'])
+        elif not cfg['carried']:
             e = torch.randint(0, episodes, (cfg['batch'],), generator=g, device=device)
             s = torch.randint(0, length-cfg['window']+1, (cfg['batch'],), generator=g, device=device)
             pixels, acts = windows(frames, actions, e, s, cfg['window'])

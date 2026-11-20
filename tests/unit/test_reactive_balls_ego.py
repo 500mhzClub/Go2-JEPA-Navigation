@@ -115,3 +115,14 @@ def test_registration_holds_static_content_still_and_returns_view_positions():
     assert ((reg[:, 3]-reg[:, 0]).abs().mean(1)[both]).mean() < .02
     assert ((px[:, 3]-px[:, 0]).abs().mean(1)[both]).mean() > .02          # unregistered, they do not
     assert torch.allclose(shifts[0, 3], -torch.from_numpy(steps).float().sum(1)[0])
+
+
+def test_the_pausing_policy_stands_still_in_stretches():
+    rng = np.random.default_rng(7)
+    episode, _ = w.episodes(rng, 20, 100, policy='pausing', hard=True, ego=True)
+    still = np.linalg.norm(episode['actions'], axis=-1) < 1e-9
+    assert .3 < still.mean() < .7
+    runs = [len(r) for row in still for r in ''.join('1' if x else '0' for x in row).split('0') if r]
+    assert max(runs) >= 12
+    moving = ~still
+    assert np.allclose(np.diff(episode['agent_world'], axis=1)[still], 0)    # still means the view does not move

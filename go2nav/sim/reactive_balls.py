@@ -218,7 +218,24 @@ class Confounded:
         return clip_actions(MAX_ACTION*(1-.7*w)*direction+rng.normal(0, .3, (n, 2)))
 
 
-POLICIES = dict(interactive=Interactive, confounded=Confounded)
+class Pausing:
+    """P56: the interactive policy with stretches where the agent stands still. At each of its own segment boundaries
+    (every 12-30 steps) the agent either stands still for the segment (probability one half) or follows the
+    interactive policy, so a still camera's windows occur in the agent's own egocentric view."""
+
+    def __init__(self, rng, batch):
+        self.rng, self.inner = rng, Interactive(rng, batch)
+        self.left, self.still = np.zeros(batch, int), np.zeros(batch, bool)
+
+    def __call__(self, state):
+        n = len(self.left)
+        new = self.left <= 0
+        self.left = np.where(new, self.rng.integers(12, 31, n), self.left)-1
+        self.still = np.where(new, self.rng.random(n) < .5, self.still)
+        return np.where(self.still[:, None], 0., self.inner(state))
+
+
+POLICIES = dict(interactive=Interactive, confounded=Confounded, pausing=Pausing)
 
 
 # -- episodes and exact branches --------------------------------------------------------------------------------------
