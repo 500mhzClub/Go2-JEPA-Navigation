@@ -5836,3 +5836,36 @@ The baseline's setting (P52a's egocentric slots, view frame, 3 frames) trained 3
 - 0.37 px better overall, under the 0.5 px bar, but on every kind of window. The egocentric model was undertrained at
   8,000 steps, as the top-down one was at 2,000.
 - Rounds since P60's step back: P61 (no progress) and P62 (near the bar).
+
+## P50: planning with the learned-slot JEPA fails its bar; the world model's false responses are the leading cause (20 November)
+
+P50 (PLAN P50: P34's task and planner on the hard toy, limit 32 steps, 1,000 tasks):
+
+| Forecaster | Success | Success without contact | Contacts a task |
+|---|---|---|---|
+| Truth (the simulator) | 75.0% | 74.9% | 0.003 |
+| Constant velocity, true positions | 72.3% | 70.9% | 0.032 |
+| Constant velocity, learned slots | 71.6% | 61.0% | 0.374 |
+| **The JEPA (P49), learned slots** | 69.3% | **58.2%** | **0.408** |
+| Bars | | 68.0% or more | 0.374 or fewer |
+
+**It fails, and is a little worse than constant velocity on the same slots,** though it forecasts better (2.73 against
+3.42 px at 8 steps). Both slot-based forecasters have ten times the contacts of the true-position ones: detection
+dominates the outcomes.
+
+**False responses** (`spurious_response.py`): the same history rolled out under the recorded actions and under them
+reversed. At 8 steps:
+
+| | Obstacles far from the agent (true response 0) | Obstacles near it |
+|---|---|---|
+| P49 | median 1.46 px; 90% 6.46 px; 48.6% over 1.5 px | 2.07 px |
+| P49 retrained on the cache | median 1.26 px; 90% 5.03 px; 43.0% over 1.5 px | 1.75 px |
+
+- The world model moves almost every obstacle with the robot's action. By P27's measure that is a false-response
+  rate of 43-49%, and the planner exploits it: it chooses tapes the model wrongly predicts will move obstacles away.
+- **Two causes fit, both measured earlier:**
+  1. The slots do not say which is the agent. Their vectors tell the agent from an obstacle barely above chance, so
+     the model cannot know which slot the action moves.
+  2. The training data's policy heads for obstacles, so the actions are confounded with the obstacles' motion.
+- **Next, P63:** a "me" flag on the slot at the robot's own known position (proprioception, not labels) in the world
+  model's input. Read on false responses, then on planning.
