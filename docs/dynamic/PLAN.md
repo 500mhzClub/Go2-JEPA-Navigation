@@ -4342,6 +4342,18 @@ toy's validation set (`slot_bench score --data outputs/data/reactive_balls_ego`;
   error stays high, and slots may be drawn to the arena's edge or the bars, which move together. That would be the
   measured case for P43c: the rebuild's background gets its own motion.
 
+**P43c (set out at 01:40): the rebuild's background moves too.**
+- **The one change from P43b:** `background_motion=True`. In the moving layers, frame s's background is moved by a
+  global shift before it fills what no slot covers. The shift is matched between frame s's and frame t's own learned
+  features: the best integer shift within 6 px, refined to sub-pixel. Frame t's features fill only the strip
+  entering the view and what s's objects uncover. No action and no labels go in.
+- With a zero shift it reduces exactly to the still-camera rebuild (unit test).
+- Otherwise as P43b: from P38h bounded, carried fine-tuning at lr 4e-5 on the egocentric toy, 2,000 steps, scored by
+  the bench at 1,000 and 2,000.
+- **Progress:** found, identity or held at least 3 points above the better of P43a and P43b, with no measure more
+  than 2 points below it.
+- **Also read:** the shift's own error against the agent's true step, labels for scoring only.
+
 **What followed this set-out (written before P43a):** P38h's slots on this toy as they are, to measure how badly a still-camera rebuild
 fails under ego-motion. Then the rebuild learns the background's own motion: the "nothing" layer moves too, by a
 displacement the model infers (not the action given to it). The JEPA world model's action-conditioning then
