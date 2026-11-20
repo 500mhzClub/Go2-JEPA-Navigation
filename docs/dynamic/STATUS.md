@@ -5561,3 +5561,34 @@ Untrained P38h on the 11-30 and 31+ rows: 78.0% / 88.1% and 78.5% / 90.9%.
   0.49 px) more than it loses objects.
 - With a still camera, training sharpens it (P52a: 0.40 to 0.34 px).
 - Rounds on the egocentric slots since the last step back: P51a and P53 without progress (P52 was the diagnosis).
+
+## P54: resampling blur is not the cause; three egocentric rounds without progress, so a step back (20 November)
+
+Your choice after P53: the resampling-blur test. With a still camera the rebuild copies the background pixel for
+pixel; with a moving one it resamples it at sub-pixel shifts.
+
+**Static content alone**, re-rendered from the labels, moved by the true view shift (`blur_static_only.py`):
+
+| Bilinear resampling, squared error per pixel ([-1, 1] scale) | Gap 1 | Gap 4 | Gap 10 |
+|---|---|---|---|
+| Specks only | 0.00033 | 0.00030 | 0.00038 |
+| Bars only | 0.00022 | 0.00020 | 0.00027 |
+| Arena edge only | 0.00007 | 0.00006 | 0.00008 |
+
+- Pure resampling blur is about 0.0003 per pixel, about 4% of the egocentric rebuild error (0.006-0.007), and it does
+  not grow with the gap. Bicubic is no better, and whole-pixel rounding is worse (`resample_blur.py`).
+- The real frames' error on "static" pixels grows with the gap (0.0004 at gap 1, 0.0095 at gap 10). That came from
+  obstacle neighbourhoods an 8 px mask did not fully cover (`blur_where.py`: 89% of the large errors lie within 8 px
+  of an obstacle). It is not blur.
+- **Refuted.** With P51a and P53, that is three rounds on the egocentric slots without progress since the last step
+  back. Under your rule: first principles, the literature, a new path.
+
+**First principles, from what is now measured:**
+- The same fine-tune sharpens the slots with a still camera (P52a: error 0.40 to 0.34 px, identity +4.8) and blurs
+  them with a moving one (0.45 to 0.49 px). That holds whatever the background model, the free fill or the
+  resampling.
+- What still differs under a moving camera lies inside the slot model, not in the rebuild's background:
+  - every slot's attention, locality window, Carry forecast and mask is computed in coordinates that move about
+    1.75 px a frame;
+  - the model learned all of these with a still camera.
+- Compensating only the forecasts (P46, P51a) did not help. Compensating the input itself has not been tried.
