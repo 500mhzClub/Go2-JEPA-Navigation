@@ -5292,3 +5292,21 @@ With the actions zeroed, the agent-within-reach rows read: agent within reach   
 - The action is now worth 4.0 px at 8 steps (P44: 3.0). The world model predicts the view's shift from the robot's
   action, capability 1 in the Go2's form, more strongly.
 - The egocentric slots are still P43b's step-1,000 ones (found 68.9%, identity 70%), the weak part.
+
+## P47c: the 8,000-step result reproduces on a second seed (20 November)
+
+P47c (PLAN P47c: P47a with seed 1). Read directly, median px:
+
+| | Seed 0 (P47a) | Seed 1 (P47c) | Constant velocity | Hold still |
+|---|---|---|---|---|
+| Obstacles, 1 / 4 / 8 steps | 0.48 / 1.25 / 3.05 | 0.48 / 1.23 / **3.04** | 0.51 / 1.48 / 3.42 | 1.24 / 4.63 / 8.80 |
+| ... straight, 8 steps | 2.08 | 2.06 | 2.11 | 9.19 |
+| ... bouncing, 8 steps (by probe) | 6.32 (2.92) | 6.28 (3.59) | 8.44 | 7.78 |
+| ... the agent within reach, 8 steps | 4.65 | 4.60 | 5.97 | 8.44 |
+| The agent, 8 steps | 0.87 | 0.80 | 11.14 | 9.32 |
+
+**It reproduces:** within 0.01 px at 8 steps, and below constant velocity on both seeds. The JEPA world model on
+learned slots keeps all three capabilities on the hard toy, on two seeds:
+- the agent's motion under its actions (0.80-0.87 px over 8 steps);
+- the obstacles' own motion (matching constant velocity on straight motion, its state carrying bounces);
+- their responses to the agent (4.60-4.65 against constant velocity's 5.97).
