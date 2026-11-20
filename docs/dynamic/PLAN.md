@@ -4659,7 +4659,7 @@ object dynamics.
 - **Beside it:** P52a's transfer (71.4%, 69.3%, 69.6%). Learning on the egocentric view itself should do at least as
   well as learning on the top-down one.
 
-### P57. A diagnosis: is it the frames' sparseness? (set out 20 November, 13:45)
+### P57. A diagnosis: is it the frames' sparseness? (set out 20 November, 13:28)
 
 **Why:** egocentric training degrades the slots even with a still camera (P56). Egocentric frames hold 1.4-1.5
 objects against the top-down 2.9, and over half hold one or none (STATUS).
