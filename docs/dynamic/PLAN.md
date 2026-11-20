@@ -4588,6 +4588,47 @@ loss.**
 **P51c, the JEPA world model on the ego token and the slots** (after b): the ego latent as an extra token beside the
 slots, so the world model forecasts the obstacles in the moving view and the robot's own state together.
 
+### P55. Registered egocentric frames: the slot model sees a still camera (new path after the step back, 20 November; set out before any run)
+
+**Your direction:** iterate as overnight, step back from first principles, and aim at an egocentric JEPA that learns
+object dynamics.
+
+**First principles** (STATUS, P54):
+- The egocentric JEPA world model already works on the slots it is given (P48: 4.41 px at 8 steps, the action worth
+  4 px). The slots are the weak part.
+- The slot recipe trains well with a still camera (P52a) and badly with a moving one, whatever was compensated:
+  the background term (P43c, P43e, P51a), the forecasts (P46), the free fill (P53). Blur is not the cause (P54).
+- Every part of the slot model still works in coordinates that shift each frame. **The classical moving-camera route
+  is to register each frame to the background first, and then treat the camera as still**
+  ([survey, arXiv 2001.05238](https://arxiv.org/abs/2001.05238)). On the Go2 the same step is a homography or a
+  learned flow; its known limit is parallax.
+
+**The method** (`models.registration`):
+- Each window is registered to its first frame by the view's motion from the robot's own actions (minus the summed
+  steps; no labels). In the toy the commanded action equals the executed step on 88% of steps; walls and contacts
+  account for the rest.
+- The slot model is unchanged. Its positions are converted back to each frame's view for the bench and the world
+  model, and a carried state is converted at each window's start.
+- In training, the rebuild's loss is taken only where both frames are covered after registration.
+- Unit tests: static content lines up after registration and not before; the wrapper converts positions and carries
+  state.
+
+**Stages, each with its bars before it runs:**
+
+1. **P55a, at inference** (P38h, untrained on egocentric frames, `slot_bench score --register`; about 5 minutes).
+   - **Progress:** found or identity at least 3 points above untrained without registration (71.7%, 60.2%).
+   - If registration alone does not help, the frames' coordinates are not what the slots lack, and the path stops
+     here.
+2. **P55b, fine-tuned on registered frames** (P52a's carried recipe with `register_input`, from P38h, 2,000 steps,
+   about 40 minutes).
+   - **Pass:** fully visible found at least 81%, identity at least 74%, held at least 77% (P51's bars).
+   - **Progress:** at least 3 points above P55a's reading on found, identity or held, none more than 2 below. The
+     key reading is that, unlike all seven unregistered fine-tunes, training should improve on untrained.
+3. **P55c, the egocentric JEPA on those slots** (P48's world model, 8,000 steps, on P55b's slots behind
+   registration).
+   - **Progress:** the obstacles' 8-step forecast in the view at least 0.5 px better than P48's 4.41, with the action
+     still worth at least as much.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

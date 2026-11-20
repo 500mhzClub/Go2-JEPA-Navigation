@@ -95,3 +95,23 @@ def test_the_speck_variants():
     speckled, _ = w.episodes(np.random.default_rng(3), 3, 5, hard=True, ego=True, specks=40)
     assert plain['specks'].shape == (3, 0, 2) and grey70(plain['frames'])*5 < grey70(speckled['frames'])
     assert (still['frames'][..., 0].astype(int)-still['frames'][..., 1] > 50).any()      # the agent is drawn top-down
+
+
+def test_registration_holds_static_content_still_and_returns_view_positions():
+    import torch
+    from go2nav.models.registration import register, view_shifts
+    rng = np.random.default_rng(5)
+    agent = np.array([[30., 31.]])
+    steps = np.array([[[1.4, -.6], [-2.1, .9], [.7, 1.8]]])                  # the agent's steps between 4 frames
+    path = np.concatenate((agent[:, None], agent[:, None]+np.cumsum(steps, 1)), 1)
+    specks = rng.uniform(0, w.SIZE, (1, w.SPECKS, 2))
+    far = np.full((1, 2, 4), -300.)
+    frames = np.stack([w.render_ego(path[:, t], np.zeros((1, 1, 2)), np.zeros((1, 1), bool), far, specks) for t in range(4)], 1)
+    px = torch.from_numpy(frames).permute(0, 1, 4, 2, 3).float()/127.5-1
+    shifts = view_shifts(torch.from_numpy(steps).float())
+    reg, valid = register(px, shifts)
+    both = (valid[:, 0]*valid[:, 3])[:, 0] > 0
+    # static content lines up with the anchor wherever both frames are covered (bilinear: within the renderer's AA)
+    assert ((reg[:, 3]-reg[:, 0]).abs().mean(1)[both]).mean() < .02
+    assert ((px[:, 3]-px[:, 0]).abs().mean(1)[both]).mean() > .02          # unregistered, they do not
+    assert torch.allclose(shifts[0, 3], -torch.from_numpy(steps).float().sum(1)[0])

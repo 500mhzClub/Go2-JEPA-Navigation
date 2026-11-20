@@ -32,6 +32,7 @@ from torch.nn import functional as F
 from go2nav.data import reactive_balls as data
 from go2nav.models.lewm import SIGReg
 from go2nav.models.object_slots import ObjectSlots, SlotConfig
+from go2nav.models.registration import register, view_shifts
 from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, WorldPrior, raw_world_losses, world_losses
 from go2nav.training.balls import schedule, to_pixels
 
@@ -41,7 +42,7 @@ DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., 
                 carried=False, slot_cost_weight=0., start_from=None, start_allow=(), latent_weight=0.,
                 world_weight=0., world={}, world_lr=3e-4, world_rollout=8, sigreg_weight=.09, sigreg_projections=128,
                 position_weight=0., world_detach=False, position_by_spread=False, frozen_slots=False, world_from=None,
-                world_through='all', world_prior=None,
+                world_through='all', world_prior=None, register_input=False,
                 log_every=250, checkpoint_every=2000, keep_checkpoints=False, memory_fraction=.5, policy='interactive',
                 model={})
 
@@ -116,10 +117,16 @@ def latent_loss(forecast, slots, positions, mass):
 def losses(model, pixels, actions, mask_weight, generator=None, initial=None, boundary_weight=0., sharing_weight=0.,
            both_ways=False, state=None, slot_cost_weight=0., latent_weight=0., world=None, world_weight=0.,
            sigreg=None, sigreg_weight=.09, world_rollout=8, position_weight=0., world_detach=False,
-           position_by_spread=False, frozen_slots=False, world_through='all'):
+           position_by_spread=False, frozen_slots=False, world_through='all', register_input=False):
     """`state` (P38i): the last window's slots, positions and scales, detached; `actions` (B, T, 2) then holds the one
     before each frame. The terms include `carry`, this window's last slots, positions and scales, detached."""
     grad = torch.is_grad_enabled()
+    shifts = None
+    if register_input:                               # P55: the window registered to its first frame (models.registration)
+        shifts = view_shifts((actions if state is None else actions[:, 1:]).float())
+        pixels, reg_valid = register(pixels, shifts)
+        if state is not None:                        # the carried state, in its own frame's view, to the anchor's
+            state = (state[0], state[1]-actions[:, 0].float()[:, None], *state[2:])
     torch.set_grad_enabled(grad and not frozen_slots)          # P42: the slots frozen, only the world model learns (fast)
     out = model(pixels, actions, generator, state=state, initial=initial, predictions=bool(latent_weight))
     slots, positions, attention, mass = out[:4]
@@ -129,7 +136,12 @@ def losses(model, pixels, actions, mask_weight, generator=None, initial=None, bo
         lambda p, m, reverse=False: model.move(p, m, positions, reverse))
     if both_ways:                                   # P38f: t from s and s from t, the mean of the two
         rebuilt, m, back = rebuild_with(pixels, masks, reverse=True)
-        if model.config.drop_entering and getattr(model, 'last_valid', None) is not None:   # P53: only where s reaches
+        if register_input:                           # P55: only where both frames are covered after registration
+            both = reg_valid[:, 1:]*reg_valid[:, :1]
+            def masked(a, b, v):
+                return ((a-b).square()*v).sum()/(v.sum()*a.shape[2]).clamp(min=1)
+            rebuild = (masked(rebuilt, pixels[:, 1:].float(), both)+masked(back, pixels[:, :1].float().expand_as(back), both))/2
+        elif model.config.drop_entering and getattr(model, 'last_valid', None) is not None:   # P53: only where s reaches
             def masked(a, b, v):
                 return ((a-b).square()*v).sum()/(v.sum()*a.shape[2]).clamp(min=1)
             rebuild = (masked(rebuilt, pixels[:, 1:].float(), model.last_valid)
@@ -140,6 +152,8 @@ def losses(model, pixels, actions, mask_weight, generator=None, initial=None, bo
         rebuilt, m = rebuild_with(pixels, masks)
         rebuild = F.mse_loss(rebuilt, pixels[:, 1:].float())
     cover = m.mean()
+    if shifts is not None:                           # P55: positions in each frame's own view from here on
+        positions = positions+shifts[:, :, None]
     terms = dict(rebuild=rebuild, cover=cover, mass=mass, positions=positions,
                  carry=(slots[:, -1].detach(), positions[:, -1].detach(), getattr(model, 'last_scales', None)))
     loss = rebuild+mask_weight*cover
@@ -247,7 +261,7 @@ def train(root, out, seed=0, overrides=None):
                              sigreg=sigreg, sigreg_weight=cfg['sigreg_weight'], world_rollout=cfg['world_rollout'],
                              position_weight=cfg['position_weight'], world_detach=cfg['world_detach'],
                              position_by_spread=cfg['position_by_spread'], frozen_slots=cfg['frozen_slots'],
-                             world_through=cfg['world_through'])
+                             world_through=cfg['world_through'], register_input=cfg['register_input'])
         if cfg['carried']:
             carried = terms['carry']
         optimiser.zero_grad(set_to_none=True)

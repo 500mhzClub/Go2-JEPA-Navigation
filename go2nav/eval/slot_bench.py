@@ -147,7 +147,7 @@ def truth_of(labels, e, t):
             labels['agent'][e[:, None], t])
 
 
-def score(root, slots_path, others=(), name=None):
+def score(root, slots_path, others=(), name=None, registered=False):
     from go2nav.training.object_slots import load
     device = torch.device('cuda')
     torch.cuda.set_per_process_memory_fraction(.3)
@@ -159,7 +159,10 @@ def score(root, slots_path, others=(), name=None):
     t = window_frames(t0)
     truth = truth_of(labels, e, t)
     model = load(slots_path, device)
-    out = dict(data=str(root), slots=str(slots_path), windows=len(e))
+    if registered:                                   # P55: frames registered to the view's motion from the actions
+        from go2nav.models.registration import Registered
+        model = Registered(model)
+    out = dict(data=str(root), slots=str(slots_path), windows=len(e), registered=registered)
     pos, mass = slot_windows(model, frames, actions, e, t0, device)
     out['slots'] = measure(pos, mass >= IN_USE_PX, pos, *truth)
     out['slots']['mass_in_use_px'] = float(mass[mass >= IN_USE_PX].mean()) if (mass >= IN_USE_PX).any() else None
@@ -191,8 +194,9 @@ def main():
     s.add_argument('--slots', required=True)
     s.add_argument('--others', nargs='*', default=[])
     s.add_argument('--name', default=None)
+    s.add_argument('--register', action='store_true', help='P55: register the frames to the view motion from the actions')
     args = parser.parse_args()
-    score(args.data, args.slots, tuple(args.others), args.name)
+    score(args.data, args.slots, tuple(args.others), args.name, args.register)
 
 
 if __name__ == '__main__':

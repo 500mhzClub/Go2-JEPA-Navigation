@@ -761,3 +761,21 @@ def test_the_entering_strip_is_dropped_not_filled():
     assert share[0] > 0 and (share[1:] >= share[:-1]-1e-6).all()          # the strip grows with the gap
     loss, terms = losses(model, pixels, actions, .02, torch.Generator().manual_seed(1), both_ways=True)
     assert torch.isfinite(loss)
+
+
+def test_the_registered_wrapper_converts_positions_and_carries_state():
+    from dataclasses import replace
+    from go2nav.models.registration import Registered, register, view_shifts
+    torch.manual_seed(0)
+    inner = ObjectSlots(replace(SMALL, masks='attention', decoder_kernel=1, scale_locality=True, scale_init_px=4.,
+                                assignment='mesh', rebuild='move', mesh_noise=0.))
+    model = Registered(inner)
+    pixels, actions = window(t=4)
+    a = model(pixels, actions, torch.Generator().manual_seed(1))
+    reg, _ = register(pixels, view_shifts(actions.float()))
+    b = inner(reg, actions, torch.Generator().manual_seed(1))
+    assert torch.allclose(a[1], b[1]+view_shifts(actions.float())[:, :, None], atol=1e-5)
+    state = (a[0][:, -1], a[1][:, -1], model.last_scales)
+    more = torch.cat((actions[:, -1:], actions[:, :2]), 1)                  # the action into the next window, then 2
+    out = model(pixels[:, :3], more, torch.Generator().manual_seed(2), state=state)
+    assert out[1].shape == a[1][:, :3].shape
