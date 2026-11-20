@@ -4435,6 +4435,27 @@ without, at steps 500 and 1,000.
 **Progress:** with the prior, identity or held at least 3 points above the control P42b0 at step 1,000 (82.1%,
 81.8%), with found no more than 2 points below its 79.9%. Also beside P42d's untrained reading (83.7%, 82.4%, 82.1%).
 
+### P47. Strengthening the main result: the JEPA world model trained longer, and a second seed (set out 20 November, 04:50)
+
+**Capabilities:** 3 and 2 on the hard toy (obstacles' own motion and responses), and 1 beside them.
+
+**Why:**
+- P42a round 2 is tonight's main positive result, the JEPA world model on learned slots: obstacles at 4.50 px over
+  8 steps, below constant velocity at bounces and with the agent near.
+- It is still damped on straight motion (4.11 px against constant velocity's 2.11). Its schedule ended at 2,000 steps
+  with the loss still falling (rolled out 0.28, then 0.18).
+- One seed only.
+
+**P47a, longer:** P42a round 2 with `steps=8000`; the one change is the length. Frozen slots, about 20 minutes, then
+the forecast probe.
+- **Progress:** obstacles at 8 steps read directly 0.5 px better overall or on the straight rows, without losing the
+  bounce and agent-near rows' lead over constant velocity.
+
+**P47b, a second seed:** P42a round 2 unchanged, `--seed 1`. The bars as P42a's.
+- It reproduces if it passes and its 8-step obstacle forecast is within 0.5 px of seed 0's 4.50.
+
+Both run together, two GPU processes, about 30 minutes.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
