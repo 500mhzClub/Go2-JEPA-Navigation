@@ -4220,6 +4220,10 @@ velocity's level, and the agent's almost exactly.
   agent-within-reach rows. Matching constant velocity overall while losing to it there would be the predictor
   learning only constant velocity.
 
+**P42a's round 2 (set out at 00:20 after round 1's miss, STATUS):** `carried=true`. The world model learns on slots
+carried through whole episodes (the trainer's sweeps of consecutive 11-frame windows), as they are scored, not on
+fresh windows. One change; the same bars.
+
 **P42b, the JEPA loss into the encoder** (after a P42a pass):
 - The same world model, with the world loss's gradient reaching the slot model (not detached, not frozen; slots at
   lr 4e-5), from P38h's bounded slots and P42a's world model.

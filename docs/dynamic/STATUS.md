@@ -4820,3 +4820,31 @@ for the walls), and its step comes out in px. It is the same information, better
 
 **P41b was stopped at about step 300** (the stop rule). It tested pairing without this conditioning, which the check
 had just shown fails.
+
+## P42a: relative steps in px help the JEPA world model at 1 step, but it learns a damped forecast (20 November)
+
+P42a (PLAN P42: P41a plus `relative`, frozen slots, 2,000 steps at 6.1 steps a second). The forecast-probe test,
+median px at 1 / 4 / 8 steps:
+
+| | Rolled-out state, by probe | Read directly | Current state only | Hold still | Constant velocity |
+|---|---|---|---|---|---|
+| Agent | 1.05 / 2.34 / 4.15 | 0.74 / 2.19 / 3.77 | 1.31 / 4.68 / 8.16 | 1.75 / 5.63 / 9.32 | 1.03 / 4.93 / 11.14 |
+| Obstacles | 0.91 / 2.79 / 6.28 | **0.81** / 3.45 / 7.36 | 1.41 / 4.49 / 8.39 | 1.24 / 4.63 / 8.80 | 0.51 / 1.48 / 3.42 |
+
+**The obstacles at 8 steps by what happens in the window:**
+
+| | Share | Read directly | Rolled-out probe | Current state only | Hold still | Constant velocity |
+|---|---|---|---|---|---|---|
+| Straight and alone | 49% | 7.96 | 6.61 | 8.88 | 9.19 | **2.11** |
+| Bouncing (no agent near) | 14% | 7.84 | **6.20** | 7.58 | 7.78 | 8.44 |
+| The agent within reach | 36% | 6.30 | **5.86** | 7.84 | 8.44 | 5.97 |
+
+**Reading:**
+- It fails the bar (7.36 px against 5.0).
+- It is the first JEPA world model to beat hold still at 1 step for obstacles (0.81 against 1.24), and it improves on
+  P41a by 1.6 px at 8 steps.
+- It barely moves straight-moving obstacles (7.96 against constant velocity's 2.11), so it has learned a damped
+  forecast. On bounces the probe beats constant velocity (6.20 against 8.44).
+- **The suspect:** a mismatch between training and scoring. P42a learns on fresh 11-frame windows, whose slot vectors
+  are newly bound, and is scored on slots carried through whole episodes. The check's B trained on carried slots.
+  Round 2: `carried=true`.
