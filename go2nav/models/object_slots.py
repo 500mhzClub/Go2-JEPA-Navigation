@@ -114,6 +114,9 @@ class SlotConfig:
     cma_alpha: float = 0.        # P38l: competition-modulated aggregation's power (Dual-State Slot Attention's 0.5)
     cma_in_frame: bool = False   # P38l round 2: CMA's damped position kept inside the image, scales about the centre
     state_size: float = 0.       # P39: each slot vector rescaled to this root-mean-square after every update (0: off)
+    background_motion: bool = False  # P43c: the moving layers' background moves too, by a global shift found by matching
+                                     # frame s's features to frame t's (the egocentric toy: the view moves with the agent)
+    background_reach: int = 6    # P43c: px, the largest background shift searched each way
     heads: int = 4
     mlp: int = 256               # the carry block's
     size: int = 64
@@ -458,6 +461,37 @@ class ObjectSlots(nn.Module):
                               at.reshape(b*n*k, h, w, 2), mode='bilinear', padding_mode='zeros', align_corners=False)
         return moved.view(b, n, k, ch, h, w).sum(2)
 
+    def background_shift(self, source, target):
+        """P43c: the global shift (B, 2) px that best carries feature maps `source` (B, C, H, W) onto `target`: the
+        integer shift within `background_reach` with the least mean squared difference over the pixels both cover,
+        refined to sub-pixel by a parabola through its neighbours in x and in y. Without gradient: a fixed geometric
+        operation on the learned features, as the warp itself is."""
+        with torch.no_grad():
+            r = self.config.background_reach
+            b, c, h, w = source.shape
+            padded = F.pad(source, (r+1, r+1, r+1, r+1))
+            ones = F.pad(torch.ones_like(source[:, :1]), (r+1, r+1, r+1, r+1))
+            span = range(-r-1, r+2)
+            cost = torch.empty(b, len(span), len(span), device=source.device)
+            for i, dy in enumerate(span):
+                for j, dx in enumerate(span):        # target(x) against source(x - d)
+                    y0, x0 = r+1-dy, r+1-dx
+                    moved, valid = padded[:, :, y0:y0+h, x0:x0+w], ones[:, :, y0:y0+h, x0:x0+w]
+                    cost[:, i, j] = ((moved-target).square().mean(1, keepdim=True)*valid).sum((1, 2, 3)) \
+                        / valid.sum((1, 2, 3)).clamp(min=1)
+            inner = cost[:, 1:-1, 1:-1].flatten(1)
+            best = inner.argmin(1)
+            iy, ix = best//(2*r+1)+1, best % (2*r+1)+1
+            rows = torch.arange(b, device=source.device)
+            centre = cost[rows, iy, ix]
+
+            def refine(lo, hi):
+                curve = (lo-2*centre+hi).clamp(min=1e-12)
+                return ((lo-hi)/(2*curve)).clamp(-.5, .5)
+            dx = ix.float()-(r+1)+refine(cost[rows, iy, ix-1], cost[rows, iy, ix+1])
+            dy = iy.float()-(r+1)+refine(cost[rows, iy-1, ix], cost[rows, iy+1, ix])
+            return torch.stack((dx, dy), -1)
+
     def move(self, pixels, masks, positions, reverse=False):
         """P38h's rebuilding (option B of docs/REVIEW_2026-11-19.md, moving layers): frame t of each window from its
         frame s (the first) by moving each slot's layer, its share of s times s's features, by its own displacement
@@ -474,16 +508,27 @@ class ObjectSlots(nn.Module):
             own = masks[:, :, 1:].reshape(b, t, k, 1, h, w)
             f = self.features(pixels.flatten(0, 1).float()).unflatten(0, (b, t))
             shift = positions[:, 1:]-positions[:, :1]                                       # (B, T - 1, K, 2)
+            ground = None
+            if self.config.background_motion:            # P43c: the background's own shift from frame s to each t
+                ground = self.background_shift(f[:, :1].expand(-1, t-1, -1, -1, -1).flatten(0, 1),
+                                               f[:, 1:].flatten(0, 1)).unflatten(0, (b, t-1))   # (B, T - 1, 2)
+                self.last_background = ground
 
-            def compose(source_own, source_f, source_m, target_f, by):
+            def compose(source_own, source_f, source_m, target_f, by, ground_by=None):
                 layers = torch.cat((source_own*source_f[:, None], source_own), 2)            # (B', K, C + 1, H, W)
                 moved = self.warp(layers, by)
                 cover = (1-moved[:, :, -1:]).clamp(min=0)
-                return moved[:, :, :-1]+cover*((1-source_m[:, None])*source_f[:, None]+source_m[:, None]*target_f)
+                if ground_by is None:
+                    return moved[:, :, :-1]+cover*((1-source_m[:, None])*source_f[:, None]+source_m[:, None]*target_f)
+                # P43c: frame s's background moved by its shift; frame t's features where nothing of s's lands (what
+                # s's objects uncover, and the strip entering the view)
+                back = self.warp(torch.cat(((1-source_m)*source_f, 1-source_m), 1)[:, None], ground_by[:, :, None])
+                return moved[:, :, :-1]+cover*(back[:, :, :-1]+(1-back[:, :, -1:]).clamp(min=0)*target_f)
 
-            rebuilt = self.decode(compose(own[:, 0], f[:, 0], m[:, 0], f[:, 1:], shift))
+            rebuilt = self.decode(compose(own[:, 0], f[:, 0], m[:, 0], f[:, 1:], shift, ground))
             if not reverse:
                 return rebuilt, m
             back = compose(own[:, 1:].flatten(0, 1), f[:, 1:].flatten(0, 1), m[:, 1:].flatten(0, 1),
-                           f[:, :1].expand(-1, t-1, -1, -1, -1).flatten(0, 1)[:, None], -shift.flatten(0, 1)[:, None])
+                           f[:, :1].expand(-1, t-1, -1, -1, -1).flatten(0, 1)[:, None], -shift.flatten(0, 1)[:, None],
+                           None if ground is None else -ground.flatten(0, 1)[:, None])
             return rebuilt, m, self.decode(back.unflatten(0, (b, t-1))[:, :, 0])

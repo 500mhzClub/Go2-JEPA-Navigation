@@ -625,3 +625,32 @@ def test_the_relative_world_model_reads_steps_in_px_and_starts_as_a_copy():
     assert torch.allclose(d[0, 2, 0], torch.tensor([1.5, -.5, 1.5, -.5]), atol=1e-5)
     assert has[0, 0].sum() == 0 and has[0, 1, 0].tolist() == [1., 0.] and has[0, 2, 0].tolist() == [1., 1.]
     assert torch.allclose(predict_state(world, states, torch.randn(1, 3, 2)), states)       # zero start: a copy
+
+
+def test_the_background_shift_is_found_and_a_still_scene_rebuilds_as_before():
+    from torch.nn import functional as F
+    from dataclasses import replace
+    torch.manual_seed(0)
+    model = ObjectSlots(replace(SMALL, masks='attention', decoder_kernel=1, scale_locality=True, scale_init_px=4.,
+                                assignment='mesh', rebuild='move', background_motion=True, background_reach=4))
+    # a smooth random image, translated by known sub-pixel shifts: the estimate within 0.15 px
+    base = F.avg_pool2d(torch.rand(2, 3, 40, 40), 5, 1, 2)
+    size = SMALL.size
+    for d in (torch.tensor([1.3, -.7]), torch.tensor([-2.4, .45])):
+        at = (grid(size, 'cpu')[None]-d)/size*2-1
+        crop = base[:, :, 12:12+size, 12:12+size]
+        moved = F.grid_sample(base[:, :, 12-0:12+size, 12:12+size], at.view(1, size, size, 2).expand(2, -1, -1, -1),
+                              mode='bilinear', padding_mode='border', align_corners=False)
+        est = model.background_shift(crop, moved)
+        assert torch.allclose(est, d.expand(2, 2), atol=.15), (est, d)
+    # with nothing moving, the background term reduces to today's
+    pixels, actions = window(t=4)
+    still = pixels[:, :1].expand(-1, 4, -1, -1, -1).contiguous()
+    slots, positions, attention, mass = model(still, actions, torch.Generator().manual_seed(1))
+    masks = model.masks(slots, positions, attention)
+    rebuilt, m = model.move(still, masks, positions)
+    assert model.last_background.abs().max() < 1e-4
+    off = ObjectSlots(replace(model.config, background_motion=False))
+    off.load_state_dict(model.state_dict())
+    rebuilt_off, _ = off.move(still, masks, positions)
+    assert torch.allclose(rebuilt, rebuilt_off, atol=1e-5)
