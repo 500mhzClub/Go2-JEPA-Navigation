@@ -5459,3 +5459,19 @@ robot's action). The egocentric bench, carried:
 - So something in training on these frames pulls the slots off the obstacles. Among the differences from the
   top-down toy, the speck texture and the moving view are the prime suspects: P43d's slots went to the specks.
 - **Next, P52:** a two-variant check that separates the two causes before any new slot signal.
+
+## P52's baselines: untrained, the specks cost nothing and the moving view costs about 13 points (20 November)
+
+P38h bounded, untrained, scored by the bench on P52's two variants (carried, whole episodes):
+
+| | Found | Error | Identity | Held 8 | Obstacle count right |
+|---|---|---|---|---|---|
+| The top-down hard toy | 86.6% | 0.39 px | 78.6% | 81.7% | |
+| **A: top-down with the floor specks** | 86.0% | 0.40 px | 78.1% | 81.2% | 74.9% |
+| The egocentric toy (with specks) | 71.7% | 0.45 px | 60.2% | 64.2% | 74.4% |
+| **B: egocentric with a plain floor** | 73.0% | 0.44 px | 63.5% | 65.8% | 76.7% |
+
+- Without training on them, the specks do not hurt the slots; the moving view costs about 13 points of found and
+  15 of identity.
+- P52a and P52b, the fine-tunes, show whether the specks pull the slots during training and whether training on a
+  moving view breaks them.
