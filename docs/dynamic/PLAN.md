@@ -4287,7 +4287,14 @@ from P38h bounded, with the rebuild alone, for 1,000 steps, read at 500 and 1,00
 - `visible` is 0 outside the view;
 - with the agent still, consecutive frames differ only around the obstacles.
 
-**What follows (not yet set out):** P38h's slots on this toy as they are, to measure how badly a still-camera rebuild
+**P43a, a measurement (set out at 00:58):** P38h's bounded slots, unchanged, scored by the bench on the egocentric
+toy's validation set (`slot_bench score --data outputs/data/reactive_balls_ego`; inference only, about 5 minutes).
+- The obstacle measures and the obstacle count are read; the agent's are meaningless here, since it is not drawn.
+- **Expected:** the still-camera rebuild cannot explain a moving background, so slots are drawn to the specks, the
+  edge and the bars, and found falls far below the hard toy's 86.6%. If found stays at 70% or more, the moving layers
+  already cope with ego-motion.
+
+**What followed this set-out (written before P43a):** P38h's slots on this toy as they are, to measure how badly a still-camera rebuild
 fails under ego-motion. Then the rebuild learns the background's own motion: the "nothing" layer moves too, by a
 displacement the model infers (not the action given to it). The JEPA world model's action-conditioning then
 predicts how the view shifts: capability 1 in its Go2 form.
