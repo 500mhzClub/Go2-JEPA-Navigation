@@ -5532,3 +5532,32 @@ P52b (PLAN P52: P43e's fine-tune on the egocentric toy with a plain floor). Carr
 - That points at the rebuild under a moving background. The measured candidate is the free fill of the strip
   entering the view: 13% of each rebuilt frame against 2% with a still camera. P53, which drops that strip from the
   loss, starts now.
+
+## P53: dropping the free-filled strip from the loss does not fix the egocentric fine-tune (20 November)
+
+P53 (PLAN P53: P43e with `drop_entering`). Carried, egocentric:
+
+| | Found | Error | Identity | Held 8 | Obstacle count right (too few) | In use |
+|---|---|---|---|---|---|---|
+| P38h untrained | 71.7% | 0.45 px | 60.2% | 64.2% | 74.4% (20%) | 1.39 |
+| P53, step 1,000 | 68.4% | 0.47 px | 60.5% | 59.5% | 71.4% (14%) | 1.53 |
+| P53, step 2,000 | 61.6% | 0.49 px | 56.0% | 55.2% | 65.3% (23%) | 1.41 |
+
+Fully visible obstacles by frames since entering the view, found within 1 px / within 2 px:
+- 1-2: 39.5% / 47.7%
+- 3-5: 55.6% / 66.5%
+- 6-10: 64.1% / 77.9%
+- 11-30: 69.7% / 88.3%
+- 31 or more: 63.4% / 88.1%
+- since the start: 59.7% / 82.7%
+
+Untrained P38h on the 11-30 and 31+ rows: 78.0% / 88.1% and 78.5% / 90.9%.
+
+**Reading:**
+- It fails its bars and ends below untrained, the seventh egocentric fine-tune to do so. Found at step 1,000 is
+  9 points above P43e's, so the free fill was a small part, not the main cause.
+- **The new clue:** within 2 px the trained slots keep settled obstacles as often as untrained (88% against 88-91%).
+  Within 1 px they do not (63-70% against 78%). Under a moving view, training costs position precision (0.45 to
+  0.49 px) more than it loses objects.
+- With a still camera, training sharpens it (P52a: 0.40 to 0.34 px).
+- Rounds on the egocentric slots since the last step back: P51a and P53 without progress (P52 was the diagnosis).
