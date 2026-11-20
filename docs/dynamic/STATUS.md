@@ -4887,3 +4887,20 @@ median px at 1 / 4 / 8 steps:
 | Carry | 3.3e-2 | 3.7e-1 | 11.2 |
 
 A weight of 0.0197 puts the largest ratio, the slot attention's, at 0.3.
+
+## P42b: the JEPA loss into the encoder degrades the slots; stopped at step 1,000 (20 November)
+
+P42b (PLAN P42: P42a round 2's world model and P38h's bounded slots trained jointly, carried, world weight 0.0197) was
+launched at 00:24 and stopped by hand after its step-1,000 reading (the stop rule).
+
+| Carried (the bars' reading) | Found | Error | Identity | Held 8 | Agent | Obstacle count right |
+|---|---|---|---|---|---|---|
+| Step 500 | 79.6% | 0.43 px | 71.4% | 73.4% | 76.6% | 59.1% |
+| Step 1,000 | 73.9% | 0.45 px | 69.0% | 69.0% | 70.2% | 54.1% |
+| Gate: P38h bounded, inference | 86.6% | 0.39 px | 79% | 82% | 78% | |
+
+- Fresh windows at step 500: found 76.5%, identity 82.6%, held 79.2%.
+- The world loss rose from 0.21 (step 250) to 0.38 (step 1,000) as the slots changed under the world model.
+- **It fails the bars:** found, identity and held are 7-13 points below the gate, and falling.
+- **The confound:** P42b also fine-tunes the slots on carried windows, for the first time since P38i. The control,
+  P42b0, is the same run with the world loss off.

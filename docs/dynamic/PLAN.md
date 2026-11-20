@@ -4234,6 +4234,13 @@ fresh windows. One change; the same bars.
 - Slot checkpoints every 500 steps, read carried by the checker as a second GPU process. The forecast probe runs on
   the final model.
 
+**P42b stopped at step 1,000** (STATUS): found 73.9%, identity 69%, held 69%, slipping.
+
+**P42b0, the control (set out at 00:50):** P42b with `world_weight=0`. The slots are fine-tuned carried at lr 4e-5
+from P38h bounded, with the rebuild alone, for 1,000 steps, read at 500 and 1,000.
+- **If it holds the gate** (within 2 points), the JEPA loss caused P42b's damage.
+- **If it falls as P42b did,** carried fine-tuning did, and the JEPA loss is not yet shown to harm.
+
 **P42b, the JEPA loss into the encoder** (after a P42a pass):
 - The same world model, with the world loss's gradient reaching the slot model (not detached, not frozen; slots at
   lr 4e-5), from P38h's bounded slots and P42a's world model.
