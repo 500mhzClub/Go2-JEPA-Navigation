@@ -5017,3 +5017,18 @@ world-model forecast from frame 3; the hard toy's validation set):
     1. the working two-stage design taken to the egocentric toy;
     2. the JEPA shaping the objects as their tracker's motion prior, trained with it in place (CA-SA's idea);
     3. a latent target for the slots themselves (OCEBO, VideoSAUR), deferred.
+
+## P43c's checks before its run: the GPU matches the CPU, and the moving background halves the egocentric rebuild error untrained (20 November)
+
+`background_device_check.py`: P38h's bounded slots on 4 egocentric training windows of 6 frames, MESH noise off.
+
+| | Background still | Background moved |
+|---|---|---|
+| Rebuild loss (CPU; GPU within 1e-5) | 0.046 | **0.021** |
+| Rebuilt frames, CPU against GPU, largest difference | 0.0020 | 0.0021 |
+| Worst relative gradient difference, CPU against GPU | 2.1% (the Carry) | 1.1% (the Carry) |
+
+- The difference comes from the base model, not from P43c's code.
+- The estimated shift: CPU against GPU within 2e-6 px. Against minus the agent's true step, a median 0.46 px with no
+  labels and no action given.
+- **Untrained, the moving background halves the rebuild error on egocentric frames.**
