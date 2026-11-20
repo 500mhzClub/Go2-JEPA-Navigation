@@ -5434,3 +5434,28 @@ on the hard toy. 86.0% are within 1 px, against 90.4%.
 Obstacles in view from frame 0 do worse than settled later arrivals, so frame 0's binding latches some slots onto
 the wrong things. **If P51a fails, the measured next candidate is re-detection:** unused slots re-drawn so they can
 take entering obstacles, rather than more ego-motion modelling.
+
+## P51a: the view's motion from the action does not let the slots hold the obstacles; fails (20 November)
+
+P51a (PLAN P51: P43e with `ego_from_action`, the rebuild's background and every slot's forecast moved by minus the
+robot's action). The egocentric bench, carried:
+
+| | Found | Error | Identity | Held 8 | Obstacle count right (too few) | In use |
+|---|---|---|---|---|---|---|
+| P51a, step 1,000 | 47.9% | 0.52 px | 51.2% | 51.5% | 47.1% (48%) | 1.08 |
+| P51a, step 2,000 | 44.5% | 0.55 px | 57.8% | 56.7% | 43.6% (53%) | 0.98 |
+| P43a, P38h untrained | **71.7%** | 0.45 px | 60.2% | 64.2% | **74.4%** (20%) | 1.39 |
+
+- Fresh windows, step 2,000: found 29.9%, identity 88.7%, held 76.7%.
+- Fully visible obstacles by frames since entering the view, found within 1 px: 1-2, 21.4%; 3-5, 35.5%; 6-10, 48.6%;
+  11-30, 55.9%; 31 or more, 49.0%; in view from the start, 39.1%. Untrained P38h reads 78.0-78.5% on settled ones.
+- At inference, untrained, the same compensation was roughly neutral (69.1% found).
+
+**Reading:**
+- It fails both bars. Explaining the view's motion from the robot's own action does not let the slots hold the
+  obstacles. By PLAN's terms, a learned ego latent (P51b) will not either, so P51b is not run.
+- **The finding across six attempts** (P43b-P43e, P46, P51a): every fine-tune on egocentric frames makes P38h's slots
+  worse than not training at all, whatever the background model.
+- So something in training on these frames pulls the slots off the obstacles. Among the differences from the
+  top-down toy, the speck texture and the moving view are the prime suspects: P43d's slots went to the specks.
+- **Next, P52:** a two-variant check that separates the two causes before any new slot signal.

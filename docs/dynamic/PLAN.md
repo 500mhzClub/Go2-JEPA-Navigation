@@ -4551,6 +4551,22 @@ target, or depth).
     egocentric reading (71.7%, 70.2%, 71.5%), none more than 2 below.
 - An inference reading of the same compensation on P38h, untrained, is reported beside it, as P46's was.
 
+**P51a closed** (STATUS): found 44.5% at step 2,000, worse than untrained. P51b and P51c are not run.
+
+**P52 (set out at 10:00): which difference breaks egocentric training, the speck texture or the moving view?**
+- Every egocentric fine-tune made the slots worse than none. Two data variants separate the prime suspects, both
+  fine-tuned exactly as P43e (P38h bounded, carried, lr 4e-5, 2,000 steps, the bench at 1,000 and 2,000).
+- **A, still camera with specks:** the top-down hard toy with the egocentric toy's 40 static floor specks drawn under
+  the obstacles. No moving view; the still-camera rebuild (P38h's own).
+- **B, moving camera without specks:** the egocentric toy with a plain floor; the arena's edge and the bars remain.
+  P43e's background model (fitted on the background, chained, refined).
+- **Reading:** each against P38h untrained on the same variant (inference), by the bench's carried measures.
+  - **If A degrades and B does not,** the texture is what pulls the slots. The fix is in what the rebuild rewards
+    for static texture, and the Go2's camera will have texture everywhere.
+  - **If B degrades and A does not,** the moving view is.
+  - **If both,** both.
+- Builds on the CPU (about 2 minutes each); two runs of about 35 minutes, one after the other.
+
 **P51b, the learned ego latent** (set out after P51a, only on its pass or progress):
 - A global JEPA latent of each egocentric frame, trained on frames and actions with Slow SVReg's recipe (no
   stop-gradient, a sliced variance floor, a gated residual predictor, slowness on a few channels).
