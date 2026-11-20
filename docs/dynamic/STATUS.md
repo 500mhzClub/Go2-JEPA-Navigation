@@ -5231,3 +5231,18 @@ carried whole episodes:
   Candidates: VideoSAUR's motion-similarity target, or depth (SAVi++).
 
 Meanwhile the egocentric JEPA world model already works on the slots there are (P44).
+
+## P47b: the JEPA world model on learned slots reproduces on a second seed (20 November)
+
+P47b (PLAN P47: P42a round 2 unchanged, seed 1). Forecast probe, median px, read directly:
+
+| | Seed 0 (P42a round 2) | Seed 1 (P47b) | Constant velocity | Hold still |
+|---|---|---|---|---|
+| Obstacles, 1 / 4 / 8 steps | 0.55 / 1.88 / 4.50 | 0.55 / 1.85 / **4.44** | 0.51 / 1.48 / 3.42 | 1.24 / 4.63 / 8.80 |
+| Obstacles at 8: straight | 4.11 | 3.90 | 2.11 | 9.19 |
+| ... bouncing | 5.67 | 5.56 | 8.44 | 7.78 |
+| ... the agent within reach | 4.91 | 4.86 | 5.97 | 8.44 |
+| The agent, 8 steps | 4.73 | 4.38 | 11.14 | 9.32 |
+
+It reproduces: within 0.06 px at 8 steps (bar 0.5), and below constant velocity at bounces and with the agent near
+on both seeds.
