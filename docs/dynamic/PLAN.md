@@ -4354,6 +4354,21 @@ toy's validation set (`slot_bench score --data outputs/data/reactive_balls_ego`;
   than 2 points below it.
 - **Also read:** the shift's own error against the agent's true step, labels for scoring only.
 
+**P44 (set out at 02:05): the JEPA world model on egocentric slots.**
+- **Capabilities:** 3 and 2, the obstacles' motion and responses as seen from the moving view. And 1 in its Go2 form:
+  in view coordinates an obstacle moves by its own step minus the robot's, so the world model must learn from the
+  action how the view shifts.
+- **The slots:** the best egocentric slot model of P43a-P43c on the bench's carried reading, frozen.
+- **The world model:** P42a round 2's recipe (Q3's predictor, raw slot states, L1, steps in px, slot identity,
+  trained on carried slots, 2,000 steps), on `reactive_balls_ego`.
+- **The reading:** P42a's forecast probe on the egocentric validation set (`DATA=outputs/data/reactive_balls_ego`).
+  Obstacles in view coordinates against hold still, constant velocity in the view, and the current-state probe;
+  split by straight, bouncing and agent within reach. There are no agent rows: it is not drawn.
+- **Bars:** the obstacles' 8-step forecast read directly at least 2 px below the current-state probe, below hold still
+  at 1 step, and below constant velocity in the view on the agent-within-reach rows (where the action moves the
+  view).
+- **A check on capability 1:** the same forecasts with every action zeroed should be clearly worse.
+
 **What followed this set-out (written before P43a):** P38h's slots on this toy as they are, to measure how badly a still-camera rebuild
 fails under ego-motion. Then the rebuild learns the background's own motion: the "nothing" layer moves too, by a
 displacement the model infers (not the action given to it). The JEPA world model's action-conditioning then
