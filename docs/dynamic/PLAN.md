@@ -4530,6 +4530,8 @@ easy toy with a colour detector.
 **Before any JEPA run:**
 - `truth` and `cv` on 200 tasks at limits of 24, 28 and 32 steps. The limit is the one where `truth` most exceeds
   `cv`, as in P34. `slots_cv` is then run at that limit.
+- **Calibrated** (200 tasks, success without contact): limit 24, truth 21.5% and cv 21.0%; 28, 50.0% and 47.5%; 32,
+  72.5% and 66.0%. **The limit is 32**, where truth most exceeds cv (6.5 points). The headroom is modest, as in P34.
 
 **Bars, at the chosen limit on 1,000 tasks:**
 - the JEPA's success without contact at least `slots_cv`'s plus half the gap from `slots_cv` to `truth`;
