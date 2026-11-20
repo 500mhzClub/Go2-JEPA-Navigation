@@ -41,6 +41,7 @@ DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., 
                 carried=False, slot_cost_weight=0., start_from=None, start_allow=(), latent_weight=0.,
                 world_weight=0., world={}, world_lr=3e-4, world_rollout=8, sigreg_weight=.09, sigreg_projections=128,
                 position_weight=0., world_detach=False, position_by_spread=False, frozen_slots=False, world_from=None,
+                world_through='all',
                 log_every=250, checkpoint_every=2000, keep_checkpoints=False, memory_fraction=.5, policy='interactive',
                 model={})
 
@@ -115,7 +116,7 @@ def latent_loss(forecast, slots, positions, mass):
 def losses(model, pixels, actions, mask_weight, generator=None, initial=None, boundary_weight=0., sharing_weight=0.,
            both_ways=False, state=None, slot_cost_weight=0., latent_weight=0., world=None, world_weight=0.,
            sigreg=None, sigreg_weight=.09, world_rollout=8, position_weight=0., world_detach=False,
-           position_by_spread=False, frozen_slots=False):
+           position_by_spread=False, frozen_slots=False, world_through='all'):
     """`state` (P38i): the last window's slots, positions and scales, detached; `actions` (B, T, 2) then holds the one
     before each frame. The terms include `carry`, this window's last slots, positions and scales, detached."""
     grad = torch.is_grad_enabled()
@@ -152,6 +153,8 @@ def losses(model, pixels, actions, mask_weight, generator=None, initial=None, bo
     if world is not None and world_weight:           # P40: the JEPA world model on the slots, trained jointly
         between = actions if state is None else actions[:, 1:]        # the action between each pair of frames
         given = (slots.detach(), positions.detach(), mass.detach()) if world_detach else (slots, positions, mass)
+        if world_through == 'positions':             # P42c: the JEPA loss reaches the slot model only through positions
+            given = (slots.detach(), positions, mass.detach())
         if world.config.raw_slots:                   # SlotFormer's way: the raw slot states, no projector or SIGReg
             terms.update(raw_world_losses(world, *given, between, world_rollout))
             loss = loss+world_weight*terms['world']
@@ -231,7 +234,8 @@ def train(root, out, seed=0, overrides=None):
                              latent_weight=cfg['latent_weight'], world=world, world_weight=cfg['world_weight'],
                              sigreg=sigreg, sigreg_weight=cfg['sigreg_weight'], world_rollout=cfg['world_rollout'],
                              position_weight=cfg['position_weight'], world_detach=cfg['world_detach'],
-                             position_by_spread=cfg['position_by_spread'], frozen_slots=cfg['frozen_slots'])
+                             position_by_spread=cfg['position_by_spread'], frozen_slots=cfg['frozen_slots'],
+                             world_through=cfg['world_through'])
         if cfg['carried']:
             carried = terms['carry']
         optimiser.zero_grad(set_to_none=True)

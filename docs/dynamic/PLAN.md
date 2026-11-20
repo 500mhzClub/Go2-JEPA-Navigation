@@ -4241,6 +4241,19 @@ from P38h bounded, with the rebuild alone, for 1,000 steps, read at 500 and 1,00
 - **If it holds the gate** (within 2 points), the JEPA loss caused P42b's damage.
 - **If it falls as P42b did,** carried fine-tuning did, and the JEPA loss is not yet shown to harm.
 
+**P42b0 closed** (STATUS): carried fine-tuning recovers by step 1,000 (identity 82.1%, held 81.8%), so the JEPA loss
+caused P42b's damage.
+
+**P42c (set out at 01:12):** P42b with `world_through='positions'`. The world loss reaches the slot model only through
+the slot positions; the world model still reads the vectors, detached. The weight is the same (0.0197), so the
+largest ratio to the rebuild falls from 0.3 to 0.17 (slot attention). 1,000 steps, read at 500 and 1,000, then the
+forecast probe.
+- **Its bars at step 1,000,** against the control P42b0: found, identity and held within 2 points; the obstacles'
+  8-step forecast within 0.5 px of P42a round 2's 4.50.
+- **Meaningful progress, the point of the JEPA reaching the encoder:** identity or held at least 3 points above the
+  control, or the obstacle count better, or the forecast's damping on straight motion reduced (P42a round 2: 4.11
+  against constant velocity's 2.11).
+
 **P42b, the JEPA loss into the encoder** (after a P42a pass):
 - The same world model, with the world loss's gradient reaching the slot model (not detached, not frozen; slots at
   lr 4e-5), from P38h's bounded slots and P42a's world model.

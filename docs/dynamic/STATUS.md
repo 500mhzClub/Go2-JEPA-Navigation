@@ -4919,3 +4919,50 @@ launched at 00:24 and stopped by hand after its step-1,000 reading (the stop rul
 - On validation the obstacles are visible 73% of the time (they leave the view). The agent's median step, which
   shifts the whole view, is 1.75 px a frame. Frames checked by eye: the view follows the agent; the arena's edge, the
   specks and the bars move with it; the obstacles move on their own.
+
+## P42b0, the control: carried fine-tuning recovers by step 1,000; the JEPA loss caused P42b's damage (20 November)
+
+P42b0 (PLAN: P42b without the world loss, the same learning-rate schedule to step 1,000):
+
+| Carried | Found | Error | Identity | Held 8 | Agent | Obstacle count right |
+|---|---|---|---|---|---|---|
+| P42b0, step 500 | 79.2% | 0.43 px | 71.1% | 73.6% | 74.4% | 57.7% |
+| **P42b0, step 1,000** | 79.9% | **0.38 px** | **82.1%** | **81.8%** | 78.7% | 59.1% |
+| P42b, step 1,000 | 73.9% | 0.45 px | 69.0% | 69.0% | 70.2% | 54.1% |
+| Gate: P38h bounded | 86.6% | 0.39 px | 79% | 82% | 78% | |
+
+- Fresh windows at step 1,000: found 73.9%, identity 82.7%, held 86.2%.
+- **Carried fine-tuning dips at step 500, as P42b did, then recovers:** identity and held are back at the gate.
+- **The JEPA loss caused P42b's damage:** about 13 points of identity and held by step 1,000. That is round 1 of the
+  joint path without progress.
+
+**Which path** (`p42_gradients.py`, the world loss at weight 1, gradient norms):
+
+| Part | Rebuild | World, total | Through the vectors | Through the positions |
+|---|---|---|---|---|
+| Encoder | 6.6e-2 | 8.2e-1 | 7.5e-1 | 3.1e-1 |
+| Slot attention | 5.8e-2 | 8.8e-1 | 7.3e-1 | 5.1e-1 |
+| Carry | 3.3e-2 | 3.7e-1 | 2.9e-1 | 2.2e-1 |
+
+- Most of the gradient arrives through the slot vectors, which are slot attention's queries: reshaping them to be
+  predictable can unbind.
+- Positions can move only by moving the masks, which the rebuild guards.
+- Hence P42c: the JEPA loss reaches the slot model only through the positions.
+
+## P43a: P38h's still-camera slots on the egocentric toy (20 November)
+
+PLAN P43a: P38h's bounded slots, unchanged, scored on the egocentric toy's validation set (inference only).
+
+| Egocentric toy | Found | Error | Identity | Held 8 | Obstacle count right (too few / too many) | In use a frame |
+|---|---|---|---|---|---|---|
+| Carried, whole episodes | **71.7%** | 0.45 px | 60.2% | 64.2% | 74.4% (20% / 6%) | 1.39 |
+| Fresh windows | 52.3% | 0.48 px | 73.4% | 73.2% | 40.9% (58% / 2%) | 0.93 |
+| For reference: the hard toy, carried | 86.6% | 0.39 px | 79% | 82% | | 2.85 |
+
+- Agent found and the count with the agent read about 0, as expected: the agent is not drawn.
+- **Better than expected:** found stays above PLAN's 70% line, so the moving layers partly cope with ego-motion. The
+  specks are too small to count as in use, and the obstacles stay distinct by size and brightness.
+- **Identity and held fall about 18 points**, and many obstacles go unfound on fresh windows. With the view moving,
+  obstacles leave and re-enter it, and the background no longer rebuilds by being copied.
+- This is the egocentric baseline before any change. The next step on this toy is training the slots on it, as they
+  are, then giving the rebuild's background its own motion.
