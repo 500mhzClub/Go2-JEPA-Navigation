@@ -4354,11 +4354,31 @@ toy's validation set (`slot_bench score --data outputs/data/reactive_balls_ego`;
   than 2 points below it.
 - **Also read:** the shift's own error against the agent's true step, labels for scoring only.
 
+**P43c closed** (STATUS): found 23% at step 2,000. The slots keep the obstacles' centres but their masks shrink to
+about 7 px.
+
+**P43d (set out at 02:47): P38h's recipe from scratch on the egocentric toy, with the moving background.**
+- **The one change from P43c:** trained from scratch with P38h's own schedule (10,000 steps, lr 4e-4, warmup 1,000,
+  fresh 9-frame windows, both ways), not fine-tuned from the still-camera model.
+- With `background_motion` and the bounded state (3.59), as the egocentric rungs and every rung since P40 trained.
+- **Why longer than 45 minutes** (your rule allows it with a stated reason):
+  - P38h itself needed 10,000 steps, and its slots were still forming at steps 4,000-8,000 (in use 4.3 down to 2.4
+    a frame).
+  - Two egocentric fine-tunes of the still-camera model degraded in their second halves (P43b, P43c).
+  - The question is whether the recipe learns egocentric objects when trained on them, which a short run cannot
+    answer.
+  - About 2 to 2.5 hours, overnight, checkpoints every 1,000 steps.
+- **The stop rule applies:** the bench's egocentric reading on checkpoints at 2,000, 4,000 and 6,000 steps. Stop if
+  found and identity are both below P43a's (71.7%, 60%) at step 4,000 and falling.
+- **Progress:** found, identity or held at least 3 points above the best egocentric reading so far (found 71.7%,
+  identity 70.2%, held 71.5%), with none more than 2 points below it.
+
 **P44 (set out at 02:05): the JEPA world model on egocentric slots.**
 - **Capabilities:** 3 and 2, the obstacles' motion and responses as seen from the moving view. And 1 in its Go2 form:
   in view coordinates an obstacle moves by its own step minus the robot's, so the world model must learn from the
   action how the view shifts.
-- **The slots:** the best egocentric slot model of P43a-P43c on the bench's carried reading, frozen.
+- **The slots:** the best egocentric slot model of P43a-P43c on the bench's carried reading, frozen. P43b at step
+  1,000 (identity 70.2%, held 71.5%, found 68.9%), run beside P43d (amendment, 02:47).
 - **The world model:** P42a round 2's recipe (Q3's predictor, raw slot states, L1, steps in px, slot identity,
   trained on carried slots, 2,000 steps), on `reactive_balls_ego`.
 - **The reading:** P42a's forecast probe on the egocentric validation set (`DATA=outputs/data/reactive_balls_ego`).

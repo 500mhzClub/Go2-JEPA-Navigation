@@ -5051,3 +5051,38 @@ egocentric validation set:
   the obstacle count fall.
 - As expected: the still-camera rebuild cannot explain a moving background, so training mostly fights it. P43c, the
   moving background, follows.
+
+## P43c: with a moving background the slots keep the obstacles' centres, but their masks shrink below the ruler; fails (20 November)
+
+P43c (PLAN P43: P43b plus `background_motion`). The bench on the egocentric validation set:
+
+| Carried, whole episodes | Found | Error | Identity | Held 8 | Obstacle count right (too few) | In use a frame |
+|---|---|---|---|---|---|---|
+| P43c, step 1,000 | 69.1% | 0.40 px | 69.6% | 68.7% | 70.5% (27%) | 1.29 |
+| P43c, step 2,000 | **23.0%** | 0.48 px | 67.5% | 62.4% | **6.5%** (93%) | 0.48 |
+| P43b, step 1,000 (still background) | 68.9% | 0.38 px | 70.2% | 71.5% | 67.1% (33%) | 1.21 |
+
+- The rebuild error: 0.0205 at step 250 and 0.015 at step 1,000, against P43b's 0.028.
+- The slots in use fell to 0.32 a frame by step 2,000, and the largest slot to 9.6 px.
+
+**The diagnosis:**
+- **What slots earn in the rebuild** (`slot_incentive.py`):
+
+  | | Rebuild with the slots | Background alone | What the slots earn |
+  |---|---|---|---|
+  | P38h, hard toy | 0.0083 | 0.0477 | 83% |
+  | P38h, egocentric, still | 0.0399 | 0.0627 | 36% |
+  | P38h, egocentric, moving | 0.0183 | 0.0337 | 46% |
+  | P43c final | 0.0145 | 0.0289 | 50% |
+
+- **Where the slots are** (`in_use_ruler.py`): a slot sits within 1 px of 81% of P43c's visible obstacles, but its
+  median mass is 6.7 px (P43b's 21.4; a disc is about 28). At a 5 px ruler, for diagnosis only, found is 63%.
+- **Full discs in place of P43c's own masks** (`full_disc_masks.py`) raise its rebuild error 9%. On the hard toy they
+  cost P38h 4%, and P43b 1%. The trained model prefers its shrunken masks, which is partly co-adaptation.
+- **When it happened:** between steps 1,000 and 2,000, as the learning rate decayed. At step 1,000 P43c matched P43b.
+
+**Reading:**
+- It fails: found and the count collapse at the bench's ruler.
+- The moving background is right for the rebuild (it halves its error, and slots earn more with it), but fine-tuning
+  a still-camera model drifts. Two egocentric fine-tunes (P43b, P43c) degraded in their second half.
+- P38h itself needed 10,000 steps from scratch. Next: P38h's recipe from scratch on the egocentric toy (P43d).
