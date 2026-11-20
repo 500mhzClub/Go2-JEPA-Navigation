@@ -4247,6 +4247,44 @@ fresh windows. One change; the same bars.
   track jumps), with the rest held.
 - The run: 45 minutes, about 4,000 steps; the stop rule applies.
 
+### P43. The egocentric toy: the bridge to the Go2 (set out 20 November, 00:40; built on the CPU beside the GPU rungs)
+
+**Why:**
+- On the Go2 the camera moves with the robot and the robot is not in view.
+- Our slots learn from motion with a rebuild that assumes a still camera: whatever did not move is copied from
+  frame s.
+- On an egocentric camera every static thing moves with the robot's own motion. The model must then find the
+  dynamic obstacles as what moves differently from that.
+- Your direction: "the toy is a fast iteration test bed" for the egocentric Go2.
+
+**The world:** P33's hard toy, unchanged: the same physics, policy, kinds, reactions, 1-3 identical obstacles and
+2 bars. Only the rendering changes:
+- **The view is 64 x 64 centred on the agent,** at sub-pixel precision, and the agent is not drawn.
+- **Outside the arena** (beyond its walls) is drawn in its own shade, so the walls are visible as an edge that moves
+  with the agent.
+- **The floor has static specks:** 40 small dim discs (radius 1, grey 70) at fixed places in the world, drawn per
+  episode. Every part of the view therefore shows the ego-motion, as texture does on a real camera.
+- The bars stay static in the world; the obstacles keep their colour (grey 200).
+- **Labels, for scoring only:**
+  - `obstacle` in view coordinates, so the bench and probes run unchanged;
+  - `visible`: inside the view and not under a bar;
+  - `agent`: the view centre;
+  - `agent_world` and `obstacle_world` beside them.
+- Its own seeds; `outputs/data/reactive_balls_ego`; train 2,000, val 200.
+
+**Bars for the data, before any model sees it** (unit tests):
+- a static speck's view position moves by exactly minus the agent's actual step;
+- the agent's disc is not drawn (the view centre holds no red);
+- an obstacle's drawn centre of mass matches its view label to within 0.05 px when fully in view and clear of bars
+  and specks;
+- `visible` is 0 outside the view;
+- with the agent still, consecutive frames differ only around the obstacles.
+
+**What follows (not yet set out):** P38h's slots on this toy as they are, to measure how badly a still-camera rebuild
+fails under ego-motion. Then the rebuild learns the background's own motion: the "nothing" layer moves too, by a
+displacement the model infers (not the action given to it). The JEPA world model's action-conditioning then
+predicts how the view shifts: capability 1 in its Go2 form.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
