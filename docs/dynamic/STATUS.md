@@ -5397,3 +5397,40 @@ use at consecutive frames):
 2. **Route 4 for the JEPA shaping the slots,** the paper's recipe in place of stop-gradient targets. Worth a rung only
    if a later failure shows its signature.
 3. **The paper's ego-state latent** (P51b) as the robot's own state for planning on the Go2.
+
+## The egocentric gap taken apart (20 November, while P51a runs; P38h's slots, carried, untrained there)
+
+**Compensating the forecasts from the action, at inference** (`ego_action_inference.py`): found 71.7% to 69.1%,
+identity 60.2% to 60.4%, held 64.2% to 65.6%. Roughly neutral, like P46's matched compensation, so the tracker is
+not losing obstacles because of the camera's steps.
+
+**Wider rulers** (`ruler_check.py`, diagnosis only; the bars keep 1 px):
+
+| Carried | Found at 1 / 1.5 / 2 px | Identity at 1 / 1.5 / 2 px | Held 8 at 1 / 1.5 / 2 px |
+|---|---|---|---|
+| Hard toy | 86.6 / 94.4 / 95.4% | 78.6 / 87.4 / 95.4% | 81.7 / 89.0 / 93.4% |
+| Egocentric | 71.7 / 81.4 / 83.0% | 60.2 / 73.7 / 87.2% | 64.2 / 75.9 / 84.5% |
+
+On fully visible obstacles with a slot within 3 px, the slot's error is a median 0.46 px egocentric against 0.36 px
+on the hard toy. 86.0% are within 1 px, against 90.4%.
+
+**By how long the obstacle has been in view** (`entering_objects.py`, fully visible, egocentric):
+
+| Frames since it entered the view | Share | Found within 1 px | Within 2 px |
+|---|---|---|---|
+| 1-2 | 1% | 37.0% | 42.3% |
+| 3-5 | 5% | 59.1% | 65.9% |
+| 6-10 | 9% | 69.2% | 79.2% |
+| 11-30 | 26% | 78.0% | 88.1% |
+| 31 or more | 23% | 78.5% | 90.9% |
+| In view since the episode's start | 36% | 72.9% | 84.4% |
+
+**The gap has three measured parts:**
+1. **Slow pickup of entering obstacles**, about 10 frames to the settled rate. The hard toy never tests this: its
+   obstacles never leave the arena. On the Go2, things enter the view all the time.
+2. **Noisier positions,** about 0.1 px.
+3. **A residual on settled obstacles:** 78-79% found against 86.6%.
+
+Obstacles in view from frame 0 do worse than settled later arrivals, so frame 0's binding latches some slots onto
+the wrong things. **If P51a fails, the measured next candidate is re-detection:** unused slots re-drawn so they can
+take entering obstacles, rather than more ego-motion modelling.
