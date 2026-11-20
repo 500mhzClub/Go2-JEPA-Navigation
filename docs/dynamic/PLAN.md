@@ -4357,7 +4357,7 @@ toy's validation set (`slot_bench score --data outputs/data/reactive_balls_ego`;
 **P43c closed** (STATUS): found 23% at step 2,000. The slots keep the obstacles' centres but their masks shrink to
 about 7 px.
 
-**P43d (set out at 02:47): P38h's recipe from scratch on the egocentric toy, with the moving background.**
+**P43d (set out at 02:32): P38h's recipe from scratch on the egocentric toy, with the moving background.**
 - **The one change from P43c:** trained from scratch with P38h's own schedule (10,000 steps, lr 4e-4, warmup 1,000,
   fresh 9-frame windows, both ways), not fine-tuned from the still-camera model.
 - With `background_motion` and the bounded state (3.59), as the egocentric rungs and every rung since P40 trained.
