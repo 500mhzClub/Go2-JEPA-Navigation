@@ -84,3 +84,14 @@ def test_with_the_agent_still_only_the_obstacles_change():
         for xy in np.concatenate((before[b], after[b])):
             near |= np.hypot(xs-xy[0], ys-xy[1]) < 5
         assert not (changed & ~near).any()
+
+
+def test_the_speck_variants():
+    rng = np.random.default_rng(3)
+    still, _ = w.episodes(rng, 3, 5, hard=True, specks=40)              # P52 A: top-down with specks
+    plain, _ = w.episodes(np.random.default_rng(3), 3, 5, hard=True, ego=True, specks=0)   # P52 B: egocentric, plain floor
+    grey70 = lambda f: (np.abs(f.astype(int)-70).max(-1) < 3).sum()
+    assert grey70(still['frames']) > 100 and 'specks' not in still
+    speckled, _ = w.episodes(np.random.default_rng(3), 3, 5, hard=True, ego=True, specks=40)
+    assert plain['specks'].shape == (3, 0, 2) and grey70(plain['frames'])*5 < grey70(speckled['frames'])
+    assert (still['frames'][..., 0].astype(int)-still['frames'][..., 1] > 50).any()      # the agent is drawn top-down

@@ -127,7 +127,7 @@ def occluded(occluders):
     return mask
 
 
-def render(agent, obstacle, kinds=None, active=None, occluders=None, colour=None):
+def render(agent, obstacle, kinds=None, active=None, occluders=None, colour=None, specks=None):
     """Frames (B, 64, 64, 3) uint8: the obstacles in order, then the agent over them; each disc covers a pixel by
     clip(radius + 1/2 - distance, 0, 1). With `kinds` (B, K), T1: a ring of width 1 at RING_RADIUS in the kind's
     colour, drawn under its disc (INDIFFERENT has none). The hard variant (P33): only `active` obstacles (B, K) are
@@ -137,6 +137,11 @@ def render(agent, obstacle, kinds=None, active=None, occluders=None, colour=None
 
     def distances(xy):
         return np.hypot(centres[None, None, :]-xy[:, 0, None, None], centres[None, :, None]-xy[:, 1, None, None])
+
+    if specks is not None:                   # P52: the egocentric toy's static floor specks, on the top-down view
+        for k in range(specks.shape[1]):
+            a = np.clip(SPECK_RADIUS+.5-distances(specks[:, k]), 0., 1.)[..., None]
+            frame = a*SPECK+(1-a)*frame
 
     for k in range(obstacle.shape[1]):
         d = distances(obstacle[:, k])
@@ -334,7 +339,7 @@ def visible(obstacle, occluders):
 
 
 def episodes(rng, batch, frames, policy='interactive', moments=0, branch_frames=False, hard=False, obstacles=K,
-             counts=(1, K), ego=False):
+             counts=(1, K), ego=False, specks=None):
     """`batch` episodes of `frames` frames under a policy, with `moments` branch moments each. `obstacles` and
     `counts` (the hard variant's): the obstacle slots and the range that exist (P38's held-out set: 5 and 4-5).
 
@@ -366,7 +371,7 @@ def episodes(rng, batch, frames, policy='interactive', moments=0, branch_frames=
     shape = (batch, frames, SIZE, SIZE, 3)
     if ego:                                  # P43: the hard toy seen from the agent, which is not drawn
         live, cover = np.repeat(state.active, frames, 0), np.repeat(bars, frames, 0)
-        floor = rng.uniform(0, SIZE, (batch, SPECKS, 2))
+        floor = rng.uniform(0, SIZE, (batch, SPECKS if specks is None else specks, 2))   # P52: `specks` may be 0
         agent_w, obstacle_w = flat(ep['agent']), flat(ep['obstacle'])
         images = render_ego(agent_w, obstacle_w, live, cover, np.repeat(floor, frames, 0)).reshape(shape)
         shift = view_shift(ep['agent'])                                                       # (B, T, 2)
@@ -378,7 +383,9 @@ def episodes(rng, batch, frames, policy='interactive', moments=0, branch_frames=
                        **extra, **{k: v.astype(np.float32) if v.dtype == np.float64 else v for k, v in ep.items()})
     elif hard:                               # P33: one colour, absent obstacles undrawn, bars over the obstacles
         live, cover = np.repeat(state.active, frames, 0), np.repeat(bars, frames, 0)
-        images = render(flat(ep['agent']), flat(ep['obstacle']), active=live, occluders=cover, colour=SAME).reshape(shape)
+        floor = rng.uniform(0, SIZE, (batch, specks, 2)) if specks else None              # P52: specks, still camera
+        images = render(flat(ep['agent']), flat(ep['obstacle']), active=live, occluders=cover, colour=SAME,
+                        specks=None if floor is None else np.repeat(floor, frames, 0)).reshape(shape)
         extra = dict(active=state.active, bars=bars.astype(np.float32),
                      visible=visible(flat(ep['obstacle']), cover).reshape(batch, frames, obstacles).astype(np.float32))
         episode = dict(frames=images, actions=np.stack(actions, 1).astype(np.float32), kind=state.kind.astype(np.int8),
