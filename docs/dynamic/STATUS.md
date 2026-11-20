@@ -5246,3 +5246,30 @@ P47b (PLAN P47: P42a round 2 unchanged, seed 1). Forecast probe, median px, read
 
 It reproduces: within 0.06 px at 8 steps (bar 0.5), and below constant velocity at bounces and with the agent near
 on both seeds.
+
+## P47a: trained 8,000 steps, the JEPA world model beats constant velocity on the obstacles (20 November)
+
+P47a (PLAN P47: P42a round 2 with `steps=8000`; frozen slots, 05:05). Forecast probe, median px at 1 / 4 / 8 steps:
+
+| | Read directly | Rolled-out state, by probe | Current state only | Hold still | Constant velocity |
+|---|---|---|---|---|---|
+| Obstacles | **0.48 / 1.25 / 3.05** | 0.63 / 1.37 / 2.95 | 1.43 / 4.46 / 8.36 | 1.24 / 4.63 / 8.80 | 0.51 / 1.48 / 3.42 |
+| Agent | **0.47 / 0.62 / 0.87** | 0.63 / 0.74 / 0.98 | 1.34 / 4.68 / 8.09 | 1.75 / 5.63 / 9.32 | 1.03 / 4.93 / 11.14 |
+
+**The obstacles at 8 steps:**
+
+| | Share | Read directly | By probe | Constant velocity | Hold still | P42a round 2 (2,000 steps), read directly |
+|---|---|---|---|---|---|---|
+| Straight and alone | 49% | **2.08** | 2.25 | 2.11 | 9.19 | 4.11 |
+| Bouncing (no agent near) | 14% | 6.32 | **2.92** | 8.44 | 7.78 | 5.67 |
+| The agent within reach | 36% | **4.65** | **4.26** | 5.97 | 8.44 | 4.91 |
+
+**Reading:**
+- **Meaningful progress**, on PLAN's terms: overall 4.50 to 3.05 px, straight 4.11 to 2.08.
+- The JEPA world model on learned slots now beats constant velocity on the obstacles overall (3.05 against 3.42),
+  matches it on straight motion, and beats it with the agent near (4.65 against 5.97).
+- At bounces the rolled-out state carries the bounce (probe 2.92 against constant velocity's 8.44), but the position
+  read directly from it lags (6.32). The predicted state's position part lags its vector part at the walls.
+- **The agent's motion under its actions is learned almost exactly:** 0.87 px over 8 steps.
+- The 2,000-step schedule was cutting the learning short. All three capabilities are now shown on learned slots, on
+  one seed at 8,000 steps (P47b reproduced the 2,000-step result).

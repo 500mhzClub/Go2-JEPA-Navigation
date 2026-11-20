@@ -4456,6 +4456,19 @@ the forecast probe.
 
 Both run together, two GPU processes, about 30 minutes.
 
+### P48. The egocentric JEPA world model trained longer (set out 20 November, 05:10)
+
+**Capabilities:** 3 and 2 in the moving view, and 1 in the Go2's form (the view's shift with the action).
+
+**Why:** P47a showed that the 2,000-step schedule cut learning short (obstacles 4.50 to 3.05 px at 8,000 steps). P44,
+the egocentric world model, used the same 2,000 steps.
+
+**The one change from P44:** `steps=8000`. P43b's step-1,000 egocentric slots, frozen; then the forecast probe with
+the true actions and with them zeroed. About 42 minutes.
+
+**Progress:** the obstacles' 8-step forecast read directly at least 0.5 px better than P44's 5.19, with the gap to
+the zeroed-action forecast kept or widened.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
