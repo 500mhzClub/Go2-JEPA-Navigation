@@ -4790,3 +4790,33 @@ only to sort the slots). On 6,388 obstacle-slot steps (true speed median 1.20 px
 - So a predictor must compute velocity from the slot's own position history. In Q3's predictor that history is 2
   numbers in a 66-wide input, beside 64 vector elements that change from frame to frame far more than position does
   (a 1.2 px step is 0.019 in its input units).
+
+## The cause found: the predictors could not read position differences at their inputs' scale (20 November, 00:00)
+
+**The relative-history check** (PLAN P41; `pairing_check.py`, `MODELS=B REL=1 LOSS=l1`). The per-slot model B, with
+pairing built in, reads its position history relative to its current position in px (the current position kept,
+for the walls), and its step comes out in px. It is the same information, better conditioned. Median px at
+1 / 4 / 8 steps, read directly:
+
+| | Obstacles | Agent |
+|---|---|---|
+| **B, relative history** | **0.51 / 1.54 / 3.75** | **0.54 / 0.75 / 1.01** |
+| B, relative history, with the slot's vector and masses | 0.50 / 1.51 / 3.79 | 0.55 / 0.87 / 1.30 |
+| B, absolute positions (P40f) | 0.81 / 3.23 / 6.81 | 0.77 / 2.38 / 4.05 |
+| B, absolute positions with the vector and masses | 1.31 / 4.55 / 8.18 | 0.68 / 1.80 / 3.08 |
+| Hold still | 1.24 / 4.63 / 8.80 | 1.75 / 5.63 / 9.32 |
+| Constant velocity | 0.51 / 1.48 / 3.42 | 1.03 / 4.93 / 11.14 |
+
+**What this shows:**
+- **Conditioning was the cause** of every miss since P40. A 1.2 px step was 0.019 in the inputs' units, beside
+  inputs of order 1. Seen in px relative to the slot's current position, the obstacles' motion is learned to
+  constant velocity's level.
+- The agent's response to the action, at 1.01 px over 8 steps, is learned nearly exactly. B tells the agent from the
+  obstacles by how its own steps follow the actions, even without the vector.
+- **Meaningful progress** (the ledger): obstacles at 8 steps, 3.75 px against the best before of 6.81 (8.10 on full
+  slot states). The new path's count resets.
+- The remaining aim is to beat constant velocity where it is wrong: at bounces and when the agent is within reach.
+  Matching it is not the goal.
+
+**P41b was stopped at about step 300** (the stop rule). It tested pairing without this conditioning, which the check
+had just shown fails.

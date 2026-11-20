@@ -55,6 +55,8 @@ class SlotWorldConfig:
     loss: str = 'squared'         # P41: 'l1' (V-JEPA's): squared error made damped forecasts best even on obstacle slots
     own_history: bool = False     # P41b: OCVP's split in one attention: a slot sees its own history and, within a frame,
                                   # every slot; never another slot's past. Pairing is built in, so no slot index is needed
+    relative: bool = False        # P42: each token also reads its slot's last two steps in px (translation equivariance),
+                                  # and the position step comes out in px: a 1.2 px step was 0.019 in the inputs' units
 
     def to_dict(self):
         return asdict(self)
@@ -107,7 +109,7 @@ class SlotWorldModel(nn.Module):
         nn.init.zeros_(self.pred_proj.net[-1].bias)
         self.head = nn.Sequential(nn.Linear(c.latent, 256), nn.GELU(), nn.Linear(256, 2))
         if c.raw_slots:                                              # SlotFormer's way: linear in and out of the predictor
-            self.state_in = nn.Linear(c.slot_dim+2, c.latent)
+            self.state_in = nn.Linear(c.slot_dim+2+(6 if c.relative else 0), c.latent)
             self.state_out = nn.Linear(c.latent, c.slot_dim+2)
             nn.init.zeros_(self.state_out.weight)                     # residual: starts as a copy
             nn.init.zeros_(self.state_out.bias)
@@ -149,10 +151,29 @@ def slot_state(world, slots, positions):
     return torch.cat((slots, positions/world.config.size), -1)
 
 
+def steps_px(world, states):
+    """P42: each frame's last two steps of its slot's position in px, (B, T, K, 4), and whether each exists (B, T, K, 2):
+    frames at a window's start lack them."""
+    u = states[..., -2:]*world.config.size
+    d1 = torch.zeros_like(u)
+    d1[:, 1:] = u[:, 1:]-u[:, :-1]
+    d2 = torch.zeros_like(u)
+    d2[:, 2:] = u[:, 1:-1]-u[:, :-2]
+    has = torch.zeros(u.shape[:-1]+(2,), device=u.device, dtype=u.dtype)
+    has[:, 1:, :, 0], has[:, 2:, :, 1] = 1., 1.
+    return torch.cat((d1, d2), -1), has
+
+
 def predict_state(world, states, actions):
-    """Raw slot states (B, T, K, D + 2) and actions (B, T, 2) to the next states at every position, residual."""
-    out = world.predictor(world.state_in(states), world.action_encoder(actions))
-    return states+world.state_out(out)
+    """Raw slot states (B, T, K, D + 2) and actions (B, T, 2) to the next states at every position, residual. With
+    `relative` (P42) the inputs add the last two steps in px and the position step comes out in px."""
+    x = states
+    if world.config.relative:
+        x = torch.cat((states, *steps_px(world, states)), -1)
+    step = world.state_out(world.predictor(world.state_in(x), world.action_encoder(actions)))
+    if world.config.relative:
+        step = torch.cat((step[..., :-2], step[..., -2:]/world.config.size), -1)
+    return states+step
 
 
 def rollout_state(world, states, actions, steps):

@@ -4186,8 +4186,52 @@ current position kept, for the walls), and its step out in pixels. The same info
   predictor must then see each slot's history relative to where the slot is now, in pixels.
 - **If not,** conditioning is not the cause.
 
+**Closed 00:05, 20 November** (STATUS):
+- P41a missed (obstacles 8.97 px).
+- P41b was stopped at about step 300, its answer already clear.
+- The relative-history check found the cause: conditioning. B reached 3.75 px for obstacles and 1.01 for the agent.
+
 **After a pass:** the JEPA loss back into the encoder (joint training, not detached, the rebuild as the anchor) with
 the winning predictor and loss, read on the slot bars, obstacles first, and on the forecasts.
+
+### P42. The JEPA world model with each slot's steps in px, then trained jointly (overnight, 20 November; set out before the runs)
+
+**Capabilities tested:** 3, how obstacles move on their own; 1, the action's effect on the agent, reported beside;
+2, obstacles' responses, read in the "agent within reach" rows.
+
+**Why:** the relative-history check (STATUS, 00:00). The predictors could not read position differences at their
+inputs' scale. In px, relative to the slot's own position, a simple model learns the obstacles' motion to constant
+velocity's level, and the agent's almost exactly.
+
+**P42a, the world model alone** (a quick test):
+- **The one change from P41a:** `relative=True`. Each token also reads its slot's last two steps in px, with flags
+  where a window's start lacks them, and the position step comes out in px.
+- Everything else as P41a: Q3's predictor, the slot identity on, the full slot states, L1, P38h's frozen bounded
+  slots, 2,000 steps.
+- `frozen_slots` runs the slot model without gradients. It is the same computation for the world model, just faster.
+- The code: unit test `test_the_relative_world_model_reads_steps_in_px_and_starts_as_a_copy`; the GPU matches the CPU
+  (worst gradient difference 6e-7).
+- **The reading:** the forecast-probe test. New in it, a breakdown of the obstacles at 8 steps by what happens in the
+  window: straight and alone, bouncing (no agent near), or the agent within reach (12 px).
+
+**P42a's bars** (obstacles, read directly):
+- **Pass:** 5.0 px or less at 8 steps, at least 2 px below the current-state probe, and below hold still at 1 step.
+- **Beyond constant velocity** (reported now, the aim of later rungs): below it on the bouncing rows and on the
+  agent-within-reach rows. Matching constant velocity overall while losing to it there would be the predictor
+  learning only constant velocity.
+
+**P42b, the JEPA loss into the encoder** (after a P42a pass):
+- The same world model, with the world loss's gradient reaching the slot model (not detached, not frozen; slots at
+  lr 4e-5), from P38h's bounded slots and P42a's world model.
+- The world weight is set before the run by measured gradients: the world loss's gradient into each part of the slot
+  model at most 0.3 times the rebuild's. In P40, SIGReg at 0.78 times the rebuild's in the Carry came with the damage.
+- **The bars,** read at every 500 steps, carried:
+  - the slot bars, obstacles first: found, error, identity, held 8 and the obstacle count. None falls more than
+    2 points below P38h bounded at inference (86.6%, 0.39 px, 79%, 82%; the obstacle count read at the start).
+  - the forecasts hold P42a's level (obstacles at 8 steps within 0.5 px).
+- **Meaningful progress:** identity or held 8 up by 3 points or more, or the obstacle forecast's tails down (fewer
+  track jumps), with the rest held.
+- The run: 45 minutes, about 4,000 steps; the stop rule applies.
 
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 

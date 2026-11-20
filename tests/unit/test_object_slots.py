@@ -612,3 +612,16 @@ def test_the_own_history_predictor_never_reads_another_slots_past():
     assert not torch.allclose(a[:, 2, 0], predict_state(world, moved, actions)[:, 2, 0])
     terms = raw_world_losses(world, torch.randn(2, 6, 3, 4), torch.rand(2, 6, 3, 2)*64, torch.rand(2, 6, 3), torch.randn(2, 5, 2), 3)
     assert torch.isfinite(terms['world'])
+
+
+def test_the_relative_world_model_reads_steps_in_px_and_starts_as_a_copy():
+    from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, predict_state, steps_px
+    torch.manual_seed(0)
+    world = SlotWorldModel(SlotWorldConfig(slot_dim=4, slots=2, width=16, latent=16, hidden=16, history=3, depth=1,
+                                           heads=2, head_dim=8, mlp=16, raw_slots=True, relative=True, loss='l1'))
+    states = torch.randn(1, 3, 2, 6)
+    states[..., -2:] = torch.tensor([10., 20.])/64+torch.arange(3.)[None, :, None, None]*torch.tensor([1.5, -.5])/64
+    d, has = steps_px(world, states)
+    assert torch.allclose(d[0, 2, 0], torch.tensor([1.5, -.5, 1.5, -.5]), atol=1e-5)
+    assert has[0, 0].sum() == 0 and has[0, 1, 0].tolist() == [1., 0.] and has[0, 2, 0].tolist() == [1., 1.]
+    assert torch.allclose(predict_state(world, states, torch.randn(1, 3, 2)), states)       # zero start: a copy
