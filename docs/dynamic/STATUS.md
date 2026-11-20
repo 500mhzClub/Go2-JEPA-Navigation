@@ -5681,3 +5681,43 @@ sparse and dense, with each background model (P43b-P43e, P46, P51a, P52b, P53, P
 - **Left open, with these negative results and diagnostics:** learning the slots on egocentric frames themselves.
   Suspects not yet separated: the region beyond the arena's edge, objects cut by the view's edge, and the agent not
   being drawn.
+
+## P58: better-tracking slots do not improve the egocentric JEPA's forecasts; the world-model harness made fast (20 November)
+
+**P58** (PLAN P58: P48's egocentric world model on P52a's slots, 8,000 steps). Obstacles in the moving view, read
+directly, median px at 1 / 4 / 8 steps:
+
+| | True actions | Actions zeroed | Straight / bouncing / agent near, at 8 |
+|---|---|---|---|
+| P58 (P52a's slots) | 0.64 / 1.93 / 4.45 | 1.25 / 4.24 / 8.46 | 3.76 / 5.83 / 4.97 |
+| P48 (P43b's slots) | 0.62 / 1.88 / 4.41 | 1.23 / 4.22 / 8.42 | 3.83 / 5.86 / 4.83 |
+
+- **No progress** (bar: 0.5 px). The forecast is scored only on obstacles that were found, and both slot sets find
+  about as many. The action is worth 4.0 px in both.
+- That is round 1 on the step back's new path without progress.
+
+**The harness made fast** (`training.world_cached`): the frozen slots are carried through a dataset once and saved,
+the world model is trained on the saved states, and one pass reads the direct forecasts with the true and zeroed
+actions (no fitted probe).
+
+| | Before | Cached |
+|---|---|---|
+| Carrying the slots | every training step, and twice in every evaluation | once: train 102 s, val 63 s |
+| Training, 8,000 steps | about 20 minutes (6.5 steps a second) | 4.3 minutes (31 a second) |
+| Evaluation | about 20 minutes | 5 seconds |
+| P49 re-scored from the cache | 0.47 / 1.25 / 2.73 px | 0.47 / 1.25 / 2.73 px, exact |
+| P49 retrained on the cache | 2.73 (seed 0), 2.57 (seed 1) | 2.59, within the seeds' spread |
+
+**A finding the faster evaluation shows:**
+- On the top-down toy, zeroing the actions makes the obstacles' forecast slightly better (P49: 2.44 against 2.73 px
+  at 8 steps), on the straight windows above all (1.75 against 2.05). With the agent near it is worse (4.07 against
+  3.98).
+- The world model credits the robot's action with some effect on obstacles that are not reacting to it: spurious
+  responses (P27's false-response measure), a capability-2 flaw to revisit.
+
+**Inference cost** (measured on the R9700, shared with a running job; plain eager PyTorch):
+- The slot model takes 50 ms a frame at 64 px and 57 ms at 128 px (0.30 M parameters).
+- One planning round of the world model (64 tapes x 12 steps x 8 slots) takes 224 ms; a planning step of 3 rounds,
+  670 ms (0.80 M parameters).
+- The cost is the number of small sequential launches, not arithmetic. On the Go2 this needs graph capture or
+  compilation and fewer, warm-started planning rounds. Training stays off the robot.

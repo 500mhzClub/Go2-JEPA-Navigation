@@ -1,0 +1,178 @@
+"""The world model on cached slots (20 November): the frozen slot model carried through a dataset once, then the world
+model trained and scored on its saved states. The same computation as `training.object_slots` with `frozen_slots`
+and `carried` and the raw-state world model, without re-running the slot model at every step.
+
+    python -m go2nav.training.world_cached cache --slots RUN/slots.pt --data ROOT --split train|val --out CACHE.npz
+    python -m go2nav.training.world_cached train --cache CACHE.npz --out RUN [--set key=value ...]
+    python -m go2nav.training.world_cached score --cache VAL_CACHE.npz --data ROOT --world RUN/world.pt
+
+`cache`: the slots carried through whole episodes from frame 0 (the bench's `slot_episodes`), saved as vectors
+(E, T, K, D) float16, positions (E, T, K, 2) and masses (E, T, K), with the episodes' actions.
+`train`: windows of history + rollout frames drawn anywhere in the carried episodes (the carried trainer draws them at
+a sweep's fixed starts), the raw-state world loss (`models.slot_world.raw_world_losses`), Adam, P42's schedule and
+clipping, the same world weight.
+`score`: from the cache, at P33's moments, the forecast position read directly 1, 4 and 8 steps on, with the true actions
+and with them zeroed, against hold still and constant velocity, split by straight, bouncing and agent-within-reach
+windows; no fitted probe.
+"""
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from go2nav.data import reactive_balls as data
+from go2nav.eval import slot_bench as sb
+from go2nav.eval.slot_forecasts import carried
+from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, raw_world_losses, rollout_state, slot_state
+from go2nav.training.balls import schedule
+
+DEFAULTS = dict(steps=8000, batch=16, lr=3e-4, warmup=1000, clip=1., world_weight=.0102, rollout=8, seed=0,
+                world=dict(slot_identity=True, raw_slots=True, loss='l1', relative=True), memory_fraction=.3)
+
+
+def cache(slots_path, root, split, out, policy='interactive', register=False):
+    from go2nav.training.object_slots import load
+    device = torch.device('cuda')
+    torch.cuda.set_per_process_memory_fraction(.3)
+    model = load(slots_path, device)
+    if register:
+        from go2nav.models.registration import Registered
+        model = Registered(model)
+    frames, labels, _ = data.load(root, policy, split, 't2', mmap=True)
+    actions = labels['actions'].astype(np.float32)
+    parts = [carried(model, np.ascontiguousarray(frames[i:i+200]), actions[i:i+200], device) for i in range(0, len(frames), 200)]
+    v, p, m = (torch.cat([x[j] for x in parts]).numpy() for j in range(3))
+    np.savez(out, vectors=v.astype(np.float16), positions=p.astype(np.float32), masses=m.astype(np.float16),
+             actions=actions, slots=str(slots_path), data=str(root), split=split, policy=policy)
+    print(f'cached {len(v)} episodes of {v.shape[1]} frames from {slots_path} to {out}', flush=True)
+
+
+def load_cache(path, device):
+    c = np.load(path)
+    return (torch.from_numpy(c['vectors'].astype(np.float32)).to(device), torch.from_numpy(c['positions']).to(device),
+            torch.from_numpy(c['masses'].astype(np.float32)).to(device), torch.from_numpy(c['actions']).to(device))
+
+
+def train(cache_path, out, overrides=None):
+    cfg = DEFAULTS | (overrides or {})
+    device = torch.device('cuda')
+    torch.cuda.set_per_process_memory_fraction(cfg['memory_fraction'])
+    torch.manual_seed(2026112058+cfg['seed'])
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    v, p, m, a = load_cache(cache_path, device)
+    episodes, length = v.shape[:2]
+    config = SlotWorldConfig(**(dict(slot_dim=v.shape[-1], slots=v.shape[2]) | cfg['world']))
+    world = SlotWorldModel(config).to(device)
+    params = [q for q in world.parameters() if q.requires_grad]
+    optimiser = torch.optim.Adam(params, lr=cfg['lr'])
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimiser, schedule(cfg['warmup'], cfg['steps']))
+    window = config.history+cfg['rollout']
+    g = torch.Generator(device=device).manual_seed(cfg['seed'])
+    (out/'config.json').write_text(json.dumps(cfg | dict(cache=str(cache_path)), indent=1))
+    with open(out/'metrics.jsonl', 'a') as log:
+        for step in range(1, cfg['steps']+1):
+            e = torch.randint(0, episodes, (cfg['batch'],), generator=g, device=device)
+            s = torch.randint(0, length-window+1, (cfg['batch'],), generator=g, device=device)
+            t = s[:, None]+torch.arange(window, device=device)
+            terms = raw_world_losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t],
+                                     a[e[:, None], t[:, :-1]], cfg['rollout'])
+            loss = cfg['world_weight']*terms['world']
+            optimiser.zero_grad(set_to_none=True)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(params, cfg['clip'])
+            optimiser.step()
+            scheduler.step()
+            if step % 250 == 0:
+                log.write(json.dumps(dict(step=step, pred=round(float(terms['pred']), 5),
+                                          rollout=round(float(terms['rollout']), 5)))+'\n')
+                log.flush()
+    torch.save(dict(config=config.to_dict(), model=world.state_dict(), step=cfg['steps']), out/'world.pt')
+    print(f'trained {cfg["steps"]} steps: {out}/world.pt', flush=True)
+
+
+@torch.no_grad()
+def score(cache_path, root, world_path, policy='interactive', name=None):
+    device = torch.device('cuda')
+    torch.cuda.set_per_process_memory_fraction(.3)
+    v, p, m, a = load_cache(cache_path, device)
+    _, labels, _ = data.load(root, policy, 'val', 't2', mmap=True)
+    st = torch.load(world_path, map_location='cpu', weights_only=False)
+    world = SlotWorldModel(SlotWorldConfig(**st['config'])).to(device)
+    world.load_state_dict(st['model'])
+    world.eval()
+    n, size, K = world.config.history, world.config.size, (1, 4, 8)
+    obst, live, vis = labels['obstacle'], labels['active'], labels['visible']
+    rows = {w: {k: [] for k in K} for w in ('model', 'model, actions zeroed', 'hold', 'velocity')}
+    split = []
+    for t0 in range(2, v.shape[1]-8, 4):
+        hist = slot_state(world, v[:, t0-n+1:t0+1], p[:, t0-n+1:t0+1])
+        acts = a[:, t0-n+1:t0+8]
+        guess = {'model': rollout_state(world, hist, acts, 8)[..., -2:]*size,
+                 'model, actions zeroed': rollout_state(world, hist, torch.zeros_like(acts), 8)[..., -2:]*size}
+        guess = {k: x.cpu().numpy() for k, x in guess.items()}
+        p0, p1 = p[:, t0].cpu().numpy(), p[:, t0-1].cpu().numpy()
+        used = m[:, t0].cpu().numpy() >= sb.IN_USE_PX
+        for j in range(obst.shape[2]):
+            now = obst[:, t0, j]
+            ok = live[:, j] & (vis[:, t0, j] >= sb.VISIBLE)
+            d = np.where(used, np.linalg.norm(p0-now[:, None], axis=-1), np.inf)
+            slot, e = d.argmin(1), np.flatnonzero((d.min(1) < sb.FOUND_PX) & ok)
+            if not len(e):
+                continue
+            ks = slot[e]
+            split.append(np.stack((labels['bounce'][e, t0+1:t0+9, j].any(1), labels['near'][e, t0+1:t0+9, j].any(1)), 1))
+            for k in K:
+                truth = obst[e, t0+k, j]
+                for w, x in guess.items():
+                    rows[w][k].append(np.linalg.norm(x[e, k-1, ks]-truth, axis=-1))
+                rows['hold'][k].append(np.linalg.norm(p0[e, ks]-truth, axis=-1))
+                rows['velocity'][k].append(np.linalg.norm(p0[e, ks]+k*(p0[e, ks]-p1[e, ks])-truth, axis=-1))
+    split = np.concatenate(split)
+    groups = {'straight and alone': ~split[:, 0] & ~split[:, 1], 'bouncing': split[:, 0] & ~split[:, 1],
+              'agent within reach': split[:, 1]}
+    result = {w: {str(k): float(np.median(np.concatenate(rows[w][k]))) for k in K} for w in rows}
+    result['by window at 8 steps'] = {g: dict(share=float(sel.mean()), **{w: float(np.median(np.concatenate(rows[w][8])[sel]))
+                                                                          for w in rows}) for g, sel in groups.items()}
+    name = name or Path(world_path).parent.name
+    print(f'{name}: obstacles, median px at 1 / 4 / 8 steps (read directly)')
+    for w in rows:
+        print(f'  {w:22s} ' + ' / '.join(f'{result[w][str(k)]:.2f}' for k in K))
+    for g, r in result['by window at 8 steps'].items():
+        print(f'  at 8 steps, {g:20s} ({r["share"]:.0%}): ' + ', '.join(f'{w} {r[w]:.2f}' for w in rows))
+    Path(world_path).with_name(f'world_scores_{Path(cache_path).stem}.json').write_text(json.dumps(result, indent=1))
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest='command', required=True)
+    c = sub.add_parser('cache')
+    c.add_argument('--slots', required=True)
+    c.add_argument('--data', required=True)
+    c.add_argument('--split', required=True)
+    c.add_argument('--out', required=True)
+    c.add_argument('--policy', default='interactive')
+    c.add_argument('--register', action='store_true')
+    t = sub.add_parser('train')
+    t.add_argument('--cache', required=True)
+    t.add_argument('--out', required=True)
+    t.add_argument('--set', action='append', default=[], help='key=value (a DEFAULTS key; the value parsed as JSON)')
+    s = sub.add_parser('score')
+    s.add_argument('--cache', required=True)
+    s.add_argument('--data', required=True)
+    s.add_argument('--world', required=True)
+    s.add_argument('--policy', default='interactive')
+    args = parser.parse_args()
+    if args.command == 'cache':
+        cache(args.slots, args.data, args.split, args.out, args.policy, args.register)
+    elif args.command == 'train':
+        train(args.cache, args.out, {k: json.loads(v) for k, v in (x.split('=', 1) for x in args.set)})
+    else:
+        score(args.cache, args.data, args.world, args.policy)
+
+
+if __name__ == '__main__':
+    main()
