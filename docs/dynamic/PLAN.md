@@ -4273,6 +4273,10 @@ slipped 1.4 px. Round 2 of the joint path without progress.
   its forecasts, without reaching the vectors. **If not,** the joint path has had three rounds without progress: step
   back, reassess from first principles, and go to the literature.
 
+**P42d closed** (STATUS): identity +3.8 and found -2.9 at inference, short of its bar. Three rounds without progress
+on the joint path: reassessed in docs/REVIEW_2026-11-20_overnight.md, and the path changed to the review's new path.
+P43 (egocentric) leads; the world-model prior returns, trained, once the egocentric slots work.
+
 **P42b, the JEPA loss into the encoder** (after a P42a pass):
 - The same world model, with the world loss's gradient reaching the slot model (not detached, not frozen; slots at
   lr 4e-5), from P38h's bounded slots and P42a's world model.

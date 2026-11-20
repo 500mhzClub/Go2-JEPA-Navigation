@@ -4995,3 +4995,25 @@ P42c (PLAN P42: P42b with `world_through='positions'`, 1,000 steps, the same sch
 - **Round 3 takes a different route,** from the measured facts: the Carry holds no velocity (correlation 0.2), while
   the world model forecasts an obstacle one step ahead to 0.55 px. So the world model becomes the tracker's motion
   prior, tried first at inference (P42d).
+
+## P42d: the world model as the tracker's prior raises identity 3.8 points at inference, but costs 2.9 in found; three rounds without progress, so a reassessment (20 November)
+
+P42d (PLAN: inference only; P38h's bounded slots carried, the Carry's position forecast replaced by P42a round 2's
+world-model forecast from frame 3; the hard toy's validation set):
+
+| Carried, whole episodes | Found | Error | Identity | Held 8 | Agent | Obstacle count right |
+|---|---|---|---|---|---|---|
+| The Carry, unchanged | **86.6%** | 0.39 px | 78.6% | 81.7% | 77.6% | **76.5%** |
+| The world model as the prior | 83.7% | 0.40 px | **82.4%** | **82.1%** | 74.2% | 74.3% |
+
+- Identity rises 3.8 points with no training, but found falls 2.9, beyond PLAN's limit of 2. By its own bar, no
+  meaningful progress.
+- The joint path has had three rounds without it (P42b, P42c, P42d), so under your rule:
+  **docs/REVIEW_2026-11-20_overnight.md**.
+  - The reassessment: from first principles, the JEPA loss pulls the slots toward predictable states, not
+    better-bound ones.
+  - The literature: the working object-level world models use two stages, or need an anti-collapse device.
+  - The new path:
+    1. the working two-stage design taken to the egocentric toy;
+    2. the JEPA shaping the objects as their tracker's motion prior, trained with it in place (CA-SA's idea);
+    3. a latent target for the slots themselves (OCEBO, VideoSAUR), deferred.

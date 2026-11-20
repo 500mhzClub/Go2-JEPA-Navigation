@@ -86,6 +86,17 @@ The rung labels are defined in docs/dynamic/PLAN.md; each is explained here in p
 | C4 | **Why the standard routes fail, measured** | Largely done | Global-latent JEPAs keep the robot's own motion and drop obstacles (Go2 phase C, P16, P25). Patch tokens lose obstacles' motion (P27 R1-R3). Supervised dynamics give spurious responses to the robot (M5 and F002: false responses 14-47%). Frozen foundation features at this scale: the planned probe (milestone M5) |
 | C5 | **A benchmark for these capabilities** | Done; to be written up | The hard toy (P33): identical discs, occluding bars, obstacles that react to the agent, and a held-out set with more obstacles. Its measures: found, identity, held, count; P27's E/X/A/R; paired branches for responses. Its references: a blob tracker, P37's detector, Oracle-S and constant velocity |
 
+### 3.1 Status at 20 November (overnight)
+
+- **C2 now has its first result on learned slots** (P42a round 2, above).
+- **Feeding the JEPA loss back into the slot encoder failed in three rounds** (P42b, P42c, P42d). The design is now
+  two-stage, as in Dyn-O and C-JEPA: objects from motion, then the JEPA world model.
+- **The JEPA's route back to the objects is as their tracker's motion prior.** At inference only it raised identity
+  3.8 points.
+- **The egocentric toy** (the Go2 bridge) is built. Still-camera slots lose 15 points of found and 19 of identity on
+  it.
+- See docs/REVIEW_2026-11-20_overnight.md.
+
 ## 4. What must be shown before the paper can be written
 
 In order. Each is set out in PLAN with its bars before it runs.
