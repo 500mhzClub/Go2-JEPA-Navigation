@@ -4224,6 +4224,16 @@ velocity's level, and the agent's almost exactly.
 carried through whole episodes (the trainer's sweeps of consecutive 11-frame windows), as they are scored, not on
 fresh windows. One change; the same bars.
 
+**P42a round 2 passed** (STATUS, 00:30).
+
+**P42b as run (set out at 00:32):**
+- World weight 0.0197 (the measured rule); slots at lr 4e-5 and the world model at 3e-4; carried; the world model
+  from P42a round 2's (`world_from`).
+- 2,000 steps, not 4,000, so the run with its checks and probe stays within 45 minutes (about 1.2 steps a second
+  joint).
+- Slot checkpoints every 500 steps, read carried by the checker as a second GPU process. The forecast probe runs on
+  the final model.
+
 **P42b, the JEPA loss into the encoder** (after a P42a pass):
 - The same world model, with the world loss's gradient reaching the slot model (not detached, not frozen; slots at
   lr 4e-5), from P38h's bounded slots and P42a's world model.

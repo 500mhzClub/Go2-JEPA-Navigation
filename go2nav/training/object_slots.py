@@ -40,7 +40,7 @@ DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., 
                 in_use_px=14.,
                 carried=False, slot_cost_weight=0., start_from=None, start_allow=(), latent_weight=0.,
                 world_weight=0., world={}, world_lr=3e-4, world_rollout=8, sigreg_weight=.09, sigreg_projections=128,
-                position_weight=0., world_detach=False, position_by_spread=False, frozen_slots=False,
+                position_weight=0., world_detach=False, position_by_spread=False, frozen_slots=False, world_from=None,
                 log_every=250, checkpoint_every=2000, keep_checkpoints=False, memory_fraction=.5, policy='interactive',
                 model={})
 
@@ -183,6 +183,10 @@ def train(root, out, seed=0, overrides=None):
         world_config = SlotWorldConfig(**(dict(slot_dim=config.dim, slots=config.slots, size=config.size)|cfg['world']))
         world = SlotWorldModel(world_config).to(device)
         sigreg = SIGReg(num_proj=cfg['sigreg_projections']).to(device)
+        if cfg['world_from'] and not (out/'checkpoint.pt').exists():   # P42b: begin from a trained world model
+            given = torch.load(cfg['world_from'], map_location='cpu', weights_only=False)
+            assert given['config'] == world_config.to_dict(), (given['config'], world_config.to_dict())
+            world.load_state_dict(given['model'])
     groups = [dict(params=list(model.parameters()), lr=cfg['lr'])]
     if world is not None:
         groups.append(dict(params=[q for q in world.parameters() if q.requires_grad], lr=cfg['world_lr']))

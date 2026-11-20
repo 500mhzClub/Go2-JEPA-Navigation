@@ -4848,3 +4848,42 @@ median px at 1 / 4 / 8 steps:
 - **The suspect:** a mismatch between training and scoring. P42a learns on fresh 11-frame windows, whose slot vectors
   are newly bound, and is scored on slots carried through whole episodes. The check's B trained on carried slots.
   Round 2: `carried=true`.
+
+## P42a round 2 passes: on carried slots the JEPA world model forecasts the obstacles, and beats constant velocity at bounces and near the agent (20 November)
+
+P42a round 2 (PLAN P42: round 1 plus `carried=true`, 2,000 steps at 6.5 steps a second). The forecast-probe test,
+median px at 1 / 4 / 8 steps:
+
+| | Rolled-out state, by probe | Read directly | Current state only | Hold still | Constant velocity |
+|---|---|---|---|---|---|
+| Agent | 0.90 / 2.24 / 4.13 | 0.80 / 2.53 / 4.73 | 1.30 / 4.69 / 8.15 | 1.75 / 5.63 / 9.32 | 1.03 / 4.93 / 11.14 |
+| Obstacles | 0.76 / 2.01 / 4.40 | **0.55 / 1.88 / 4.50** | 1.38 / 4.48 / 8.44 | 1.24 / 4.63 / 8.80 | 0.51 / 1.48 / 3.42 |
+
+**The obstacles at 8 steps by what happens in the window:**
+
+| | Share | Read directly | Rolled-out probe | Current state only | Hold still | Constant velocity |
+|---|---|---|---|---|---|---|
+| Straight and alone | 49% | 4.11 | 4.21 | 8.89 | 9.19 | **2.11** |
+| Bouncing (no agent near) | 14% | **5.67** | **4.35** | 7.65 | 7.78 | 8.44 |
+| The agent within reach | 36% | **4.91** | **4.71** | 7.76 | 8.44 | 5.97 |
+
+**Reading:**
+- **It passes the bars:** 4.50 px at 8 steps (bar 5.0), 3.9 px below the current-state probe (bar 2), and 0.55 px at
+  1 step against hold still's 1.24.
+- **Beyond constant velocity:** it beats it on bounces (5.67 against 8.44) and with the agent within reach (4.91
+  against 5.97). The JEPA world model has learned the walls and the obstacles' reactions, which constant velocity
+  cannot. On straight motion it is still damped (4.11 against 2.11).
+- **The cause was the mismatch:** learning on fresh windows and being scored on carried slots.
+- **Meaningful progress** on the ledger: obstacles at 8 steps on full slot states, 4.50 against the best before of
+  7.36 (P42a), and below constant velocity for the first time on two of the three kinds of window.
+
+**P42b's world weight, measured before the run** (`p42_gradients.py`, P38h bounded slots and this world model,
+4 batches, world loss at weight 1):
+
+| Part | Rebuild | World | World / rebuild |
+|---|---|---|---|
+| Encoder | 6.6e-2 | 8.2e-1 | 12.5 |
+| Slot attention | 5.8e-2 | 8.8e-1 | **15.2** |
+| Carry | 3.3e-2 | 3.7e-1 | 11.2 |
+
+A weight of 0.0197 puts the largest ratio, the slot attention's, at 0.3.
