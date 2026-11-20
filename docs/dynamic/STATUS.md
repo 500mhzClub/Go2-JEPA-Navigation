@@ -5163,3 +5163,26 @@ step 2,750 (the stop rule).
 - Unit test: `test_the_background_shift_fitted_on_the_background_ignores_a_moving_object`.
 - The GPU against the CPU: the shift within 2e-4 px and the loss within 1e-5 relative. The worst gradient difference
   is 3.2%, in slot attention, at the base model's level (2.1% with the background off).
+
+## P45: the world model as the tracker's prior, trained in place, leads at step 500 but not at 1,000 (20 November)
+
+P45 (PLAN: the control P42b0 with P42a round 2's frozen world model as the tracker's motion prior, 1,000 steps on the
+hard toy; `world_prior.py` with `SLOTS`):
+
+| Carried, whole episodes | Found | Error | Identity | Held 8 | Agent | Obstacle count right |
+|---|---|---|---|---|---|---|
+| P45, step 500, with the prior (as trained) | 79.1% | 0.44 px | **80.7%** | **76.8%** | 75.7% | 60.4% |
+| P45, step 500, without | 78.2% | 0.44 px | 73.5% | 75.1% | 76.9% | 60.2% |
+| P42b0 (control), step 500 | 79.2% | 0.43 px | 71.1% | 73.6% | 74.4% | 57.7% |
+| P45, step 1,000, with the prior | 76.5% | 0.42 px | **83.7%** | 81.0% | 75.2% | 42.9% |
+| P45, step 1,000, without | 69.0% | 0.41 px | 80.2% | 77.5% | 66.5% | 31.9% |
+| P42b0 (control), step 1,000 | **79.9%** | 0.38 px | 82.1% | **81.8%** | 78.7% | **59.1%** |
+
+**Reading:**
+- At step 500 the prior's lead was large: identity +9.6 and held +3.2 over the control, at no cost in found.
+- At step 1,000, identity is only 1.6 points up (bar 3), found is 3.4 below (limit 2) and the obstacle count 16
+  below. **It fails its bar.**
+- Its identity, 83.7%, is the best carried reading of any run. Its count is the worst. The slots co-adapted to the
+  prior: without it, found falls to 69%.
+- That is the first round of route 2 (the JEPA shaping the objects as their prior) without progress at the bar. The
+  P42 rounds were route 1's.
