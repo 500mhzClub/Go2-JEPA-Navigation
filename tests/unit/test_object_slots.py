@@ -743,3 +743,21 @@ def test_the_view_moves_by_minus_the_action():
     masks = model.masks(*a[:2], a[2])
     model.move(pixels, masks, a[1])
     assert torch.allclose(model.last_background, -actions.float().cumsum(1))
+
+
+def test_the_entering_strip_is_dropped_not_filled():
+    from dataclasses import replace
+    torch.manual_seed(0)
+    model = ObjectSlots(replace(SMALL, masks='attention', decoder_kernel=1, scale_locality=True, scale_init_px=4.,
+                                assignment='mesh', rebuild='move', background_motion=True, ego_from_action=True,
+                                drop_entering=True, mesh_noise=0.))
+    pixels, actions = window(t=4)
+    actions = torch.full_like(actions, 1.5)                               # the view moves 1.5 px a step in x and y
+    slots, positions, att, mass = model(pixels, actions, torch.Generator().manual_seed(1))
+    masks = model.masks(slots, positions, att)
+    model.move(pixels, masks, positions, reverse=True)
+    v = model.last_valid                                                  # (B, T - 1, 1, H, W)
+    share = 1-v.mean((0, 2, 3, 4))
+    assert share[0] > 0 and (share[1:] >= share[:-1]-1e-6).all()          # the strip grows with the gap
+    loss, terms = losses(model, pixels, actions, .02, torch.Generator().manual_seed(1), both_ways=True)
+    assert torch.isfinite(loss)

@@ -117,6 +117,9 @@ class SlotConfig:
     background_motion: bool = False  # P43c: the moving layers' background moves too, by a global shift found by matching
                                      # frame s's features to frame t's (the egocentric toy: the view moves with the agent)
     background_reach: int = 6    # P43c: px, the largest background shift searched each way
+    drop_entering: bool = False  # P53: with a moving background, what frame s cannot supply (outside its moved frame: the
+                                 # strip entering the view) is dropped from the rebuild's loss instead of filled with
+                                 # frame t's own features (P52's measure: 13% of the frame on average, 21% at gap 10)
     ego_from_action: bool = False  # P51a: the view's motion from the robot's own action (the toy: minus its step). The
                                  # rebuild's background moves by minus the window's summed actions; every slot's forecast
                                  # moves by minus the action before attention corrects it. Needs background_motion
@@ -563,6 +566,8 @@ class ObjectSlots(nn.Module):
                         f[:, :1].expand(-1, t-1, -1, -1, -1).flatten(0, 1), f[:, 1:].flatten(0, 1)).unflatten(0, (b, t-1))
                 self.last_background = ground
 
+            valid = []                                    # P53: where frame s reaches, for the loss
+
             def compose(source_own, source_f, source_m, target_f, by, ground_by=None):
                 layers = torch.cat((source_own*source_f[:, None], source_own), 2)            # (B', K, C + 1, H, W)
                 moved = self.warp(layers, by)
@@ -572,12 +577,19 @@ class ObjectSlots(nn.Module):
                 # P43c: frame s's background moved by its shift; frame t's features where nothing of s's lands (what
                 # s's objects uncover, and the strip entering the view)
                 back = self.warp(torch.cat(((1-source_m)*source_f, 1-source_m), 1)[:, None], ground_by[:, :, None])
-                return moved[:, :, :-1]+cover*(back[:, :, :-1]+(1-back[:, :, -1:]).clamp(min=0)*target_f)
+                if not self.config.drop_entering:
+                    return moved[:, :, :-1]+cover*(back[:, :, :-1]+(1-back[:, :, -1:]).clamp(min=0)*target_f)
+                inside = self.warp(torch.ones_like(source_m)[:, None], ground_by[:, :, None]).clamp(0, 1)
+                valid.append((inside > .999).float().detach())
+                fill = (inside-back[:, :, -1:]).clamp(min=0)          # what s's objects uncover, inside s's frame
+                return moved[:, :, :-1]+cover*(back[:, :, :-1]+fill*target_f)
 
             rebuilt = self.decode(compose(own[:, 0], f[:, 0], m[:, 0], f[:, 1:], shift, ground))
+            self.last_valid = valid[0] if valid else None                                   # (B, T - 1, 1, H, W)
             if not reverse:
                 return rebuilt, m
             back = compose(own[:, 1:].flatten(0, 1), f[:, 1:].flatten(0, 1), m[:, 1:].flatten(0, 1),
                            f[:, :1].expand(-1, t-1, -1, -1, -1).flatten(0, 1)[:, None], -shift.flatten(0, 1)[:, None],
                            None if ground is None else -ground.flatten(0, 1)[:, None])
+            self.last_valid_back = valid[1].unflatten(0, (b, t-1))[:, :, 0] if len(valid) > 1 else None
             return rebuilt, m, self.decode(back.unflatten(0, (b, t-1))[:, :, 0])

@@ -129,7 +129,13 @@ def losses(model, pixels, actions, mask_weight, generator=None, initial=None, bo
         lambda p, m, reverse=False: model.move(p, m, positions, reverse))
     if both_ways:                                   # P38f: t from s and s from t, the mean of the two
         rebuilt, m, back = rebuild_with(pixels, masks, reverse=True)
-        rebuild = (F.mse_loss(rebuilt, pixels[:, 1:].float())+F.mse_loss(back, pixels[:, :1].float().expand_as(back)))/2
+        if model.config.drop_entering and getattr(model, 'last_valid', None) is not None:   # P53: only where s reaches
+            def masked(a, b, v):
+                return ((a-b).square()*v).sum()/(v.sum()*a.shape[2]).clamp(min=1)
+            rebuild = (masked(rebuilt, pixels[:, 1:].float(), model.last_valid)
+                       + masked(back, pixels[:, :1].float().expand_as(back), model.last_valid_back))/2
+        else:
+            rebuild = (F.mse_loss(rebuilt, pixels[:, 1:].float())+F.mse_loss(back, pixels[:, :1].float().expand_as(back)))/2
     else:
         rebuilt, m = rebuild_with(pixels, masks)
         rebuild = F.mse_loss(rebuilt, pixels[:, 1:].float())
