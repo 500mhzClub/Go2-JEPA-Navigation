@@ -5032,3 +5032,22 @@ world-model forecast from frame 3; the hard toy's validation set):
 - The estimated shift: CPU against GPU within 2e-6 px. Against minus the agent's true step, a median 0.46 px with no
   labels and no action given.
 - **Untrained, the moving background halves the rebuild error on egocentric frames.**
+
+## P43b: fine-tuning on the egocentric toy helps identity briefly; the still-camera rebuild cannot explain the moving view (20 November)
+
+P43b (PLAN P43: P38h bounded, carried fine-tuning on `reactive_balls_ego`, lr 4e-5, 2,000 steps). The bench on the
+egocentric validation set:
+
+| Carried, whole episodes | Found | Error | Identity | Held 8 | Obstacle count right (too few) | In use a frame |
+|---|---|---|---|---|---|---|
+| P43a (untrained) | **71.7%** | 0.45 px | 60.2% | 64.2% | **74.4%** (20%) | 1.39 |
+| P43b, step 1,000 | 68.9% | **0.38 px** | **70.2%** | **71.5%** | 67.1% (33%) | 1.21 |
+| P43b, step 2,000 | 68.3% | 0.45 px | 64.9% | 65.9% | 70.3% (23%) | 1.35 |
+
+- Fresh windows: step 1,000 found 45.5%, identity 81%, held 83%; step 2,000 found 50.3%, identity 62%, held 70%.
+- **The rebuild error stays at about 0.028** (the hard toy: about 0.005). The mask mean fell from 0.019 to 0.008, and
+  the slots in use thinned during training (0.56 a frame at step 1,000).
+- **Progress by its line at step 1,000** (identity +10, held +7), but most of it is gone by step 2,000, and found and
+  the obstacle count fall.
+- As expected: the still-camera rebuild cannot explain a moving background, so training mostly fights it. P43c, the
+  moving background, follows.
