@@ -4676,6 +4676,20 @@ recipe.
   arena's edge and the region beyond it, objects cut by the view's edge, the agent not drawn).
 - About 35 minutes.
 
+### P58. The egocentric JEPA on the slots that transfer best (the step back's new path, 20 November)
+
+**Capabilities:** 3 and 2 in the moving view, and 1 in the Go2's form, the goal you set: an egocentric JEPA that
+learns object dynamics.
+
+**The one change from P48:** the slots. P52a's step-2,000 slots (trained with a still camera on the top-down toy with
+specks; on the moving egocentric view: found 71.4%, identity 69.3%, held 69.6%, error 0.41 px) replace P43b's
+step-1,000 slots (68.9%, 70.2%, 71.5%, 0.38 px).
+- Frozen. The world model is P48's (raw states, L1, steps in px, carried, 8,000 steps) on `reactive_balls_ego`.
+- The forecast probe with the true actions and with them zeroed. About 40 minutes.
+
+**Progress:** the obstacles' 8-step forecast in the view at least 0.5 px better than P48's 4.41, with the action worth
+at least as much (P48: 4.0 px).
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

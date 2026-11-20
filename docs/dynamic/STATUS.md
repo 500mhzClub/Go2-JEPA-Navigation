@@ -5653,3 +5653,31 @@ moving egocentric validation set, carried:
 The slot model's assignment and mask cost were learned on about three objects a frame. Over half the egocentric
 frames hold one or none. **P57 tests whether that is the cause:** P56 trained only on still windows with at least two
 obstacles visible throughout. The labels are used only to choose the subset, as a diagnosis, not a recipe.
+
+## P57: dense still egocentric windows still degrade the slots; density is part, not the cause. A step back (20 November)
+
+P57 (PLAN P57: P56 on still windows with at least two obstacles visible throughout; 12.2% of windows). The moving
+egocentric validation set, carried:
+
+| | Found | Error | Identity | Held 8 | Obstacle count right (too few) | In use |
+|---|---|---|---|---|---|---|
+| P38h, untrained there | **71.7%** | 0.45 px | 60.2% | 64.2% | **74.4%** (20%) | 1.39 |
+| P52a, top-down with specks, still | 71.4% | **0.41 px** | **69.3%** | **69.6%** | 72.9% (16%) | 1.49 |
+| P56, egocentric, still | 51.4% | 0.55 px | 41.6% | 42.6% | 48.0% (38%) | 1.25 |
+| P57, step 1,000 | 63.4% | 0.49 px | 45.9% | 49.4% | | |
+| P57, step 2,000 | 61.0% | 0.48 px | 50.6% | 49.9% | 62.7% (31%) | 1.26 |
+
+- Fresh windows: P57 54.8% found, P38h 52.2%.
+- Density helps (P57 is 10 points of found above P56) but training on egocentric frames still degrades the carried
+  slots below untrained.
+
+**The step back.** Nine attempts to train the slots on egocentric frames have made them worse: moving and still,
+sparse and dense, with each background model (P43b-P43e, P46, P51a, P52b, P53, P56, P57; P55a stopped by its bar).
+- The literature agrees that camera motion breaks this family of object learners (SAVi++).
+- What works is learning objects where they are easy and using them egocentrically: P52a's still-camera slots
+  transfer to the moving view better than any slots trained on it.
+- **The new path, back to the goal of an egocentric JEPA that learns object dynamics:** the egocentric world model
+  on the slots that transfer best (P58).
+- **Left open, with these negative results and diagnostics:** learning the slots on egocentric frames themselves.
+  Suspects not yet separated: the region beyond the arena's edge, objects cut by the view's edge, and the agent not
+  being drawn.
