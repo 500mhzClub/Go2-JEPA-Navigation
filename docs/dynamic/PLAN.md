@@ -4373,6 +4373,22 @@ about 7 px.
 - **Progress:** found, identity or held at least 3 points above the best egocentric reading so far (found 71.7%,
   identity 70.2%, held 71.5%), with none more than 2 points below it.
 
+**P43d stopped** (STATUS): the slots bound to the textured floor. The cause: a background shift biased by the
+obstacles and out of reach across a window.
+
+**P43e (set out at 04:22): P43c with the background's shift made right** (`background_own`):
+- **The change:** the shift is fitted on the background only (weighted by the nothing's share in both frames), chained
+  frame to frame, and refined by a direct match about the chained estimate. One change to P43c, the shift's
+  estimator. Untrained on real windows it falls from 0.74 to 0.18 px median error, and the rebuild error halves.
+- Otherwise P43c's settings: from P38h bounded, carried fine-tuning at lr 4e-5, 2,000 steps, the bench at 1,000 and
+  2,000.
+- **Why longer than 45 minutes** (about 55): P43c failed only after step 1,000, so the run must pass that point to
+  show whether the fix holds.
+- **Progress:** found, identity or held at least 3 points above the best egocentric reading (found 71.7%, identity
+  70.2%, held 71.5%), with none more than 2 points below it, at step 2,000.
+- This is the third round on the egocentric slots since P43b. **If it fails,** the egocentric slot line steps back:
+  first principles and the literature on object discovery under camera motion.
+
 **P44 (set out at 02:05): the JEPA world model on egocentric slots.**
 - **Capabilities:** 3 and 2, the obstacles' motion and responses as seen from the moving view. And 1 in its Go2 form:
   in view coordinates an obstacle moves by its own step minus the robot's, so the world model must learn from the

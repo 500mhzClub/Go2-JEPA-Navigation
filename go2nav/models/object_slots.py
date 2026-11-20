@@ -117,6 +117,9 @@ class SlotConfig:
     background_motion: bool = False  # P43c: the moving layers' background moves too, by a global shift found by matching
                                      # frame s's features to frame t's (the egocentric toy: the view moves with the agent)
     background_reach: int = 6    # P43c: px, the largest background shift searched each way
+    background_own: bool = False # P43e: the shift fitted on the background only, each pixel weighted by the nothing's
+                                 # share in both frames (layered motion: each layer's motion from its own support), and
+                                 # found frame to frame then accumulated (P43c's s-to-t search could not reach far gaps)
     heads: int = 4
     mlp: int = 256               # the carry block's
     size: int = 64
@@ -463,22 +466,25 @@ class ObjectSlots(nn.Module):
                               at.reshape(b*n*k, h, w, 2), mode='bilinear', padding_mode='zeros', align_corners=False)
         return moved.view(b, n, k, ch, h, w).sum(2)
 
-    def background_shift(self, source, target):
+    def background_shift(self, source, target, keep_source=None, keep_target=None):
         """P43c: the global shift (B, 2) px that best carries feature maps `source` (B, C, H, W) onto `target`: the
         integer shift within `background_reach` with the least mean squared difference over the pixels both cover,
         refined to sub-pixel by a parabola through its neighbours in x and in y. Without gradient: a fixed geometric
-        operation on the learned features, as the warp itself is."""
+        operation on the learned features, as the warp itself is. With `keep_source` and `keep_target` (B, 1, H, W) (P43e),
+        each pixel's difference is weighted by the background's share at it in both frames, so independently moving
+        objects (the slots' regions) do not pull the background's shift toward their own motion."""
         with torch.no_grad():
             r = self.config.background_reach
             b, c, h, w = source.shape
             padded = F.pad(source, (r+1, r+1, r+1, r+1))
-            ones = F.pad(torch.ones_like(source[:, :1]), (r+1, r+1, r+1, r+1))
+            ones = F.pad(torch.ones_like(source[:, :1]) if keep_source is None else keep_source, (r+1, r+1, r+1, r+1))
+            weight_t = torch.ones_like(target[:, :1]) if keep_target is None else keep_target
             span = range(-r-1, r+2)
             cost = torch.empty(b, len(span), len(span), device=source.device)
             for i, dy in enumerate(span):
                 for j, dx in enumerate(span):        # target(x) against source(x - d)
                     y0, x0 = r+1-dy, r+1-dx
-                    moved, valid = padded[:, :, y0:y0+h, x0:x0+w], ones[:, :, y0:y0+h, x0:x0+w]
+                    moved, valid = padded[:, :, y0:y0+h, x0:x0+w], ones[:, :, y0:y0+h, x0:x0+w]*weight_t
                     cost[:, i, j] = ((moved-target).square().mean(1, keepdim=True)*valid).sum((1, 2, 3)) \
                         / valid.sum((1, 2, 3)).clamp(min=1)
             inner = cost[:, 1:-1, 1:-1].flatten(1)
@@ -512,8 +518,25 @@ class ObjectSlots(nn.Module):
             shift = positions[:, 1:]-positions[:, :1]                                       # (B, T - 1, K, 2)
             ground = None
             if self.config.background_motion:            # P43c: the background's own shift from frame s to each t
-                ground = self.background_shift(f[:, :1].expand(-1, t-1, -1, -1, -1).flatten(0, 1),
-                                               f[:, 1:].flatten(0, 1)).unflatten(0, (b, t-1))   # (B, T - 1, 2)
+                keep = (1-m).detach() if self.config.background_own else None              # (B, T, 1, H, W)
+                if self.config.background_own:            # P43e: frame to frame, accumulated (a window's whole
+                    steps = self.background_shift(        # motion can exceed the search's reach), on the background
+                        f[:, :-1].flatten(0, 1), f[:, 1:].flatten(0, 1), keep[:, :-1].flatten(0, 1),
+                        keep[:, 1:].flatten(0, 1)).unflatten(0, (b, t-1))
+                    coarse = steps.cumsum(1).round()                                            # (B, T - 1, 2)
+                    # then s to t directly, searched about the chained estimate (frame s and its background moved
+                    # by it, exact at whole pixels), so the chain's accumulated error does not stay
+                    at = (grid(self.config.size, f.device)[None]-coarse.flatten(0, 1)[:, None])/self.config.size*2-1
+                    at = at.view(-1, h, w, 2)
+                    src = F.grid_sample(f[:, :1].expand(-1, t-1, -1, -1, -1).flatten(0, 1), at, mode='bilinear',
+                                        padding_mode='zeros', align_corners=False)
+                    src_keep = F.grid_sample(keep[:, :1].expand(-1, t-1, -1, -1, -1).flatten(0, 1), at,
+                                             mode='bilinear', padding_mode='zeros', align_corners=False)
+                    fine = self.background_shift(src, f[:, 1:].flatten(0, 1), src_keep, keep[:, 1:].flatten(0, 1))
+                    ground = coarse+fine.unflatten(0, (b, t-1))                                # (B, T - 1, 2)
+                else:
+                    ground = self.background_shift(
+                        f[:, :1].expand(-1, t-1, -1, -1, -1).flatten(0, 1), f[:, 1:].flatten(0, 1)).unflatten(0, (b, t-1))
                 self.last_background = ground
 
             def compose(source_own, source_f, source_m, target_f, by, ground_by=None):

@@ -681,3 +681,26 @@ def test_the_world_prior_replaces_only_the_forecast_position_and_keeps_saved_nam
     prior.on = False
     again = model(pixels, actions, torch.Generator().manual_seed(1))
     assert torch.allclose(again[1], plain[1], atol=1e-5)
+
+
+def test_the_background_shift_fitted_on_the_background_ignores_a_moving_object():
+    from dataclasses import replace
+    from torch.nn import functional as F
+    torch.manual_seed(0)
+    model = ObjectSlots(replace(SMALL, masks='attention', decoder_kernel=1, scale_locality=True, scale_init_px=4.,
+                                assignment='mesh', rebuild='move', background_motion=True, background_reach=4,
+                                background_own=True))
+    size = SMALL.size
+    base = F.avg_pool2d(torch.rand(1, 3, 40, 40), 5, 1, 2)*.3
+    d = torch.tensor([1.3, -.7])
+    at = (grid(size, 'cpu')[None]-d)/size*2-1
+    source = base[:, :, 12:12+size, 12:12+size].clone()
+    target = F.grid_sample(base[:, :, 12:12+size, 12:12+size], at.view(1, size, size, 2), mode='bilinear',
+                           padding_mode='border', align_corners=False)
+    obj_s, obj_t = torch.zeros(1, 1, size, size), torch.zeros(1, 1, size, size)
+    obj_s[..., 3:9, 3:9], obj_t[..., 6:12, 2:8] = 1., 1.          # a bright square moving its own way
+    source, target = source*(1-obj_s)+obj_s*3., target*(1-obj_t)+obj_t*3.
+    biased = model.background_shift(source, target)
+    fitted = model.background_shift(source, target, 1-obj_s, 1-obj_t)
+    assert torch.allclose(fitted[0], d, atol=.15), fitted
+    assert (biased[0]-d).norm() > (fitted[0]-d).norm()

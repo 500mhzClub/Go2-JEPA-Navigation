@@ -5122,3 +5122,44 @@ With the actions zeroed, the agent-within-reach rows read: agent within reach   
 - These are the first forecasts of dynamic obstacles from a self-supervised object-level JEPA on an egocentric view,
   with no labels and without the robot in view. The slots are weaker than on the hard toy (found 68.9%, identity 70%);
   P43d, the slots from scratch, is running.
+
+## P43d stopped: from scratch, the slots bind to the textured floor; the cause found, a biased and out-of-reach background shift (20 November)
+
+**P43d** (PLAN: P38h's recipe from scratch on the egocentric toy, with the moving background) was stopped at about
+step 2,750 (the stop rule).
+- At step 2,000: found 1.1%, identity 0%, obstacle count right 9.8% (too many 64%), in use 3.8 a frame.
+- Of its in-use slots (`ego_slot_targets.py`): 11% on an obstacle, 8% on a bar, 4% at the arena's edge, and **76% on
+  the speck-textured floor**.
+
+**The diagnosis**, with labels only to score:
+
+| The background shift's error, P38h's own features or pixels | Median | 90% |
+|---|---|---|
+| Raw pixels, recorded frames (`shift_error_by_step.py`) | 0.34 px | |
+| Specks only, synthetic (`speck_profile.py`): discs / Gaussians | 0.054 / 0.040 px | 0.094 / 0.084 px |
+| Real pairs re-rendered (`shift_components.py`): in full | 0.313 px | 0.735 px |
+| ... without the obstacles | **0.053 px** | 0.088 px |
+| ... without the bars | 0.415 px | 1.104 px |
+
+- **The bright, independently moving obstacles pull the global match toward their motion,** with a slope against the
+  truth of 0.88. It is not pixel locking: the specks alone are matched precisely.
+- **Within a window, P43c's search from frame s to each later frame was out of reach.** At a median 1.75 px a step,
+  the view moves beyond its 6 px within a few frames: on real windows the 90% error was 7.3 px
+  (`shift_with_masks.py`).
+- The background was therefore warped wrongly, and texture residuals covered the floor. The slots chased them.
+
+**The fix, P43e's change** (`background_own`), with no labels and no action:
+1. The shift is fitted on the background only, each pixel weighted by the nothing's share in both frames. Each
+   layer's motion comes from its own support, as in layered motion segmentation.
+2. It is found frame to frame and accumulated, then refined by a direct match from s to t about the accumulated
+   estimate (coarse to fine).
+
+| Real egocentric windows, P38h's masks (untrained) | Median shift error | 90% | Forward rebuild error |
+|---|---|---|---|
+| P43c's estimator | 0.74 px | 7.34 px | 0.0167 |
+| Fitted on the background, chained | 0.76 px | 1.98 px | 0.0123 |
+| **... and refined directly (P43e)** | **0.18 px** | **0.40 px** | **0.0087** (the hard toy: 0.0083) |
+
+- Unit test: `test_the_background_shift_fitted_on_the_background_ignores_a_moving_object`.
+- The GPU against the CPU: the shift within 2e-4 px and the loss within 1e-5 relative. The worst gradient difference
+  is 3.2%, in slot attention, at the base model's level (2.1% with the background off).
