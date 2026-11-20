@@ -5818,3 +5818,21 @@ at 8 steps, read directly:
   target beyond it.
 - **Next:** a training-length check, since the 2,000-step schedule had cut the top-down learning short (P47). Then a
   report to you.
+
+## P62: training 30,000 steps instead of 8,000 helps the egocentric JEPA, short of the bar (20 November)
+
+The baseline's setting (P52a's egocentric slots, view frame, 3 frames) trained 30,000 steps on the cache (about
+16 minutes). Median px at 8 steps, read directly:
+
+| | 8,000 steps | 30,000 steps |
+|---|---|---|
+| All (1 / 4 / 8 steps) | 0.64 / 1.92 / 4.46 | 0.61 / 1.70 / **4.09** |
+| Straight | 3.73 | 3.36 |
+| ... and staying in view | 3.39 | 2.96 |
+| Bouncing | 6.10 | 5.89 |
+| The agent within reach | 5.01 | 4.60 |
+| Actions zeroed (all) | 8.58 | 8.58 |
+
+- 0.37 px better overall, under the 0.5 px bar, but on every kind of window. The egocentric model was undertrained at
+  8,000 steps, as the top-down one was at 2,000.
+- Rounds since P60's step back: P61 (no progress) and P62 (near the bar).
