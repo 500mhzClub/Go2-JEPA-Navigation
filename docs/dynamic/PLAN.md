@@ -4236,7 +4236,7 @@ fresh windows. One change; the same bars.
 
 **P42b stopped at step 1,000** (STATUS): found 73.9%, identity 69%, held 69%, slipping.
 
-**P42b0, the control (set out at 00:50):** P42b with `world_weight=0`. The slots are fine-tuned carried at lr 4e-5
+**P42b0, the control (set out at 00:39):** P42b with `world_weight=0`. The slots are fine-tuned carried at lr 4e-5
 from P38h bounded, with the rebuild alone, for 1,000 steps, read at 500 and 1,000.
 - **If it holds the gate** (within 2 points), the JEPA loss caused P42b's damage.
 - **If it falls as P42b did,** carried fine-tuning did, and the JEPA loss is not yet shown to harm.
@@ -4287,7 +4287,7 @@ from P38h bounded, with the rebuild alone, for 1,000 steps, read at 500 and 1,00
 - `visible` is 0 outside the view;
 - with the agent still, consecutive frames differ only around the obstacles.
 
-**P43a, a measurement (set out at 00:58):** P38h's bounded slots, unchanged, scored by the bench on the egocentric
+**P43a, a measurement (set out at 00:43):** P38h's bounded slots, unchanged, scored by the bench on the egocentric
 toy's validation set (`slot_bench score --data outputs/data/reactive_balls_ego`; inference only, about 5 minutes).
 - The obstacle measures and the obstacle count are read; the agent's are meaningless here, since it is not drawn.
 - **Expected:** the still-camera rebuild cannot explain a moving background, so slots are drawn to the specks, the
