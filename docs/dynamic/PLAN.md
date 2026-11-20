@@ -4469,6 +4469,11 @@ the true actions and with them zeroed. About 42 minutes.
 **Progress:** the obstacles' 8-step forecast read directly at least 0.5 px better than P44's 5.19, with the gap to
 the zeroed-action forecast kept or widened.
 
+### P47c. The main result at 8,000 steps on a second seed (set out 20 November, 05:45)
+
+P47a with `--seed 1`, unchanged otherwise. It reproduces if the obstacles' 8-step forecast read directly is within
+0.5 px of P47a's 3.05 and below constant velocity's 3.42. About 35 minutes.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

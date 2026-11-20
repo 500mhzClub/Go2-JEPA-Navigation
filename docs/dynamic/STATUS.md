@@ -5273,3 +5273,22 @@ P47a (PLAN P47: P42a round 2 with `steps=8000`; frozen slots, 05:05). Forecast p
 - **The agent's motion under its actions is learned almost exactly:** 0.87 px over 8 steps.
 - The 2,000-step schedule was cutting the learning short. All three capabilities are now shown on learned slots, on
   one seed at 8,000 steps (P47b reproduced the 2,000-step result).
+
+## P48: the egocentric JEPA world model trained 8,000 steps (20 November)
+
+P48 (PLAN P48: P44 with `steps=8000`). Obstacles in the moving view, read directly, median px at 1 / 4 / 8 steps:
+
+| | True actions | Actions zeroed | P44 (2,000 steps) | Hold still | Constant velocity in the view |
+|---|---|---|---|---|---|
+| All | **0.62 / 1.88 / 4.41** | 1.23 / 4.22 / 8.42 | 0.73 / 2.35 / 5.19 | 1.80 / 5.77 / 9.81 | 1.17 / 4.98 / 11.31 |
+| Straight, 8 steps | **3.83** | 8.85 | 5.17 | 11.26 | 11.51 |
+| Bouncing, 8 steps | 5.86 | 10.05 | 5.76 | 10.65 | 13.25 |
+| The agent within reach, 8 steps | **4.83** | (below) | 5.15 | 8.44 | 10.79 |
+
+With the actions zeroed, the agent-within-reach rows read: agent within reach       (49%): rolled-out token 7.53, current token only 7.56, hold 8.44, velocity 10.79, forecast position, read directly 7.75
+
+**Reading:**
+- **Progress on PLAN's terms:** 0.78 px better than P44 at 8 steps.
+- The action is now worth 4.0 px at 8 steps (P44: 3.0). The world model predicts the view's shift from the robot's
+  action, capability 1 in the Go2's form, more strongly.
+- The egocentric slots are still P43b's step-1,000 ones (found 68.9%, identity 70%), the weak part.
