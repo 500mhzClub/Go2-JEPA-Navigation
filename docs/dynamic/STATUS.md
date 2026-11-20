@@ -4904,3 +4904,18 @@ launched at 00:24 and stopped by hand after its step-1,000 reading (the stop rul
 - **It fails the bars:** found, identity and held are 7-13 points below the gate, and falling.
 - **The confound:** P42b also fine-tunes the slots on carried windows, for the first time since P38i. The control,
   P42b0, is the same run with the world loss off.
+
+## P43: the egocentric toy is built (20 November, 00:36)
+
+- `outputs/data/reactive_balls_ego`: interactive train 2,000 and val 200 episodes of 100 frames, built in about
+  2 minutes on 12 CPU workers.
+- The data bars pass as unit tests (`tests/unit/test_reactive_balls_ego.py`):
+  - an integer agent step shifts the view exactly; a sub-pixel one moves a speck's centre of mass to within 0.1 px
+    (the radius-1 discs' anti-aliasing);
+  - no red anywhere;
+  - obstacle labels within 0.05 px of the drawn centre of mass;
+  - `visible` is 0 outside the view;
+  - with the agent still, only the obstacles change.
+- On validation the obstacles are visible 73% of the time (they leave the view). The agent's median step, which
+  shifts the whole view, is 1.75 px a frame. Frames checked by eye: the view follows the agent; the arena's edge, the
+  specks and the bars move with it; the obstacles move on their own.
