@@ -4491,6 +4491,26 @@ frequencies. GPU matches CPU (worst gradient difference 5e-7). 8,000 steps, froz
 **Progress:** the bounce rows read directly at least 1 px better than P47a's 6.32, with the overall 8-step forecast
 no more than 0.2 px worse than 3.05.
 
+### P50 (proposed, awaiting approval): milestone M3, planning with the learned-slot JEPA
+
+**Why now:** the JEPA world model on learned slots keeps all three capabilities on the hard toy on two seeds (P47a,
+P47c). C3, forecasts that improve decisions, is the paper's weakest contribution: P34's gains were small and on the
+easy toy with a colour detector.
+
+**Proposed:**
+- **The task:** P34's task and planner on the hard toy (identical grey discs, bars, 1-3 obstacles). The frames are
+  rendered as the data's. The limit, and truth's and constant velocity's success, are recalibrated on 200 tasks before
+  any JEPA run, as P34 did.
+- **The forecaster:** P38h's bounded slots carried through the task (fresh at its first frame); P47a's world model
+  rolls each CEM tape out 12 steps. The obstacles' positions are read directly from the in-use slots other than the
+  one on the agent, which the agent knows by its own position, as a robot knows where it is.
+- **The comparisons** (P34's): truth, Oracle-S on true positions, constant velocity on the same slots, and constant
+  velocity on true positions.
+- **Bars** (P34's form): success without contact at least constant velocity's (on the slots) plus half the gap to
+  truth, and contacts per task no more than constant velocity's.
+- **Compute:** CEM's 64 tapes x 100 tasks x 12 steps through the world model each step. Measured before the run and
+  sized to 45 minutes.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
