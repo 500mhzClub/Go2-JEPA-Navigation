@@ -117,6 +117,9 @@ class SlotConfig:
     background_motion: bool = False  # P43c: the moving layers' background moves too, by a global shift found by matching
                                      # frame s's features to frame t's (the egocentric toy: the view moves with the agent)
     background_reach: int = 6    # P43c: px, the largest background shift searched each way
+    ego_from_action: bool = False  # P51a: the view's motion from the robot's own action (the toy: minus its step). The
+                                 # rebuild's background moves by minus the window's summed actions; every slot's forecast
+                                 # moves by minus the action before attention corrects it. Needs background_motion
     track_ego: bool = False      # P46: camera-motion compensation for the tracker (BoT-SORT's GMC): each slot's forecast
                                  # position is moved by the background's shift from the last frame to this one, matched
                                  # on the rebuild's features over the last frame's background, before attention corrects it
@@ -403,6 +406,8 @@ class ObjectSlots(nn.Module):
                     scales = rest[0]
             out, forecast = [], []
             track = None
+            if c.ego_from_action:                         # P51a: the actions between this window's frames, for move()
+                self.window_between = (actions if state is None else actions[:, 1:]).float()
             if c.track_ego:                               # P46: the rebuild's features, and the last frame's background
                 feats = self.features(pixels.flatten(0, 1).float()).unflatten(0, (b, t))
                 track = getattr(self, 'last_track', None) if state is not None else None
@@ -410,6 +415,8 @@ class ObjectSlots(nn.Module):
                 if i or state is not None:
                     slots, positions = self.carry(slots, positions, actions[:, i-1 if state is None else i].float())
                     slots = bounded(slots, c.state_size)
+                    if c.ego_from_action:                 # the view moves by minus the robot's step
+                        positions = positions-actions[:, i-1 if state is None else i].float()[:, None]
                     if track is not None:                 # the camera's motion since the last frame, on its background
                         with torch.no_grad():
                             shift = self.background_shift(track[0], feats[:, i], track[1])
@@ -534,7 +541,9 @@ class ObjectSlots(nn.Module):
             ground = None
             if self.config.background_motion:            # P43c: the background's own shift from frame s to each t
                 keep = (1-m).detach() if self.config.background_own else None              # (B, T, 1, H, W)
-                if self.config.background_own:            # P43e: frame to frame, accumulated (a window's whole
+                if self.config.ego_from_action:           # P51a: minus the summed actions since frame s
+                    ground = -self.window_between[:, :t-1].cumsum(1)
+                elif self.config.background_own:            # P43e: frame to frame, accumulated (a window's whole
                     steps = self.background_shift(        # motion can exceed the search's reach), on the background
                         f[:, :-1].flatten(0, 1), f[:, 1:].flatten(0, 1), keep[:, :-1].flatten(0, 1),
                         keep[:, 1:].flatten(0, 1)).unflatten(0, (b, t-1))

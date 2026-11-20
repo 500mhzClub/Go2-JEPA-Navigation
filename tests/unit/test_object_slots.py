@@ -724,3 +724,22 @@ def test_the_tracker_moves_its_forecasts_with_the_camera():
     state = (first[0][:, -1], first[1][:, -1], model.last_scales)
     assert model.last_track is not None and model.last_track[0].shape[0] == still.shape[0]
     model(still[:, 3:], actions[:, 2:4], torch.Generator().manual_seed(2), state=state)
+
+
+def test_the_view_moves_by_minus_the_action():
+    from dataclasses import replace
+    torch.manual_seed(0)
+    model = ObjectSlots(replace(SMALL, masks='attention', decoder_kernel=1, scale_locality=True, scale_init_px=4.,
+                                assignment='mesh', rebuild='move', background_motion=True, ego_from_action=True,
+                                mesh_noise=0.))
+    off = ObjectSlots(replace(model.config, ego_from_action=False, background_motion=False))
+    off.load_state_dict(model.state_dict())
+    pixels, actions = window(t=4)
+    a = model(pixels, actions, torch.Generator().manual_seed(1), predictions=True)
+    b = off(pixels, actions, torch.Generator().manual_seed(1), predictions=True)
+    assert torch.allclose(model.window_between, actions.float())
+    # frame 1's forecast: the Carry's output moved by minus the action into frame 1 (frame 0 corrected the same way)
+    assert torch.allclose(a[4][1][:, 1], b[4][1][:, 1]-actions[:, 0, None].float(), atol=1e-5)
+    masks = model.masks(*a[:2], a[2])
+    model.move(pixels, masks, a[1])
+    assert torch.allclose(model.last_background, -actions.float().cumsum(1))
