@@ -4709,6 +4709,21 @@ the slot's step relative to the ground. It uses only the robot's actions, no lab
 **Progress:** the obstacles' 8-step forecast at least 0.5 px better than the baseline on the same cache, the straight
 windows above all.
 
+### P60. The egocentric JEPA with 6 frames of history (20 November; round 3 of the step back's path)
+
+**Capability tested:** 3 in the moving view.
+
+**Why:** ground-relative constant velocity on the egocentric slots falls from 3.35 to 2.17 px on straight motion when
+the velocity is averaged over 4 steps instead of 1 (STATUS). The world model sees 3 frames, so only 2 steps. Each
+token carries its own step in px, so averaging across 6 frames' tokens is readable. SlotFormer found about 6 burn-in
+frames best.
+
+**The one change from the baseline:** `history=6` (windows of 6 + 8 frames), on the cached harness with P52a's
+egocentric slots, 8,000 steps. Both are scored on the same moments (from frame 6, `--first 6`).
+
+**Progress:** the obstacles' 8-step forecast at least 0.5 px better than the baseline on the same moments, the straight
+windows above all (the yardstick's 4-step average reads 2.17 there).
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

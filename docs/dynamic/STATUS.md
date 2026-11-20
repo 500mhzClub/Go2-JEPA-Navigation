@@ -5721,3 +5721,33 @@ actions (no fitted probe).
   670 ms (0.80 M parameters).
 - The cost is the number of small sequential launches, not arithmetic. On the Go2 this needs graph capture or
   compilation and fewer, warm-started planning rounds. Training stays off the robot.
+
+## P59: ground-relative steps change nothing; the limit is the slots' position jitter, which averaging over more history removes (20 November)
+
+**P59** (PLAN P59, on the cached harness, P52a's egocentric slots; median px at 8 steps, read directly):
+
+| | All | Straight | Bouncing | Agent near | Actions zeroed |
+|---|---|---|---|---|---|
+| Baseline (P58's setting, retrained on the cache) | 4.46 | 3.75 | 6.10 | 5.01 | 8.58 |
+| P59, steps relative to the ground | 4.49 | 3.74 | 5.93 | 4.99 | 8.44 |
+
+- The baseline reproduces P58 (4.45) on the cache.
+- P59 makes no difference: the model already undoes the robot's step. Round 2 on this path without progress.
+
+**The yardstick in the moving view** (`ego_cv.py`): constant velocity relative to the ground (the last ground step
+carried forward, minus the robot's future steps). Median px at 8 steps, moments from frame 6:
+
+| Positions and steps used | All | Straight |
+|---|---|---|
+| True positions, executed steps | 0.51 | 0.00 |
+| Slots, executed steps | 5.15 | 3.07 |
+| Slots, commanded actions (what the model has) | 5.67 | 3.35 |
+| ... velocity averaged over 2 steps | 4.55 | 2.45 |
+| ... over 4 steps | **4.45** | **2.17** |
+| ... over 6 steps | 4.95 | 2.23 |
+| For reference, top-down: constant velocity on slots / the world model | 3.42 / 2.59 | 2.11 / 1.92 |
+
+- The dynamics are simple: on true positions the rule is exact for straight motion.
+- **The limit is the slots' position jitter in the egocentric view.** A velocity read from one step magnifies it eight
+  times. Averaged over about four steps it falls to the top-down level.
+- The world model sees 3 frames (2 steps). **P60** gives it 6.

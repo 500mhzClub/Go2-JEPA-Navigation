@@ -94,7 +94,7 @@ def train(cache_path, out, overrides=None):
 
 
 @torch.no_grad()
-def score(cache_path, root, world_path, policy='interactive', name=None):
+def score(cache_path, root, world_path, policy='interactive', name=None, first=2):
     device = torch.device('cuda')
     torch.cuda.set_per_process_memory_fraction(.3)
     v, p, m, a = load_cache(cache_path, device)
@@ -107,7 +107,7 @@ def score(cache_path, root, world_path, policy='interactive', name=None):
     obst, live, vis = labels['obstacle'], labels['active'], labels['visible']
     rows = {w: {k: [] for k in K} for w in ('model', 'model, actions zeroed', 'hold', 'velocity')}
     split = []
-    for t0 in range(2, v.shape[1]-8, 4):
+    for t0 in [t for t in range(2, v.shape[1]-8, 4) if t >= max(first, n-1)]:     # `first`: common moments
         hist = slot_state(world, v[:, t0-n+1:t0+1], p[:, t0-n+1:t0+1])
         acts = a[:, t0-n+1:t0+8]
         guess = {'model': rollout_state(world, hist, acts, 8)[..., -2:]*size,
@@ -165,13 +165,14 @@ def main():
     s.add_argument('--data', required=True)
     s.add_argument('--world', required=True)
     s.add_argument('--policy', default='interactive')
+    s.add_argument('--first', type=int, default=2, help='the first moment (to compare models of different history)')
     args = parser.parse_args()
     if args.command == 'cache':
         cache(args.slots, args.data, args.split, args.out, args.policy, args.register)
     elif args.command == 'train':
         train(args.cache, args.out, {k: json.loads(v) for k, v in (x.split('=', 1) for x in args.set)})
     else:
-        score(args.cache, args.data, args.world, args.policy)
+        score(args.cache, args.data, args.world, args.policy, first=args.first)
 
 
 if __name__ == '__main__':
