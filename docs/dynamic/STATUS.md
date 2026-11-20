@@ -5509,3 +5509,26 @@ P52a (PLAN P52: P43b's fine-tune, the still-camera rebuild, on the top-down hard
 - The standard remedy in video prediction under camera motion: pixels the source frame cannot supply are dropped from
   the loss. P53's code (`drop_entering`, with a unit test) does this, keeping the fill where frame s's objects
   uncover.
+
+## P52b: the moving view alone breaks the fine-tune; the texture does not (20 November)
+
+P52b (PLAN P52: P43e's fine-tune on the egocentric toy with a plain floor). Carried:
+
+| | Found | Error | Identity | Held 8 | Obstacle count right (too few) |
+|---|---|---|---|---|---|
+| P38h untrained on variant B | 73.0% | 0.44 px | 63.5% | 65.8% | 76.7% |
+| P52b, step 1,000 | 68.6% | 0.45 px | 63.9% | 62.1% | 71.4% (18%) |
+| P52b, step 2,000 | 59.9% | 0.45 px | 69.0% | 64.3% | 59.3% (20%) |
+
+**P52's answer:**
+
+| Variant | Untrained found / identity | Fine-tuned, step 2,000 |
+|---|---|---|
+| A: still camera, with the specks | 86.0% / 78.1% | **85.0% / 82.9%** (improves) |
+| B: moving camera, plain floor | 73.0% / 63.5% | **59.9% / 69.0%** (found falls 13 points) |
+
+- **The moving view is what breaks training; the speck texture is not.** Found falls as in every egocentric
+  fine-tune, while the slots that remain hold a little better.
+- That points at the rebuild under a moving background. The measured candidate is the free fill of the strip
+  entering the view: 13% of each rebuilt frame against 2% with a still camera. P53, which drops that strip from the
+  loss, starts now.
