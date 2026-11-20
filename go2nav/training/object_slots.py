@@ -32,7 +32,7 @@ from torch.nn import functional as F
 from go2nav.data import reactive_balls as data
 from go2nav.models.lewm import SIGReg
 from go2nav.models.object_slots import ObjectSlots, SlotConfig
-from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, raw_world_losses, world_losses
+from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, WorldPrior, raw_world_losses, world_losses
 from go2nav.training.balls import schedule, to_pixels
 
 DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., mask_weight=.02, boundary_weight=0.,
@@ -41,7 +41,7 @@ DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., 
                 carried=False, slot_cost_weight=0., start_from=None, start_allow=(), latent_weight=0.,
                 world_weight=0., world={}, world_lr=3e-4, world_rollout=8, sigreg_weight=.09, sigreg_projections=128,
                 position_weight=0., world_detach=False, position_by_spread=False, frozen_slots=False, world_from=None,
-                world_through='all',
+                world_through='all', world_prior=None,
                 log_every=250, checkpoint_every=2000, keep_checkpoints=False, memory_fraction=.5, policy='interactive',
                 model={})
 
@@ -181,6 +181,12 @@ def train(root, out, seed=0, overrides=None):
     episodes, length = frames.shape[:2]
     if cfg['start_from'] and not (out/'checkpoint.pt').exists():     # P38k: bind first (a fresh-window run), then carry
         start_from(model, cfg['start_from'], cfg['start_allow'])
+    if cfg['world_prior']:                           # P45: a frozen JEPA world model as the tracker's motion prior
+        given = torch.load(cfg['world_prior'], map_location='cpu', weights_only=False)
+        prior_world = SlotWorldModel(SlotWorldConfig(**given['config'])).to(device)
+        prior_world.load_state_dict(given['model'])
+        prior_world.eval()
+        prior = WorldPrior(model.carry, prior_world)       # replaces the Carry's forward; names unchanged
     world, sigreg, world_config = None, None, None
     if cfg['world_weight']:                          # P40: its own learning rate (Q3's), the slots fine-tuned at `lr`
         world_config = SlotWorldConfig(**(dict(slot_dim=config.dim, slots=config.slots, size=config.size)|cfg['world']))

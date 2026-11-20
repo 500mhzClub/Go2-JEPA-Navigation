@@ -654,3 +654,30 @@ def test_the_background_shift_is_found_and_a_still_scene_rebuilds_as_before():
     off.load_state_dict(model.state_dict())
     rebuilt_off, _ = off.move(still, masks, positions)
     assert torch.allclose(rebuilt, rebuilt_off, atol=1e-5)
+
+
+def test_the_world_prior_replaces_only_the_forecast_position_and_keeps_saved_names():
+    from dataclasses import replace
+    from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, WorldPrior
+    torch.manual_seed(0)
+    model = ObjectSlots(replace(SMALL, masks='attention', decoder_kernel=1, scale_locality=True, scale_init_px=4.,
+                                assignment='mesh', rebuild='move', state_size=1.))
+    names = set(model.state_dict())
+    world = SlotWorldModel(SlotWorldConfig(slot_dim=16, slots=3, size=16, width=32, latent=16, hidden=32, history=3,
+                                           depth=1, heads=2, head_dim=8, mlp=32, raw_slots=True, relative=True))
+    for q in world.parameters():
+        q.data.add_(.05*torch.randn_like(q))
+    pixels, actions = window(t=6)
+    plain = model(pixels, actions, torch.Generator().manual_seed(1))
+    prior = WorldPrior(model.carry, world)
+    assert set(model.state_dict()) == names and not any(q.requires_grad for q in world.parameters())
+    with_prior = model(pixels, actions, torch.Generator().manual_seed(1))
+    for a, b in zip(plain, with_prior):                     # frames 0-2: the Carry's own forecasts (3 states needed)
+        assert torch.allclose(a[:, :3], b[:, :3], atol=1e-5)
+    assert not torch.allclose(plain[1][:, 3:], with_prior[1][:, 3:])
+    slots, positions, attention, mass = with_prior
+    (positions.sum()+slots.sum()).backward()                # gradients still reach the slot model, not the world model
+    assert model.carry.to_vector.weight.grad is not None and world.state_in.weight.grad is None
+    prior.on = False
+    again = model(pixels, actions, torch.Generator().manual_seed(1))
+    assert torch.allclose(again[1], plain[1], atol=1e-5)

@@ -382,6 +382,8 @@ class ObjectSlots(nn.Module):
             inputs = self.encode(pixels.flatten(0, 1)).unflatten(0, (b, t))
             centres = grid(c.size, pixels.device)
             scales = torch.full((b, c.slots), c.scale_init_px, device=pixels.device) if c.scale_locality else None
+            if state is None and hasattr(self.carry, 'reset'):     # P45: a world-model prior starts afresh
+                self.carry.reset()
             if state is None and initial is not None:
                 noise, positions = initial
                 slots = self.mu+self.log_sigma.exp()*noise

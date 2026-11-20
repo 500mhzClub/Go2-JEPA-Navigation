@@ -246,3 +246,33 @@ def world_losses(world, slots, positions, mass, actions, sigreg, lam, rollout_st
     guess = world.head(z.detach())
     terms['head'] = weighted(guess/world.config.size, positions.detach()/world.config.size, w)
     return terms
+
+
+
+class WorldPrior:
+    """P45 (docs/REVIEW_2026-11-20_overnight.md, route 2): a JEPA world model as the slot tracker's motion prior. Installed
+    on the slot model's Carry (its forward replaced in place, so its parameters and saved names are unchanged): the Carry
+    still updates each slot's vector, but once `history` corrected slot states are known, each slot's forecast position
+    (before slot attention corrects it) is the world model's one-step forecast. The world model is frozen and reads
+    detached states: it shapes the slots through its forecasts only, never by gradients into them. The slot model calls
+    `carry.reset()` at each fresh start."""
+
+    def __init__(self, carry, world):
+        self.inner, self.world, self.buffer, self.on = carry.forward, world, [], True
+        for q in world.parameters():
+            q.requires_grad_(False)
+        carry.forward, carry.reset = self.forward, self.reset
+
+    def reset(self):
+        self.buffer = []
+
+    def forward(self, slots, positions, action):
+        out_slots, out_positions = self.inner(slots, positions, action)
+        world = self.world
+        self.buffer = (self.buffer+[(slots.detach(), positions.detach(), action.detach())])[-world.config.history:]
+        if self.on and len(self.buffer) == world.config.history:
+            states = torch.stack([slot_state(world, s, p) for s, p, _ in self.buffer], 1)
+            acts = torch.stack([a for _, _, a in self.buffer], 1)
+            with torch.no_grad():
+                out_positions = predict_state(world, states, acts)[:, -1, :, -2:]*world.config.size
+        return out_slots, out_positions

@@ -4394,6 +4394,31 @@ fails under ego-motion. Then the rebuild learns the background's own motion: the
 displacement the model infers (not the action given to it). The JEPA world model's action-conditioning then
 predicts how the view shifts: capability 1 in its Go2 form.
 
+### P45. The JEPA world model as the tracker's prior, trained in place (route 2 of docs/REVIEW_2026-11-20_overnight.md; set out 20 November, 03:15)
+
+**Capabilities:** the slots that find and keep the obstacles, shaped by 3 and 2 (the world model's forecasts of the
+obstacles' motion and responses).
+
+**Why:**
+- P42d put P42a round 2's world model in as the tracker's motion prior at inference only: identity +3.8, found -2.9.
+- Slot attention had been trained around the Carry's velocity-free forecasts. Training with the prior in place lets
+  it adapt.
+- It is the review's route by which a JEPA shapes the objects: through its forecasts, never by gradients into the
+  slot vectors (the failed joint path).
+
+**The one change from the control P42b0:** `world_prior`. The world model (P42a round 2's, frozen, reading detached
+states) supplies each slot's forecast position from frame 3 on; the Carry still updates the vectors.
+- `models.slot_world.WorldPrior` replaces the Carry's forward in place, so the saved slots load unchanged.
+- Unit test `test_the_world_prior_replaces_only_the_forecast_position_and_keeps_saved_names`.
+- Otherwise P42b0's settings: P38h bounded, carried, lr 4e-5, 1,000 steps, on the hard toy.
+- It runs as the second GPU process beside P43d, about 35 minutes with its readings.
+
+**The reading** (`world_prior.py` with `SLOTS`): carried whole episodes, with the prior in place (as trained) and
+without, at steps 500 and 1,000.
+
+**Progress:** with the prior, identity or held at least 3 points above the control P42b0 at step 1,000 (82.1%,
+81.8%), with found no more than 2 points below its 79.9%. Also beside P42d's untrained reading (83.7%, 82.4%, 82.1%).
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
