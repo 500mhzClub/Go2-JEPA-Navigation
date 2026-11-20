@@ -5475,3 +5475,18 @@ P38h bounded, untrained, scored by the bench on P52's two variants (carried, who
   15 of identity.
 - P52a and P52b, the fine-tunes, show whether the specks pull the slots during training and whether training on a
   moving view breaks them.
+
+## P52a: with a still camera, fine-tuning on frames with the specks improves the slots; the texture is not the culprit (20 November)
+
+P52a (PLAN P52: P43b's fine-tune, the still-camera rebuild, on the top-down hard toy with the floor specks). Carried:
+
+| | Found | Error | Identity | Held 8 | Obstacle count right |
+|---|---|---|---|---|---|
+| P38h untrained on variant A | 86.0% | 0.40 px | 78.1% | 81.2% | 74.9% |
+| P52a, step 1,000 | 79.9% | 0.41 px | 75.8% | 75.5% | 50.9% |
+| **P52a, step 2,000** | **85.0%** | **0.34 px** | **82.9%** | **83.4%** | 66.0% |
+
+- With a still camera, the fine-tune dips at step 1,000, as on the plain toy (P42b0), then passes the untrained slots
+  on identity (+4.8), held (+2.2) and error, with found within a point.
+- **The speck texture does not break training. The moving view is the prime suspect;** P52b, the moving view without
+  specks, confirms or refutes it.
