@@ -5751,3 +5751,36 @@ carried forward, minus the robot's future steps). Median px at 8 steps, moments 
 - **The limit is the slots' position jitter in the egocentric view.** A velocity read from one step magnifies it eight
   times. Averaged over about four steps it falls to the top-down level.
 - The world model sees 3 frames (2 steps). **P60** gives it 6.
+
+## P60: six frames of history barely help; three rounds without progress, so a step back: predict in the ground frame (20 November)
+
+**P60** (PLAN P60: `history=6`; moments from frame 6, median px at 8 steps read directly):
+
+| | All | Straight | Bouncing | Agent near | Actions zeroed |
+|---|---|---|---|---|---|
+| Baseline (3 frames) | 4.46 | 3.73 | 6.10 | 5.01 | 8.59 |
+| P60 (6 frames) | 4.37 | 3.66 | 5.97 | 4.93 | 8.61 |
+
+- No progress (bar 0.5 px). The yardstick's 4-step average reads 2.17 on straight motion; the model, with the same
+  frames, 3.66.
+- Three rounds on this path without progress (P58, P59, P60). **A step back.**
+
+**First principles:**
+- In the moving view the world model does two jobs at once.
+  1. It applies the robot's known motion to every slot at every step of an 8-step rollout.
+  2. It learns the obstacles' own dynamics through that shifting frame.
+- The second is easy in a ground frame: exact on true positions, 2.17 px on the slots with a little averaging.
+- The first is known exactly from the robot's own actions: its odometry.
+
+**The literature:**
+- Forecasting from moving platforms is done in a ground or odometry frame, with the ego-motion from the vehicle's own
+  measurements (the driving benchmarks' world coordinates).
+- In first-person video, the camera wearer's ego-motion is an input to forecasting people's positions
+  ([Yagi et al., CVPR 2018](https://openaccess.thecvf.com/content_cvpr_2018/papers/Yagi_Future_Person_Localization_CVPR_2018_paper.pdf)).
+
+**The new path, P61: predict in the ground frame.**
+- Slot positions are moved into the window's ground frame by the robot's summed actions. This transforms numbers, not
+  images, so nothing is cut off, unlike P55a.
+- The world model learns the world's dynamics there. Each slot's position relative to the robot stays an input, so
+  reactions remain learnable.
+- Forecasts are converted back to the view by the robot's future actions.
