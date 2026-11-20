@@ -704,3 +704,23 @@ def test_the_background_shift_fitted_on_the_background_ignores_a_moving_object()
     fitted = model.background_shift(source, target, 1-obj_s, 1-obj_t)
     assert torch.allclose(fitted[0], d, atol=.15), fitted
     assert (biased[0]-d).norm() > (fitted[0]-d).norm()
+
+
+def test_the_tracker_moves_its_forecasts_with_the_camera():
+    from dataclasses import replace
+    torch.manual_seed(0)
+    model = ObjectSlots(replace(SMALL, masks='attention', decoder_kernel=1, scale_locality=True, scale_init_px=4.,
+                                assignment='mesh', rebuild='move', track_ego=True, background_reach=4, mesh_noise=0.))
+    pixels, actions = window(t=5)
+    still = pixels[:, :1].expand(-1, 5, -1, -1, -1).contiguous()
+    off = ObjectSlots(replace(model.config, track_ego=False))
+    off.load_state_dict(model.state_dict())
+    a = model(still, actions, torch.Generator().manual_seed(1))       # a still view: (almost) no shift, the same slots
+    b = off(still, actions, torch.Generator().manual_seed(1))
+    assert torch.allclose(a[1][:, :1], b[1][:, :1], atol=1e-4)      # frame 0: nothing to compensate yet
+    assert (a[1]-b[1]).abs().max() < .3                               # the estimator's sub-pixel floor on 16 px frames
+    # continuing from a state carries the last frame across calls
+    first = model(still[:, :3], actions[:, :2], torch.Generator().manual_seed(1))
+    state = (first[0][:, -1], first[1][:, -1], model.last_scales)
+    assert model.last_track is not None and model.last_track[0].shape[0] == still.shape[0]
+    model(still[:, 3:], actions[:, 2:4], torch.Generator().manual_seed(2), state=state)

@@ -5186,3 +5186,48 @@ hard toy; `world_prior.py` with `SLOTS`):
   prior: without it, found falls to 69%.
 - That is the first round of route 2 (the JEPA shaping the objects as their prior) without progress at the bar. The
   P42 rounds were route 1's.
+
+## P43e fails, and camera-motion compensation does not help; the egocentric slot line is parked (20 November)
+
+**P43e** (PLAN: P43c with the background's shift fitted on the background, chained and refined). Egocentric bench,
+carried whole episodes:
+
+| | Found | Error | Identity | Held 8 | Obstacle count right (too few) | In use |
+|---|---|---|---|---|---|---|
+| P43e, step 1,000 | 59.2% | 0.47 px | 62.4% | 65.7% | 53.1% (45%) | 1.08 |
+| P43e, step 2,000 | 63.2% | 0.44 px | 66.5% | 65.1% | 62.7% (35%) | 1.19 |
+| Best before: P43a found / P43b at 1,000 identity, held | 71.7% | | 70.2% | 71.5% | 74.4% | |
+
+- The rebuild error was the lowest of any run (0.0060 at step 1,000; the hard toy 0.0083), yet the slots are no
+  better. Explaining the frame better does not make the slots hold the obstacles better.
+- That is the third egocentric slot round without progress (P43c, P43d, P43e), so the line steps back.
+
+**The step back:**
+- **Literature:** [BoT-SORT](https://arxiv.org/abs/2206.14651) compensates a tracker's predictions by the camera's
+  motion, estimated by image registration. [SAVi++](https://arxiv.org/abs/2206.07764) reports that camera motion
+  breaks flow-based object-centric learning, and on MOVi-E (moving cameras) unconditioned SAVi and SAVi++ are weak.
+  [VideoSAUR](https://arxiv.org/abs/2306.04829) and SlotContrast do better with frozen ViT features.
+- **The first-principles hypothesis:** the tracker loses objects to the camera's steps (1.75 px a frame) because the
+  Carry predicts no motion.
+- **The new path, tested at inference first:** camera-motion compensation (`track_ego`, P46). Each slot's forecast is
+  moved by the background's frame-to-frame shift before attention (`track_ego.py`):
+
+  | Egocentric, carried | Found | Identity | Held 8 | Obstacle count right |
+  |---|---|---|---|---|
+  | P38h, without / with compensation | 71.7% / 67.6% | 60.2% / 59.2% | 64.2% / 64.4% | 74.4% / 67.3% |
+  | P43e, without / with | 63.2% / 54.2% | 66.5% / 62.3% | 65.1% / 64.5% | 62.7% / 47.4% |
+
+  It slightly hurts. The hypothesis is not supported.
+- **Is the loss the view's edge?** (`ego_edges.py`) Partly. Fully visible obstacles (85%): P38h found 74.0%, P43e
+  65.3%. Partly visible (15%): 53.3% and 45.4%. There remains a real gap of about 12 points against the hard toy for
+  fully visible obstacles, and fine-tuning on egocentric frames widens it.
+
+**Parked, with what is known:**
+- The moving background must be fitted on the background (the obstacles bias it), chained and refined. Done; it
+  halves the rebuild error.
+- The rebuild under ego-motion, even when nearly perfect, does not make slots hold obstacles better.
+- Fine-tuning a still-camera model on egocentric frames degrades its slots in every variant tried (5).
+- **The open question for the next session:** what makes a slot hold a whole obstacle when the background moves.
+  Candidates: VideoSAUR's motion-similarity target, or depth (SAVi++).
+
+Meanwhile the egocentric JEPA world model already works on the slots there are (P44).

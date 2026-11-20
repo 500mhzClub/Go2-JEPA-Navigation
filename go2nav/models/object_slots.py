@@ -117,6 +117,9 @@ class SlotConfig:
     background_motion: bool = False  # P43c: the moving layers' background moves too, by a global shift found by matching
                                      # frame s's features to frame t's (the egocentric toy: the view moves with the agent)
     background_reach: int = 6    # P43c: px, the largest background shift searched each way
+    track_ego: bool = False      # P46: camera-motion compensation for the tracker (BoT-SORT's GMC): each slot's forecast
+                                 # position is moved by the background's shift from the last frame to this one, matched
+                                 # on the rebuild's features over the last frame's background, before attention corrects it
     background_own: bool = False # P43e: the shift fitted on the background only, each pixel weighted by the nothing's
                                  # share in both frames (layered motion: each layer's motion from its own support), and
                                  # found frame to frame then accumulated (P43c's s-to-t search could not reach far gaps)
@@ -399,10 +402,18 @@ class ObjectSlots(nn.Module):
                 if rest and rest[0] is not None:
                     scales = rest[0]
             out, forecast = [], []
+            track = None
+            if c.track_ego:                               # P46: the rebuild's features, and the last frame's background
+                feats = self.features(pixels.flatten(0, 1).float()).unflatten(0, (b, t))
+                track = getattr(self, 'last_track', None) if state is not None else None
             for i in range(t):
                 if i or state is not None:
                     slots, positions = self.carry(slots, positions, actions[:, i-1 if state is None else i].float())
                     slots = bounded(slots, c.state_size)
+                    if track is not None:                 # the camera's motion since the last frame, on its background
+                        with torch.no_grad():
+                            shift = self.background_shift(track[0], feats[:, i], track[1])
+                        positions = positions+shift[:, None]
                     forecast.append((slots, positions, True))
                 else:
                     forecast.append((torch.zeros_like(slots), torch.zeros_like(positions), False))
@@ -416,7 +427,11 @@ class ObjectSlots(nn.Module):
                     inputs[:, i], slots, positions, centres, c.first_iterations if first else c.iterations, scales,
                     noise)
                 out.append((slots, positions, attention, mass))
+                if c.track_ego:
+                    track = (feats[:, i].detach(), attention[:, :1].detach().reshape(b, 1, c.size, c.size))
             self.last_scales = None if scales is None else scales.detach()   # for continuing whole episodes
+            if c.track_ego:
+                self.last_track = track
             result = tuple(torch.stack(z, 1) for z in zip(*out))
             if not predictions:
                 return result
