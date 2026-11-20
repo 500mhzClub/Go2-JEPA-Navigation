@@ -5784,3 +5784,37 @@ carried forward, minus the robot's future steps). Median px at 8 steps, moments 
 - The world model learns the world's dynamics there. Each slot's position relative to the robot stays an input, so
   reactions remain learnable.
 - Forecasts are converted back to the view by the robot's future actions.
+
+## P61 and the 2 x 2: the limit is the world model's learning of egocentric dynamics, not the slots or the frame (20 November)
+
+**P61** (PLAN P61: predicting in the ground frame): 4.45 px at 8 steps (baseline 4.46); straight 3.67, bouncing 5.68,
+agent near 4.93. No progress.
+
+**The 2 x 2** (`oracle_2x2.py`; labels substitute each on-obstacle slot's true position, a diagnosis only). Median px
+at 8 steps, read directly:
+
+| Inputs / targets | All | Straight | Bouncing |
+|---|---|---|---|
+| Slots / slots (baseline) | 4.46 | 3.73 | 6.10 |
+| True / slots | 4.20 | 3.25 | 6.17 |
+| Slots / true | 4.45 | 3.63 | 6.10 |
+| True / true | 4.03 | 2.93 | 6.12 |
+| True / true, in the ground frame | 4.05 | 2.77 | 6.11 |
+| Physics on true positions (ground-relative constant velocity) | 0.43 | 0.00 | |
+
+**Straight windows split by whether the obstacle stays in view for the 8 steps:**
+
+| | Stays in view | Leaves it |
+|---|---|---|
+| Egocentric baseline | 3.39 | 5.10 |
+| True / true, ground frame | 2.43 | 4.14 |
+| Top-down world model, slot positions (P49 retrained on the cache) | **1.88** | 2.72 |
+
+**Reading:**
+- Even with true positions, and in the ground frame, the egocentric world model learns straight motion less precisely
+  than the top-down one does from slot positions. The slots' jitter costs about 0.5-1 px; the rest is in how the
+  model learns egocentric dynamics.
+- Obstacles leaving the view cost more again: their slots lose mass at the view's edge, so training never sees a
+  target beyond it.
+- **Next:** a training-length check, since the 2,000-step schedule had cut the top-down learning short (P47). Then a
+  report to you.

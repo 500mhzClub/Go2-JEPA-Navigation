@@ -30,6 +30,7 @@ from go2nav.models.slot_world import (SlotWorldConfig, SlotWorldModel, predict_s
 from go2nav.training.balls import schedule
 
 DEFAULTS = dict(steps=8000, batch=16, lr=3e-4, warmup=1000, clip=1., world_weight=.0102, rollout=8, seed=0,
+                inputs='positions', targets='positions',
                 world=dict(slot_identity=True, raw_slots=True, loss='l1', relative=True), memory_fraction=.3)
 
 
@@ -96,10 +97,29 @@ def cache(slots_path, root, split, out, policy='interactive', register=False):
     print(f'cached {len(v)} episodes of {v.shape[1]} frames from {slots_path} to {out}', flush=True)
 
 
-def load_cache(path, device):
+def load_cache(path, device, positions='positions'):
     c = np.load(path)
-    return (torch.from_numpy(c['vectors'].astype(np.float32)).to(device), torch.from_numpy(c['positions']).to(device),
+    return (torch.from_numpy(c['vectors'].astype(np.float32)).to(device), torch.from_numpy(c[positions]).to(device),
             torch.from_numpy(c['masses'].astype(np.float32)).to(device), torch.from_numpy(c['actions']).to(device))
+
+
+def split_losses(world, slots, inputs, targets, mass, actions, rollout_steps):
+    """The 2 x 2 diagnosis (after P61): `raw_world_losses` with the inputs' positions and the targets' apart."""
+    n, d = world.config.history, world.config.slot_dim
+    s, target, w = slot_state(world, slots, inputs), slot_state(world, slots, targets).detach(), mass.detach()
+    spread_v, spread_p = target[..., :d].var()+1e-8, target[..., d:].var()+1e-8
+
+    def error(a, b, m):
+        e = (a[..., :d]-b[..., :d]).abs().mean(-1)/spread_v.sqrt()+(a[..., d:]-b[..., d:]).abs().mean(-1)/spread_p.sqrt()
+        return (e*m).sum()/(m.sum()+1e-8)
+
+    from go2nav.models.slot_world import predict_state as predict
+    pred = predict(world, s[:, :n], actions[:, :n])
+    rolled = rollout_state(world, s[:, :n], actions, rollout_steps)
+    terms = dict(pred=error(pred, target[:, 1:n+1], w[:, 1:n+1]),
+                 rollout=error(rolled, target[:, n:n+rollout_steps], w[:, n:n+rollout_steps]))
+    terms['world'] = terms['pred']+terms['rollout']
+    return terms
 
 
 def train(cache_path, out, overrides=None):
@@ -109,7 +129,8 @@ def train(cache_path, out, overrides=None):
     torch.manual_seed(2026112058+cfg['seed'])
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    v, p, m, a = load_cache(cache_path, device)
+    v, p, m, a = load_cache(cache_path, device, cfg['inputs'])
+    pt = load_cache(cache_path, device, cfg['targets'])[1] if cfg['targets'] != cfg['inputs'] else p
     episodes, length = v.shape[:2]
     config = SlotWorldConfig(**(dict(slot_dim=v.shape[-1], slots=v.shape[2]) | cfg['world']))
     world = SlotWorldModel(config).to(device)
@@ -124,9 +145,13 @@ def train(cache_path, out, overrides=None):
             e = torch.randint(0, episodes, (cfg['batch'],), generator=g, device=device)
             s = torch.randint(0, length-window+1, (cfg['batch'],), generator=g, device=device)
             t = s[:, None]+torch.arange(window, device=device)
-            losses = ground_losses if config.robot_relative else raw_world_losses
-            terms = losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t], a[e[:, None], t[:, :-1]],
-                           cfg['rollout'])
+            if cfg['targets'] != cfg['inputs']:
+                terms = split_losses(world, v[e[:, None], t], p[e[:, None], t], pt[e[:, None], t], m[e[:, None], t],
+                                     a[e[:, None], t[:, :-1]], cfg['rollout'])
+            else:
+                losses = ground_losses if config.robot_relative else raw_world_losses
+                terms = losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t], a[e[:, None], t[:, :-1]],
+                               cfg['rollout'])
             loss = cfg['world_weight']*terms['world']
             optimiser.zero_grad(set_to_none=True)
             loss.backward()
@@ -142,10 +167,10 @@ def train(cache_path, out, overrides=None):
 
 
 @torch.no_grad()
-def score(cache_path, root, world_path, policy='interactive', name=None, first=2):
+def score(cache_path, root, world_path, policy='interactive', name=None, first=2, inputs='positions'):
     device = torch.device('cuda')
     torch.cuda.set_per_process_memory_fraction(.3)
-    v, p, m, a = load_cache(cache_path, device)
+    v, p, m, a = load_cache(cache_path, device, inputs)
     _, labels, _ = data.load(root, policy, 'val', 't2', mmap=True)
     st = torch.load(world_path, map_location='cpu', weights_only=False)
     world = SlotWorldModel(SlotWorldConfig(**st['config'])).to(device)
@@ -159,11 +184,11 @@ def score(cache_path, root, world_path, policy='interactive', name=None, first=2
         acts = a[:, t0-n+1:t0+8]
         if world.config.robot_relative:              # P61: forecast in the ground frame, then back into the view
             guess = {}
-            for name, use in (('model', acts), ('model, actions zeroed', torch.zeros_like(acts))):
+            for which, use in (('model', acts), ('model, actions zeroed', torch.zeros_like(acts))):
                 ground, robot = ground_frame(p[:, t0-n+1:t0+1], use[:, :n-1])
                 robot = torch.cat((robot, robot[:, -1:]+use[:, n-1:].cumsum(1)), 1)          # the robot's whole path
                 out = ground_rollout(world, slot_state(world, v[:, t0-n+1:t0+1], ground), robot, use, 8)
-                guess[name] = out[..., -2:]*size-(robot[:, n:, None]-32.)                     # minus the robot's offset
+                guess[which] = out[..., -2:]*size-(robot[:, n:, None]-32.)                    # minus the robot's offset
         else:
             hist = slot_state(world, v[:, t0-n+1:t0+1], p[:, t0-n+1:t0+1])
             guess = {'model': rollout_state(world, hist, acts, 8)[..., -2:]*size,
@@ -179,7 +204,8 @@ def score(cache_path, root, world_path, policy='interactive', name=None, first=2
             if not len(e):
                 continue
             ks = slot[e]
-            split.append(np.stack((labels['bounce'][e, t0+1:t0+9, j].any(1), labels['near'][e, t0+1:t0+9, j].any(1)), 1))
+            split.append(np.stack((labels['bounce'][e, t0+1:t0+9, j].any(1), labels['near'][e, t0+1:t0+9, j].any(1),
+                                   (vis[e, t0+1:t0+9, j] > .5).all(1)), 1))     # and whether it stays in view
             for k in K:
                 truth = obst[e, t0+k, j]
                 for w, x in guess.items():
@@ -188,7 +214,9 @@ def score(cache_path, root, world_path, policy='interactive', name=None, first=2
                 rows['velocity'][k].append(np.linalg.norm(p0[e, ks]+k*(p0[e, ks]-p1[e, ks])-truth, axis=-1))
     split = np.concatenate(split)
     groups = {'straight and alone': ~split[:, 0] & ~split[:, 1], 'bouncing': split[:, 0] & ~split[:, 1],
-              'agent within reach': split[:, 1]}
+              'agent within reach': split[:, 1], 'stays in view': split[:, 2], 'leaves the view': ~split[:, 2],
+              'straight, stays in view': ~split[:, 0] & ~split[:, 1] & split[:, 2],
+              'straight, leaves the view': ~split[:, 0] & ~split[:, 1] & ~split[:, 2]}
     result = {w: {str(k): float(np.median(np.concatenate(rows[w][k]))) for k in K} for w in rows}
     result['by window at 8 steps'] = {g: dict(share=float(sel.mean()), **{w: float(np.median(np.concatenate(rows[w][8])[sel]))
                                                                           for w in rows}) for g, sel in groups.items()}
@@ -222,13 +250,14 @@ def main():
     s.add_argument('--world', required=True)
     s.add_argument('--policy', default='interactive')
     s.add_argument('--first', type=int, default=2, help='the first moment (to compare models of different history)')
+    s.add_argument('--inputs', default='positions', help="the cache's positions to read: positions or true_positions")
     args = parser.parse_args()
     if args.command == 'cache':
         cache(args.slots, args.data, args.split, args.out, args.policy, args.register)
     elif args.command == 'train':
         train(args.cache, args.out, {k: json.loads(v) for k, v in (x.split('=', 1) for x in args.set)})
     else:
-        score(args.cache, args.data, args.world, args.policy, first=args.first)
+        score(args.cache, args.data, args.world, args.policy, first=args.first, inputs=args.inputs)
 
 
 if __name__ == '__main__':
