@@ -4474,6 +4474,23 @@ the zeroed-action forecast kept or widened.
 P47a with `--seed 1`, unchanged otherwise. It reproduces if the obstacles' 8-step forecast read directly is within
 0.5 px of P47a's 3.05 and below constant velocity's 3.42. About 35 minutes.
 
+### P49. Where the walls are: Fourier features of each slot's position (set out 20 November, 06:10)
+
+**Capability tested:** 3, obstacles' own motion at the walls (bounces).
+
+**Why:**
+- In P47a and P47c the world model's own position output lags at bounces: 6.3 px read directly at 8 steps, against a
+  fitted probe's 2.9-3.6, which can learn to reflect a position predicted past a wall.
+- The model sees absolute position only as a 0-1 number, so "2 px from the wall" is a 0.03 difference: the same
+  conditioning that hid velocity (P42).
+- Q3's tokens gave position as Fourier features for this reason.
+
+**The one change from P47a:** `position_fourier=True`. Each token also reads sin and cos of its position at Q3's eight
+frequencies. GPU matches CPU (worst gradient difference 5e-7). 8,000 steps, frozen slots; about 35 minutes.
+
+**Progress:** the bounce rows read directly at least 1 px better than P47a's 6.32, with the overall 8-step forecast
+no more than 0.2 px worse than 3.05.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

@@ -57,6 +57,8 @@ class SlotWorldConfig:
                                   # every slot; never another slot's past. Pairing is built in, so no slot index is needed
     relative: bool = False        # P42: each token also reads its slot's last two steps in px (translation equivariance),
                                   # and the position step comes out in px: a 1.2 px step was 0.019 in the inputs' units
+    position_fourier: bool = False  # P49: each token also reads Fourier features of its absolute position (Q3's), so where
+                                  # it is (a wall 2 px away) is readable: 2 px is 0.03 in the position's own units
 
     def to_dict(self):
         return asdict(self)
@@ -109,7 +111,8 @@ class SlotWorldModel(nn.Module):
         nn.init.zeros_(self.pred_proj.net[-1].bias)
         self.head = nn.Sequential(nn.Linear(c.latent, 256), nn.GELU(), nn.Linear(256, 2))
         if c.raw_slots:                                              # SlotFormer's way: linear in and out of the predictor
-            self.state_in = nn.Linear(c.slot_dim+2+(6 if c.relative else 0), c.latent)
+            self.state_in = nn.Linear(c.slot_dim+2+(6 if c.relative else 0)+(4*c.frequencies if c.position_fourier else 0),
+                                      c.latent)
             self.state_out = nn.Linear(c.latent, c.slot_dim+2)
             nn.init.zeros_(self.state_out.weight)                     # residual: starts as a copy
             nn.init.zeros_(self.state_out.bias)
@@ -170,6 +173,9 @@ def predict_state(world, states, actions):
     x = states
     if world.config.relative:
         x = torch.cat((states, *steps_px(world, states)), -1)
+    if world.config.position_fourier:            # P49: sin and cos of the position at Q3's frequencies
+        phase = (states[..., -2:]*2-1)[..., None]*world.scales
+        x = torch.cat((x, phase.sin().flatten(-2), phase.cos().flatten(-2)), -1)
     step = world.state_out(world.predictor(world.state_in(x), world.action_encoder(actions)))
     if world.config.relative:
         step = torch.cat((step[..., :-2], step[..., -2:]/world.config.size), -1)
