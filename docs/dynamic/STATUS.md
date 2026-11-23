@@ -6280,3 +6280,27 @@ at 4 steps a second beside P69, then beside `qwen-h3-image` (26.4 GB, started 19
   still, near the agent), but does not predict the pixel-scale difference between one candidate path and the next.
 - Five attempts on the response (P68, P68b, P68c, P69, P69b): each improved the forecast, none gave the planner's
   response. P70 decides: perception or learning.
+
+## P70: void. On true states the world model ignores the actions entirely (23 November)
+
+P68c's setting on true states (`true_cache.py`), 8,000 steps:
+- Open loop at 8 steps: 1.42 px; straight 0.77; bouncing 5.99; agent within reach 4.13 (cv on true positions 4.43).
+- **The actions zeroed give the same numbers to two decimals everywhere.**
+- Direct check: across three random tapes, the forecast spreads by **0.0002 px for the robot's own slot** and 0.00005
+  px for the obstacles. P67 reads exactly 0.
+
+- **Void as a test of perception against learning:** the model takes no account of actions, so it cannot say which
+  limits the response.
+- **What it shows:** on true states, history alone predicts almost everything (constant velocity is exact for cruising
+  obstacles, and the agent's actions hold for 1-20 steps), and the action pathway (AdaLN, starting at zero) never
+  opened, not even for the robot. That is the literature's default failure, action-insensitivity, in its plainest
+  form. On learned slots, the slots' noise makes history less sufficient, and the actions did get used for large
+  contrasts.
+
+**The counterfactual path so far** (P68 to P70, six runs):
+- The forecast improved on every rung: 2.73 to 1.99 px, the best learned-slot JEPA yet, beating constant velocity
+  on every window.
+- The false responses are gone.
+- The actions are used where contrasts are large: 1.0 px near the agent.
+- The planner's fine response is not learned on any rung (P67 at most +0.09, ceiling +0.50).
+- **A step back is due:** six runs without the bar moving.
