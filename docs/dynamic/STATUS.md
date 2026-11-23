@@ -6366,3 +6366,23 @@ P71's stage 2 (learned slots, 8,000 steps, L1):
   2. why a response of about 1 px has been so hard to learn anywhere;
   3. why longer training kept helping.
 - **P72** (PLAN): position errors scaled by the spread of one step's motion. One change on P71b.
+
+## P72: position errors at the motion's scale improve the forecast, not the response (23 November)
+
+| | P71b | **P72b** (+ step scale) | P69b (30k, no head) | P72a (true states) | Ceiling | Bar |
+|---|---|---|---|---|---|---|
+| Open loop, obstacles at 8 steps | 2.36 px | **2.10** | 1.99 | 1.34 | | 2.93 or less: passes |
+| ... straight, with / without actions | 1.75 / 1.75 | 1.51 / 1.46 | 1.44 / 1.44 | 0.4 (no actions used) | | |
+| ... agent within reach, with / without | 3.22 / 4.22 | 3.08 / 3.95 | 3.12 / 4.13 | 3.77 / 3.78 | | |
+| P67 explained / slope at 4 steps | +0.21 / 0.17 | **+0.18 / 0.16** | -0.02 / 0.07 | 0.00 / 0.00 | +0.50 | +0.3: fails |
+| ... not yet met / met before | +0.27 / +0.02 | +0.23 / +0.01 | | | +0.48 / +0.58 | |
+
+- **The step scale brings 8,000 steps nearly to P69b's 30,000-step forecast (2.10 against 1.99), but the response stays
+  at about 0.2** (40% of the ceiling). It fails the bar.
+- **On true states the actions are still ignored** (P72a 0.00). The loss's scale was not why.
+- **The remaining explanation for true states** (not tested): the data's policy holds each action for 1-20 steps, so
+  the robot's last two steps predict its next almost always. L1 treats the rare changes as outliers and the model
+  never needs the action. On learned slots the robot's own track jitters, so the actions earn their place.
+- **Obstacles met before are not predicted** (+0.01 against a ceiling of +0.58). The head reads only the last two
+  steps, so a kind seen earlier is forgotten. That is the largest single gap left.
+- **Three rungs on this path without reaching the bar** (P71a, P71c void, P72). A step back is due.
