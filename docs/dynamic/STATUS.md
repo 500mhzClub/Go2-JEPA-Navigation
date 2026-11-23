@@ -6386,3 +6386,24 @@ P71's stage 2 (learned slots, 8,000 steps, L1):
 - **Obstacles met before are not predicted** (+0.01 against a ceiling of +0.58). The head reads only the last two
   steps, so a kind seen earlier is forgotten. That is the largest single gap left.
 - **Three rungs on this path without reaching the bar** (P71a, P71c void, P72). A step back is due.
+
+## P73a and P73b: a 12-frame history sharpens the forecast; neither it nor the memory head helps the response (23 November, overnight)
+
+All scored on the moments from frame 11, where a 12-frame history exists; P72b rescored there for reference.
+
+| | P72b (3 frames) | **P73a** (12 frames) | **P73b** (12 frames + head reads the latent) | Ceiling | Bar |
+|---|---|---|---|---|---|
+| Open loop, obstacles at 8 steps | 2.09 px | **1.76** (best yet) | 1.80 | | no worse than P72b: passes |
+| ... actions zeroed | 2.17 | 1.76 | 1.83 | | |
+| ... agent within reach, with / without | 2.99 / 3.79 | 2.86 / 3.46 | 2.92 / 3.58 | | |
+| P67 explained / slope at 4 steps | +0.18 / 0.16 | +0.11 / 0.17 | **-0.01 / 0.07** | +0.50 | +0.3: both fail |
+| ... not yet met / met before | +0.23 / +0.01 | +0.17 / -0.11 | +0.02 / -0.13 | +0.48 / +0.58 | |
+| P67 at 8 steps | +0.12 | +0.02 | -0.14 | +0.58 | |
+
+- **P73a, the control, behaves as P27 R5 found:** a longer history alone sharpens the open-loop forecast (1.76 px,
+  the best learned-slot forecast yet), but not the response to the robot. At 4 steps the actions zeroed are slightly
+  better (0.84 against 0.89), so some false response has come back.
+- **P73b fails worse:** the head reading the predictor's latent explains less (-0.01), and obstacles met before are
+  still not predicted (-0.13). The latent does not carry the kind in a form the head uses. More likely it gives the
+  head a noisy signal to fit instead of the geometry.
+- **P73c** (the chain's pick by P67): P73a at 30,000 steps, running.
