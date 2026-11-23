@@ -6149,3 +6149,34 @@ mostly taught the agent's motion, which the actions already give, and the obstac
 
 **P68b** (PLAN): the robot's own slot, the slot within 3 px of its known position at the moment (proprioception, as
 the planner already uses), left out of the term. Nothing else changes.
+
+## P68b: false responses gone, forecasting restored, the true response still not learned (23 November)
+
+| | P49 (cached) | P68 | **P68b** | Bar |
+|---|---|---|---|---|
+| Open loop, obstacles at 8 steps | 2.73 px | 3.19 | **2.73** | 2.93 or less: passes |
+| ... straight, with / without actions | 2.05 / better without | 2.47 / 2.67 | **2.03 / 2.03** | |
+| ... agent within reach, with / without actions | 3.98 / | 4.30 / 4.56 | **3.96 / 4.41** | |
+| P67 (planner's tapes, yielding tasks), explained at 4 / 8 | -0.15 / -0.39 (joint P49); -0.05 / -0.20 (cached) | -0.10 / -0.21 | **+0.04 / +0.01** | above +0.3: fails |
+| Validation branches, all obstacles, explained / slope at 4 | -0.10 / 0.30 | +0.00 / 0.22 | +0.16 / 0.12 | |
+| Validation branches, within 12 px of the agent, at 4 | +0.25 / 0.39 | +0.23 / 0.29 | +0.22 / 0.16 | |
+
+- **What P68b fixed:** the false responses. The straight windows no longer improve without actions, and on the
+  branches the all-obstacle response explained rises from -0.10 to +0.16. The actions now help where obstacles react
+  (agent near: 3.96 with, 4.41 without), and forecasting matches P49.
+- **What it did not fix:** under the planner's tapes, which differ by a pixel or two in how close they pass, the
+  forecast still barely changes (slope 0.03). The large contrasts of the branches (approach against retreat, mostly
+  contact pushes) are partly learned, even by P49. The fine flee response is not.
+- **Two causes refuted** (`branch_term_parts.py`, `counterfactual_met.py`):
+  1. *"The vector half of the term is unfittable noise":* no. P68b fits it 28% better than predicting no difference,
+     but the position half only 4% better (0.221 against 0.231).
+  2. *"The kind is hidden until the obstacle has met the agent":* no. For obstacles reacting through all 3 history
+     frames, P68b's slope is still 0.01.
+- **The first-principles reason left:** a flee is geometry relative to the robot, and the model cannot tell which slot
+  is the robot. The slot vectors tell the agent from an obstacle barely above chance, and the action reaches every
+  slot alike through AdaLN.
+
+**P68c** (PLAN): P68b plus the robot's flag. In 76% of frames several slots lie within 3 px of the agent: empty slots
+(a median 1.7 px of mask) park on it. So the flag is the slot within 3 px of the known position *with the largest
+mask*: exactly one in 99.5% of frames (`models.slot_world.self_flag_of`). The same rule is used in training, the
+branches, scoring and the planner.

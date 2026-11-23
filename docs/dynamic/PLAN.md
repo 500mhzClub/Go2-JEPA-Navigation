@@ -4915,6 +4915,19 @@ robot's known position at the branch moment) is left out of the term, so its spr
 (`--set branch_self=false`). The bars are P68's: P67's response explained above +0.3 at 4 steps; open loop 2.93 px or
 less at 8 steps; then P66.
 
+### P68c. The robot's own slot flagged in the world model's input (set out 23 November 18:43)
+
+**Why:** P68b. The response is geometry relative to the robot, and nothing tells the model which slot the robot is.
+This is the outside review's robot-identity flag (P63, coded on 20 November), now for this reason rather than
+P50's.
+- One change on P68b: `self_flag` in the world model's input, as the slot on the robot's known position with the
+  largest mask (proprioception).
+- On the Go2 the robot is not in view. The egocentric analogue is an explicit ego token, or positions relative to
+  the view's centre, which the egocentric toy already has.
+
+**Bars:** P68's, unchanged. P67 explained above +0.3 at 4 steps; open loop 2.93 px or less; then P66.
+- **The third attempt on this path.** If it fails, a literature review before anything else.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

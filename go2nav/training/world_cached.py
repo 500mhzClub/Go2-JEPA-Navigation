@@ -30,7 +30,7 @@ from go2nav.data import reactive_balls as data
 from go2nav.eval import slot_bench as sb
 from go2nav.eval.slot_forecasts import carried
 from go2nav.models.slot_world import (SlotWorldConfig, SlotWorldModel, predict_state, raw_world_losses, rollout_state,
-                                     slot_state)
+                                     self_flag_of, slot_state)
 from go2nav.training.balls import schedule
 
 SELF_PX = 3.               # P63: a slot within this of the robot's own known position is the robot's
@@ -179,9 +179,10 @@ def branch_losses(world, b, idx, tapes, rollout_steps):
     f = lambda key, *ix: b[key][ix].float()
     hist = slot_state(world, f('hist_vectors', e, m), f('hist_positions', e, m))                    # (B, 3, K, D + 2)
     rolled, observed, weight = [], [], []
+    flag = b['me'][e, m] if 'me' in b else None      # P68c: the slot on the robot's own known position
     for t in (ta, tb):
         acts = torch.cat((f('hist_actions', e, m), f('branch_actions', e, m, t)[:, :rollout_steps]), 1)
-        rolled.append(rollout_state(world, hist, acts, rollout_steps))
+        rolled.append(rollout_state(world, hist, acts, rollout_steps, flag))
         observed.append(slot_state(world, f('branch_vectors', e, m, t)[:, :rollout_steps],
                                    f('branch_positions', e, m, t)[:, :rollout_steps]))
         weight.append(f('branch_masses', e, m, t)[:, :rollout_steps])
@@ -239,7 +240,7 @@ def train(cache_path, out, overrides=None):
     if config.self_flag:                             # P63: the robot's own position (proprioception) marks its slot
         _, lab, _ = data.load(cfg['data'], 'interactive', 'train', 't2', mmap=True)
         agent = torch.from_numpy(lab['agent'].astype(np.float32)).to(device)
-        me = (p-agent[:, :, None]).norm(dim=-1) < SELF_PX                                   # (E, T, K)
+        me = self_flag_of(p, m, agent, SELF_PX)                                             # (E, T, K)
     world = SlotWorldModel(config).to(device)
     params = [q for q in world.parameters() if q.requires_grad]
     optimiser = torch.optim.Adam(params, lr=cfg['lr'])
@@ -252,11 +253,15 @@ def train(cache_path, out, overrides=None):
         z = np.load(cfg['branches'])
         b = {k: torch.from_numpy(z[k]).to(device) for k in z.files if k.startswith(('hist_', 'branch_'))}   # as saved (half)
         b_e, b_m, b_tapes = b['branch_actions'].shape[:3]
-        if not cfg['branch_self']:                   # P68b: the robot's own slot (its known position) left out of the term
+        if not cfg['branch_self'] or config.self_flag:   # the robot's own slot, by its known position at the moment
             _, lab, _ = data.load(str(z['data']), 'interactive', str(z['split']), 't2', mmap=True)
             t0 = z['t0'].astype(int)
             agent = torch.from_numpy(lab['agent'][np.arange(len(t0))[:, None], t0].astype(np.float32)).to(device)
-            b['not_self'] = ((b['hist_positions'][:, :, 2].float()-agent[:, :, None]).norm(dim=-1) >= SELF_PX).float()
+            at = b['hist_positions'][:, :, 2].float()
+            if not cfg['branch_self']:               # P68b: every slot on the robot (empty ones park there) left out
+                b['not_self'] = ((at-agent[:, :, None]).norm(dim=-1) >= SELF_PX).float()
+            if config.self_flag:                     # P68c: the robot's one slot, flagged in the world model's input
+                b['me'] = self_flag_of(at, b['hist_masses'][:, :, 2], agent, SELF_PX)
     first, ckpt = 1, out/'checkpoint.pt'
     if ckpt.exists():                                # resume (long runs; a restart picks up where it stopped)
         c = torch.load(ckpt, map_location='cpu', weights_only=False)
@@ -333,7 +338,7 @@ def score(cache_path, root, world_path, policy='interactive', name=None, first=2
             flag = None
             if world.config.self_flag:               # P63: the slot on the robot's own known position
                 agent = torch.from_numpy(labels['agent'][:, t0].astype(np.float32)).to(device)
-                flag = (p[:, t0]-agent[:, None]).norm(dim=-1) < SELF_PX
+                flag = self_flag_of(p[:, t0], m[:, t0], agent, SELF_PX)
             guess = {'model': rollout_state(world, hist, acts, 8, flag)[..., -2:]*size,
                      'model, actions zeroed': rollout_state(world, hist, torch.zeros_like(acts), 8, flag)[..., -2:]*size}
         guess = {k: x.cpu().numpy() for k, x in guess.items()}

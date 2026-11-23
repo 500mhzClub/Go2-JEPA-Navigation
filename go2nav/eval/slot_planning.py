@@ -128,7 +128,7 @@ def min_gap(agent, obstacles):
 
 
 def jepa_forecaster(tracker, world_path, device, chunk=4096, state_box=None):
-    from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, rollout_state, slot_state
+    from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, rollout_state, self_flag_of, slot_state
     st = torch.load(world_path, map_location='cpu', weights_only=False)
     model = SlotWorldModel(SlotWorldConfig(**st['config'])).to(device)
     model.load_state_dict(st['model'])
@@ -148,7 +148,7 @@ def jepa_forecaster(tracker, world_path, device, chunk=4096, state_box=None):
         flag = None
         if model.config.self_flag:                   # P63: the slot on the robot's own known position
             agent = torch.as_tensor(history['agent'][:, -1], dtype=torch.float32, device=device)
-            flag = ((p[:, -1]-agent[:, None]).norm(dim=-1) < 3.).repeat_interleave(c, 0)
+            flag = self_flag_of(p[:, -1], m[:, -1], agent).repeat_interleave(c, 0)
         for i in range(0, n*c, chunk):
             out.append((rollout_state(model, states[i:i+chunk], acts[i:i+chunk], h,
                                       None if flag is None else flag[i:i+chunk])[..., -2:]*model.config.size).cpu().numpy())

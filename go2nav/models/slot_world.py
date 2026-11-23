@@ -57,6 +57,8 @@ class SlotWorldConfig:
                                   # every slot; never another slot's past. Pairing is built in, so no slot index is needed
     relative: bool = False        # P42: each token also reads its slot's last two steps in px (translation equivariance),
                                   # and the position step comes out in px: a 1.2 px step was 0.019 in the inputs' units
+    self_flag: bool = False       # P63: each token also reads whether its slot is on the robot's own known position
+                                  # (proprioception), so the action's effect can go to that slot and not the others
     robot_relative: bool = False  # P61: each token also reads its slot's position relative to the robot (`extra` to
                                   # `predict_state`), for predicting in the ground frame where the robot itself moves
     ego_steps: bool = False       # P59: with `relative`, each step is the view's step plus the robot's own action at it:
@@ -116,7 +118,7 @@ class SlotWorldModel(nn.Module):
         self.head = nn.Sequential(nn.Linear(c.latent, 256), nn.GELU(), nn.Linear(256, 2))
         if c.raw_slots:                                              # SlotFormer's way: linear in and out of the predictor
             self.state_in = nn.Linear(c.slot_dim+2+(6 if c.relative else 0)+(4*c.frequencies if c.position_fourier else 0)
-                                      +(2 if c.robot_relative else 0), c.latent)
+                                      +(2 if c.robot_relative else 0)+(1 if c.self_flag else 0), c.latent)
             self.state_out = nn.Linear(c.latent, c.slot_dim+2)
             nn.init.zeros_(self.state_out.weight)                     # residual: starts as a copy
             nn.init.zeros_(self.state_out.bias)
@@ -176,7 +178,16 @@ def steps_px(world, states, actions=None):
     return torch.cat((d1, d2), -1), has
 
 
-def predict_state(world, states, actions, extra=None):
+def self_flag_of(positions, masses, agent, px=3.):
+    """P63 / P68c: the robot's own slot (..., K) bool: of the slots within `px` of the robot's known position (..., 2)
+    (proprioception), the one with the largest mask. Empty slots park on the agent, so a distance rule alone flags
+    several."""
+    near = (positions-agent[..., None, :]).norm(dim=-1) < px
+    best = torch.where(near, masses.float(), torch.full_like(masses.float(), -1.)).argmax(-1, keepdim=True)
+    return torch.zeros_like(near).scatter_(-1, best, True) & near
+
+
+def predict_state(world, states, actions, extra=None, flag=None):
     """Raw slot states (B, T, K, D + 2) and actions (B, T, 2) to the next states at every position, residual. With
     `relative` (P42) the inputs add the last two steps in px and the position step comes out in px."""
     x = states
@@ -187,24 +198,26 @@ def predict_state(world, states, actions, extra=None):
         x = torch.cat((x, phase.sin().flatten(-2), phase.cos().flatten(-2)), -1)
     if world.config.robot_relative:              # P61: (B, T, K, 2), the slot's position relative to the robot
         x = torch.cat((x, extra), -1)
+    if world.config.self_flag:                   # P63: (B, K), 1 for the slot on the robot, the same at every frame
+        x = torch.cat((x, flag.float()[:, None, :, None].expand(*x.shape[:3], 1)), -1)
     step = world.state_out(world.predictor(world.state_in(x), world.action_encoder(actions)))
     if world.config.relative:
         step = torch.cat((step[..., :-2], step[..., -2:]/world.config.size), -1)
     return states+step
 
 
-def rollout_state(world, states, actions, steps):
+def rollout_state(world, states, actions, steps, flag=None):
     """The history's raw states (B, N, K, D + 2) and N - 1 + steps actions to the next `steps` states, each fed back."""
     n = world.config.history
     sequence, predicted = states, []
     for k in range(steps):
-        nxt = predict_state(world, sequence[:, -n:], actions[:, k:k+n])[:, -1:]
+        nxt = predict_state(world, sequence[:, -n:], actions[:, k:k+n], flag=flag)[:, -1:]
         predicted.append(nxt)
         sequence = torch.cat((sequence, nxt), dim=1)
     return torch.cat(predicted, dim=1)
 
 
-def raw_world_losses(world, slots, positions, mass, actions, rollout_steps):
+def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag=None):
     """SlotFormer's way on the raw slot states: teacher-forced (`pred`) and rolled out (`rollout`) against the slots'
     own states, the vector and the position each scaled by its own spread (P39's latent loss), each slot weighted by
     the mass it holds; `world` = pred + rollout. The targets carry no gradient."""
@@ -223,8 +236,8 @@ def raw_world_losses(world, slots, positions, mass, actions, rollout_steps):
                 + (a[..., d:]-b[..., d:]).square().mean(-1)/spread_p
         return (e*m).sum()/(m.sum()+1e-8)
 
-    pred = predict_state(world, s[:, :n], actions[:, :n])
-    rolled = rollout_state(world, s[:, :n], actions, rollout_steps)
+    pred = predict_state(world, s[:, :n], actions[:, :n], flag=flag)
+    rolled = rollout_state(world, s[:, :n], actions, rollout_steps, flag=flag)
     terms = dict(pred=error(pred, target[:, 1:n+1], w[:, 1:n+1]),
                  rollout=error(rolled, target[:, n:n+rollout_steps], w[:, n:n+rollout_steps]))
     terms['world'] = terms['pred']+terms['rollout']
