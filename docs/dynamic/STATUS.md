@@ -5992,3 +5992,32 @@ The JEPA with each candidate tape's non-interacting obstacles given the model's 
   without contact is not significant.
 - Dropouts cause part of the collisions, and only part: persistence keeps a slot that is still on its object, but not
   one that has drifted, or an obstacle that was never found.
+
+**P50 by the tasks' obstacle kinds** (from P50's own runs, no new runs; success without contact, contacts a task):
+
+| Tasks | n | Truth | cv | slots_cv | JEPA |
+|---|---|---|---|---|---|
+| 3 yielding | 35 | 85.7 (0.00) | 62.9 (0.00) | 71.4 (0.09) | 68.6 (0.00) |
+| 2 yielding | 236 | 76.7 (0.00) | 75.4 (0.01) | 68.6 (0.26) | 66.9 (0.19) |
+| 0 yielding | 274 | 70.4 (0.00) | 68.2 (0.07) | 54.0 (0.41) | 53.3 (0.57) |
+| 2 pausing | 205 | 72.7 (0.00) | 67.8 (0.09) | 59.0 (0.47) | 51.7 (0.64) |
+| 3 pausing | 33 | 60.6 (0.00) | 60.6 (0.09) | 51.5 (0.30) | 45.5 (0.48) |
+
+- **The forecasting headroom is with yielding obstacles:** knowing they will clear the way lets truth go straight
+  where constant velocity detours, under the 32-step limit. That is 23 points with all three yielding, but only 35
+  tasks; elsewhere 2-7 points.
+- The JEPA does worst with pausing obstacles.
+
+**Recall by motion** (`recall_by_motion.py`, `slots_cv`, 200 tasks, obstacles at least half visible):
+
+| Obstacle | Steps | Slot within 2 px | Within 2 px at 6-12 px from the agent |
+|---|---|---|---|
+| Still | 1,928 | 91.2% | 91.4% |
+| Moving | 13,492 | 86.4% | 85.5% |
+| Yielding | 5,394 | 85.3% | 79.1% |
+| Pausing, still | 1,926 | 91.2% | 91.4% |
+
+- **"Stopped obstacles fall into the background" is refuted:** still obstacles are tracked as well as moving ones.
+- Half the 34 first contacts were with pausing obstacles that had stopped in the agent's way, and they were among the
+  few the slots had lost.
+- The misses are not tied to one kind of motion. Whatever the slots lose for a moment is what the planner hits.
