@@ -36,7 +36,7 @@ from go2nav.training.balls import schedule
 SELF_PX = 3.               # P63: a slot within this of the robot's own known position is the robot's
 
 DEFAULTS = dict(steps=8000, batch=16, lr=3e-4, warmup=1000, clip=1., world_weight=.0102, rollout=8, seed=0, data=None,
-                branches=None, branch_weight=1.,
+                branches=None, branch_weight=1., branch_self=True,
                 inputs='positions', targets='positions',
                 world=dict(slot_identity=True, raw_slots=True, loss='l1', relative=True), memory_fraction=.3)
 
@@ -187,6 +187,13 @@ def branch_losses(world, b, idx, tapes, rollout_steps):
         weight.append(f('branch_masses', e, m, t)[:, :rollout_steps])
     q, r = rolled[0]-rolled[1], (observed[0]-observed[1]).detach()
     w = torch.minimum(*weight).detach()
+    if 'not_self' in b:                              # P68b: obstacles only, so the term's spread is theirs
+        w = w*b['not_self'][e, m][:, None]
+        keep = w > 0
+        r_kept = r[keep]
+        sv, sp = r_kept[..., :d].var()+1e-8, r_kept[..., d:].var()+1e-8
+        err = (q[..., :d]-r[..., :d]).abs().mean(-1)/sv.sqrt()+(q[..., d:]-r[..., d:]).abs().mean(-1)/sp.sqrt()
+        return (err*w).sum()/(w.sum()+1e-8)
     sv, sp = r[..., :d].var()+1e-8, r[..., d:].var()+1e-8
     err = (q[..., :d]-r[..., :d]).abs().mean(-1)/sv.sqrt()+(q[..., d:]-r[..., d:]).abs().mean(-1)/sp.sqrt()
     return (err*w).sum()/(w.sum()+1e-8)
@@ -245,6 +252,11 @@ def train(cache_path, out, overrides=None):
         z = np.load(cfg['branches'])
         b = {k: torch.from_numpy(z[k]).to(device) for k in z.files if k.startswith(('hist_', 'branch_'))}   # as saved (half)
         b_e, b_m, b_tapes = b['branch_actions'].shape[:3]
+        if not cfg['branch_self']:                   # P68b: the robot's own slot (its known position) left out of the term
+            _, lab, _ = data.load(str(z['data']), 'interactive', str(z['split']), 't2', mmap=True)
+            t0 = z['t0'].astype(int)
+            agent = torch.from_numpy(lab['agent'][np.arange(len(t0))[:, None], t0].astype(np.float32)).to(device)
+            b['not_self'] = ((b['hist_positions'][:, :, 2].float()-agent[:, :, None]).norm(dim=-1) >= SELF_PX).float()
     first, ckpt = 1, out/'checkpoint.pt'
     if ckpt.exists():                                # resume (long runs; a restart picks up where it stopped)
         c = torch.load(ckpt, map_location='cpu', weights_only=False)

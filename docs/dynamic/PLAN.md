@@ -4908,6 +4908,13 @@ P66 15 minutes.
   (median). Their approach-minus-retreat difference matches the true one (slope 0.95; error 0.84 px where the true
   difference is over 1 px), so the targets carry the response.
 
+### P68b. The counterfactual term on the obstacles only (set out 23 November 18:24)
+
+**Why:** P68 failed because the agent's own slot carried 68% of the term. One change: that slot (within 3 px of the
+robot's known position at the branch moment) is left out of the term, so its spread is the obstacles' own
+(`--set branch_self=false`). The bars are P68's: P67's response explained above +0.3 at 4 steps; open loop 2.93 px or
+less at 8 steps; then P66.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

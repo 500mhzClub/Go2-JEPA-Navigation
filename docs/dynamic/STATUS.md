@@ -6127,3 +6127,25 @@ That is its forecast under the planner's own candidate tapes, not the recorded o
   retreat, random) x 16 steps. The labels are saved; the branch frames are not, but can be drawn from the labels.
 
 **M3 closes on its three rungs.** The new path is P68 (PLAN): train the response itself, from paired branches.
+
+## P68: the counterfactual term, as first written, teaches the agent's own motion; fails (23 November)
+
+The video job on the R9700 was stopped at your word at 18:02. P68's world model was trained 8,000 steps on P49's
+setting plus the term on paired branches (2,000 training episodes x 3 moments x 4 tapes).
+
+| | P49 (cached) | P68 | Bar |
+|---|---|---|---|
+| Open loop, obstacles at 8 steps | 2.73 px | 3.19 px | 2.93 or less |
+| ... bouncing / agent near / straight | 3.76 / 3.98 / 2.05 | 4.60 / 4.30 / 2.47 | |
+| ... actions zeroed (all) | (better than with actions on straight windows) | 3.34, now worse than with | |
+| P67: response explained at 4 / 8 steps | -0.15 / -0.39 | -0.10 / -0.21 | above +0.3 at 4 |
+| P67: slope at 4 / 8 steps | 0.09 / 0.05 | 0.05 / 0.02 | |
+
+**Fails both bars.** The diagnosis comes from the branch cache: between hold and approach, the agent's own slot moves a
+median 22.6 px over 8 steps and the other slots 1.2 px. The agent's slot carries **67.8%** of the term's
+mass-weighted squared difference, and the term's spread is set by it (6.2 px with it, 4.0 px without). So the term
+mostly taught the agent's motion, which the actions already give, and the obstacles' responses counted for little:
+"readable at its scale" again.
+
+**P68b** (PLAN): the robot's own slot, the slot within 3 px of its known position at the moment (proprioception, as
+the planner already uses), left out of the term. Nothing else changes.
