@@ -6322,3 +6322,28 @@ P71's stage 1 (true states, 8,000 steps):
 With a third of each, the median response along "away" is about 0, whatever the features. The kind-averaged ceiling
 (+0.50) is a *mean*, and only a squared error learns a mean. P69 squared the whole model's counterfactual term, which
 made it respond everywhere and cost accuracy. With the head the two can be split.
+
+## P71b: the interaction head on learned slots gives the first real response (23 November)
+
+P71's stage 2 (learned slots, 8,000 steps, L1):
+
+| | P68c (no head, 8k) | **P71b (head, 8k)** | P69b (no head, 30k) | Ceiling | Bar |
+|---|---|---|---|---|---|
+| Open loop, obstacles at 8 steps | 2.50 px | **2.36** | 1.99 | | 2.93 or less: passes |
+| ... straight, with / without actions | 1.80 / 1.79 | 1.75 / 1.75 | 1.44 / 1.44 | | |
+| ... agent within reach, with / without actions | 3.89 / 4.34 | **3.22 / 4.22** | 3.12 / 4.13 | | |
+| P67 explained / slope at 4 steps | +0.03 / 0.03 | **+0.21 / 0.17** | -0.02 / 0.07 | +0.50 | +0.3: fails |
+| ... obstacles not yet met | +0.04 | **+0.27** | +0.02 | +0.48 | |
+| ... obstacles met before (kind seen) | +0.02 | +0.02 | -0.13 | +0.58 | |
+| P67 explained / slope at 8 steps | +0.01 / 0.01 | **+0.15 / 0.23** | -0.16 / 0.13 | +0.58 | |
+
+- **The first real move on the planner's response:** about 40% of the kind-blind ceiling, from about none.
+  - Near the agent, the actions are worth 1.0 px after 8,000 steps (P68c 0.45); P69b needed 30,000 steps to reach that.
+  - Still no false responses on straight motion.
+- **It fails the bar as written** (+0.3), so P66 is not triggered.
+- **Why the head learns on slots but not on true states (P71a, 0.00):** not established. A guess is that slot noise
+  keeps the residuals from being dominated by the median's zero. Not chased.
+- **The response is learned for obstacles not yet met** (+0.27), **not for those met before** (+0.02), though
+  their kind has shown. The head reads only the last two steps, so a kind seen earlier is forgotten.
+- **Progress ledger:** this is the best reading on the path's own measure (-0.15, +0.09, now +0.21). P71c (the head by
+  squared error) runs next.
