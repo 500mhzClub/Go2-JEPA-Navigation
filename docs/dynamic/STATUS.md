@@ -6021,3 +6021,27 @@ The JEPA with each candidate tape's non-interacting obstacles given the model's 
 - Half the 34 first contacts were with pausing obstacles that had stopped in the agent's way, and they were among the
   few the slots had lost.
 - The misses are not tied to one kind of motion. Whatever the slots lose for a moment is what the planner hits.
+
+**P65's second half:** `jepa` with persistence, 1,000 tasks: success without contact 58.9%, contacts 0.296 (P50's
+`jepa`: 58.2%, 0.408; contacts -27% [-0.167, -0.054]).
+
+| Both with persistence | Difference in success without contact | Contacts |
+|---|---|---|
+| `jepa` - `slots_cv`, all 1,000 | -3.5 [-7.0, +0.0], McNemar 145/180, p = 0.06 | +0.020 [-0.036, +0.079] |
+| The 800 D4 did not use | -3.8 [-7.9, +0.2], p = 0.08 | +0.028 |
+
+**Fails its second bar:** the JEPA is no better than constant velocity once both keep their objects.
+
+**Where each run fails:**
+
+| Run | Not reached in 32 steps | Reached with contact | Clean | Steps to the goal where all reached |
+|---|---|---|---|---|
+| Truth | 25.0% | 0.1% | 74.9% | 25.75 |
+| cv | 27.7% | 1.4% | 70.9% | 25.72 |
+| `slots_cv` | 28.4% | 10.6% | 61.0% | 26.38 |
+| `jepa` | 30.7% | 11.1% | 58.2% | 26.08 |
+| `slots_cv`, persistence | 29.8% | 7.8% | 62.4% | 26.41 |
+| `jepa`, persistence | 34.2% | 6.9% | 58.9% | 26.33 |
+
+The JEPA's deficit is in timeouts (34.2% against 29.8%), not contacts and not speed where it gets there. Two rungs on
+M3 without progress: the step back is in PLAN (23 November), with P66 next.
