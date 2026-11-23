@@ -4928,6 +4928,37 @@ P50's.
 **Bars:** P68's, unchanged. P67 explained above +0.3 at 4 steps; open loop 2.93 px or less; then P66.
 - **The third attempt on this path.** If it fails, a literature review before anything else.
 
+### Step back after P68-P68c, and P69 (set out 23 November 18:58)
+
+**Three failures on the counterfactual path** (P68, P68b, P68c). Each fixed something: the false responses are gone,
+and forecasting is the best yet at 2.50 px. But the response to the planner's tapes stays near 0 (P67 +0.03,
+bar +0.3).
+
+**Literature** (searched 18:58; seen as abstracts or snippets):
+- Action-insensitivity is the default failure of action-conditioned latent world models. Standard recipes,
+  inverse dynamics included, fail to make predictions depend on the action; the fix reported is a contrastive action
+  loss (LIBERO-JEPA).
+- Separating the world's own change from the action's: DWM (arXiv 2607.18715), a world-contrastive term and an
+  action residual.
+- SACSoN (arXiv 2306.01874): the reaction measured against the forecast with the robot standing still. Our "hold"
+  branch is that reference.
+- Likelihood-trained forecasters miss rare responses and leave planners over-conservative (Kedia et al., arXiv
+  2602.23109).
+- Per-plan reaction estimates are reliable only over short horizons (Amann et al., arXiv 2504.15098).
+
+**First principles, on our own loss:** the counterfactual term is L1, which learns the *median*. The flee response
+happens in about a third of tapes (32% react in P67), and whether it happens turns on how close the robot passes. If
+the model cannot place that threshold exactly, the median response is zero and it predicts none. A squared loss
+learns the *mean*, the expected response, which is what a planner weighing tapes needs. P67's measure (variance
+explained) is a squared-error measure too.
+
+**P69:** P68c with the counterfactual term squared (`branch_loss='squared'`, each half by its own variance). One change.
+**P69b, beside it on the free GPU:** P68c's setting at 30,000 steps, because P62b showed this recipe undertrained at
+8,000 (30k to 100k: 4.09 to 3.43 px).
+- Bars, as P68's: P67 above +0.3 at 4 steps; open loop 2.93 px or less.
+- **If neither moves the response, the new path is the decomposition:** the hold branch's forecast plus a separately
+  learned response head, trained on (tape - hold).
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

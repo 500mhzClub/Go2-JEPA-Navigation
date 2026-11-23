@@ -36,7 +36,7 @@ from go2nav.training.balls import schedule
 SELF_PX = 3.               # P63: a slot within this of the robot's own known position is the robot's
 
 DEFAULTS = dict(steps=8000, batch=16, lr=3e-4, warmup=1000, clip=1., world_weight=.0102, rollout=8, seed=0, data=None,
-                branches=None, branch_weight=1., branch_self=True,
+                branches=None, branch_weight=1., branch_self=True, branch_loss='l1',
                 inputs='positions', targets='positions',
                 world=dict(slot_identity=True, raw_slots=True, loss='l1', relative=True), memory_fraction=.3)
 
@@ -169,7 +169,7 @@ def cache_branches(slots_path, root, split, out, policy='interactive', batch=25,
     print(f'cached the branches of {e_all} episodes to {out}', flush=True)
 
 
-def branch_losses(world, b, idx, tapes, rollout_steps):
+def branch_losses(world, b, idx, tapes, rollout_steps, kind='l1'):
     """P68's counterfactual term: from one history, the rollouts under two tapes, their difference against the observed
     difference, L1 by the observed difference's own spread (vector and position parts), weighted by the slot's mass in
     both branches."""
@@ -193,7 +193,10 @@ def branch_losses(world, b, idx, tapes, rollout_steps):
         keep = w > 0
         r_kept = r[keep]
         sv, sp = r_kept[..., :d].var()+1e-8, r_kept[..., d:].var()+1e-8
-        err = (q[..., :d]-r[..., :d]).abs().mean(-1)/sv.sqrt()+(q[..., d:]-r[..., d:]).abs().mean(-1)/sp.sqrt()
+        if kind == 'squared':                        # P69: the mean response, not the median (L1 shrinks a rare one to 0)
+            err = ((q[..., :d]-r[..., :d])**2).mean(-1)/sv+((q[..., d:]-r[..., d:])**2).mean(-1)/sp
+        else:
+            err = (q[..., :d]-r[..., :d]).abs().mean(-1)/sv.sqrt()+(q[..., d:]-r[..., d:]).abs().mean(-1)/sp.sqrt()
         return (err*w).sum()/(w.sum()+1e-8)
     sv, sp = r[..., :d].var()+1e-8, r[..., d:].var()+1e-8
     err = (q[..., :d]-r[..., :d]).abs().mean(-1)/sv.sqrt()+(q[..., d:]-r[..., d:]).abs().mean(-1)/sp.sqrt()
@@ -289,7 +292,7 @@ def train(cache_path, out, overrides=None):
                 be = torch.randint(0, b_e, (cfg['batch'],), generator=g, device=device)
                 bm = torch.randint(0, b_m, (cfg['batch'],), generator=g, device=device)
                 pair = torch.randperm(b_tapes, generator=g, device=device)[:2]
-                terms['branch'] = branch_losses(world, b, (be, bm), (pair[0], pair[1]), cfg['rollout'])
+                terms['branch'] = branch_losses(world, b, (be, bm), (pair[0], pair[1]), cfg['rollout'], cfg['branch_loss'])
                 terms['world'] = terms['world']+cfg['branch_weight']*terms['branch']
             loss = cfg['world_weight']*terms['world']
             optimiser.zero_grad(set_to_none=True)
