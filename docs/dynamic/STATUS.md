@@ -6255,3 +6255,28 @@ perfect perception.
 - **What is left to separate:** perception (slot positions jitter, masks fragment) or the world model's learning
   (architecture, objective, length). P69b (30,000 steps) answers the length question. A world model of the same
   design on true positions would answer the rest.
+
+## P69b: 30,000 steps give the best forecasts by far, not the planner's response (23 November)
+
+P68c's setting (the robot's flag, the counterfactual term without the robot's slot, L1) trained 30,000 steps. It ran
+at 4 steps a second beside P69, then beside `qwen-h3-image` (26.4 GB, started 19:15; stopped at your word about
+19:31), then 12 a second alone: sharing the card made it 3x slower.
+
+| At 8 steps (median px) | cv | P49 | P68c (8k) | **P69b (30k)** |
+|---|---|---|---|---|
+| All obstacles | 3.42 | 2.73 | 2.50 | **1.99** |
+| Straight | 2.11 | 2.05 | 1.80 | **1.44** (1.44 zeroed) |
+| Bouncing | 8.44 | 3.76 | 3.93 | **2.90** |
+| Agent within reach, with / without actions | 5.97 | 3.98 | 3.89 / 4.34 | **3.12 / 4.13** |
+| Leaves the view | 4.40 | | 3.34 | 2.66 |
+| P67 explained / slope at 4 steps | 0 | -0.05 / 0.09 | +0.03 / 0.03 | **-0.02 / 0.07** |
+| P67 explained / slope at 8 steps | 0 | -0.20 / 0.05 | +0.01 / 0.01 | -0.16 / 0.13 |
+
+- **The best learned-slot forecasts yet:** 1.99 px against constant velocity's 3.42, and better on every window.
+  - Near the agent, the actions are now worth 1.0 px, against 0.45 at 8,000 steps. On straight windows they are
+    worth nothing, so there are no false responses there.
+  - The recipe was undertrained at 8,000 steps, as at 2,000 (P47) and in the egocentric runs (P62b).
+- **It fails P67's bar** (+0.3). The model uses the actions where the contrasts are large (moving against standing
+  still, near the agent), but does not predict the pixel-scale difference between one candidate path and the next.
+- Five attempts on the response (P68, P68b, P68c, P69, P69b): each improved the forecast, none gave the planner's
+  response. P70 decides: perception or learning.
