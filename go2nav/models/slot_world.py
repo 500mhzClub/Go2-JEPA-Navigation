@@ -237,7 +237,13 @@ def predict_state(world, states, actions, extra=None, flag=None):
         x = torch.cat((x, flag.float()[:, None, :, None].expand(*x.shape[:3], 1)), -1)
     step = world.state_out(world.predictor(world.state_in(x), world.action_encoder(actions)))
     if world.config.interaction:                 # P71: the response, in px (`relative` gives the position step in px)
-        step = torch.cat((step[..., :-2], step[..., -2:]+interaction_response(world, states, actions, flag)), -1)
+        response = interaction_response(world, states, actions, flag)
+        part = getattr(world, 'train_part', 'both')  # P71c: 'base' trains all but the head; 'head' trains the head alone
+        if part == 'base':
+            response = response.detach()
+        elif part == 'head':
+            step = step.detach()
+        step = torch.cat((step[..., :-2], step[..., -2:]+response), -1)
     if world.config.relative:
         step = torch.cat((step[..., :-2], step[..., -2:]/world.config.size), -1)
     return states+step
@@ -254,7 +260,7 @@ def rollout_state(world, states, actions, steps, flag=None):
     return torch.cat(predicted, dim=1)
 
 
-def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag=None):
+def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag=None, loss=None):
     """SlotFormer's way on the raw slot states: teacher-forced (`pred`) and rolled out (`rollout`) against the slots'
     own states, the vector and the position each scaled by its own spread (P39's latent loss), each slot weighted by
     the mass it holds; `world` = pred + rollout. The targets carry no gradient."""
@@ -265,7 +271,7 @@ def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag
     spread_p = target[..., d:].var()+1e-8
 
     def error(a, b, m):
-        if world.config.loss == 'l1':                    # P41: absolute error over each part's own spread (its std)
+        if (loss or world.config.loss) == 'l1':          # P41: absolute error over each part's own spread (its std)
             e = ((a[..., :d]-b[..., :d]).abs().mean(-1)/spread_v.sqrt() if d else 0.) \
                 + (a[..., d:]-b[..., d:]).abs().mean(-1)/spread_p.sqrt()
         else:

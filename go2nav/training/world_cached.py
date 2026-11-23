@@ -36,7 +36,7 @@ from go2nav.training.balls import schedule
 SELF_PX = 3.               # P63: a slot within this of the robot's own known position is the robot's
 
 DEFAULTS = dict(steps=8000, batch=16, lr=3e-4, warmup=1000, clip=1., world_weight=.0102, rollout=8, seed=0, data=None,
-                branches=None, branch_weight=1., branch_self=True, branch_loss='l1',
+                branches=None, branch_weight=1., branch_self=True, branch_loss='l1', head_squared=False,
                 inputs='positions', targets='positions',
                 world=dict(slot_identity=True, raw_slots=True, loss='l1', relative=True), memory_fraction=.3)
 
@@ -286,6 +286,8 @@ def train(cache_path, out, overrides=None):
                                           a[e[:, None], t[:, :-1]], cfg['rollout'])
                 else:
                     flag = None if me is None else me[e, s+config.history-1]
+                    if cfg['head_squared']:                  # P71c: the base by L1 with the head fixed
+                        world.train_part = 'base'
                     terms = raw_world_losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t],
                                              a[e[:, None], t[:, :-1]], cfg['rollout'], flag)
             if b is not None:
@@ -294,6 +296,16 @@ def train(cache_path, out, overrides=None):
                 pair = torch.randperm(b_tapes, generator=g, device=device)[:2]
                 terms['branch'] = branch_losses(world, b, (be, bm), (pair[0], pair[1]), cfg['rollout'], cfg['branch_loss'])
                 terms['world'] = terms['world']+cfg['branch_weight']*terms['branch']
+            if cfg['head_squared']:                          # P71c: the head alone by squared error, the base fixed
+                world.train_part = 'head'
+                head = raw_world_losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t],
+                                        a[e[:, None], t[:, :-1]], cfg['rollout'], flag, loss='squared')
+                terms['head_pred'], terms['head_rollout'] = head['pred'], head['rollout']
+                terms['world'] = terms['world']+head['world']
+                if b is not None:
+                    terms['head_branch'] = branch_losses(world, b, (be, bm), (pair[0], pair[1]), cfg['rollout'], 'squared')
+                    terms['world'] = terms['world']+cfg['branch_weight']*terms['head_branch']
+                world.train_part = 'both'
             loss = cfg['world_weight']*terms['world']
             optimiser.zero_grad(set_to_none=True)
             loss.backward()
@@ -303,7 +315,8 @@ def train(cache_path, out, overrides=None):
             if step % 250 == 0:
                 log.write(json.dumps(dict(step=step, pred=round(float(terms['pred']), 5),
                                           rollout=round(float(terms['rollout']), 5),
-                                          **({'branch': round(float(terms['branch']), 5)} if 'branch' in terms else {})))+'\n')
+                                          **{k: round(float(terms[k]), 5) for k in ('branch', 'head_pred', 'head_branch')
+                                             if k in terms}))+'\n')
                 log.flush()
             if step % cfg.get('checkpoint_every', 5000) == 0 and step < cfg['steps']:
                 torch.save(dict(model=world.state_dict(), optimiser=optimiser.state_dict(),

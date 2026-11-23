@@ -6304,3 +6304,21 @@ P68c's setting on true states (`true_cache.py`), 8,000 steps:
 - The actions are used where contrasts are large: 1.0 px near the agent.
 - The planner's fine response is not learned on any rung (P67 at most +0.09, ceiling +0.50).
 - **A step back is due:** six runs without the bar moving.
+
+## P71a: the interaction head learns no response on true states, and why (23 November)
+
+P71's stage 1 (true states, 8,000 steps):
+- Open loop: 1.19 px at 8 steps (P70 1.42); straight 0.42; agent within reach 4.05 (cv 4.43).
+- Actions zeroed: identical to two decimals.
+- P67: **0.00** explained at every horizon, so it fails stage 1's bar (+0.3).
+- **The head was on and trained** (its first layers moved), **but its output layer stayed at zero** (largest weight
+  0.0008 after 8,000 steps).
+
+**Why: L1 learns the median, and with hidden kinds the median response is zero.** Under an approach:
+- a yielding obstacle flees (+2 px a step, away);
+- a pausing one stops (minus its cruise, in an arbitrary direction);
+- an indifferent one carries on (0).
+
+With a third of each, the median response along "away" is about 0, whatever the features. The kind-averaged ceiling
+(+0.50) is a *mean*, and only a squared error learns a mean. P69 squared the whole model's counterfactual term, which
+made it respond everywhere and cost accuracy. With the head the two can be split.

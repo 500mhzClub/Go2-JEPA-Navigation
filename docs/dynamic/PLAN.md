@@ -5002,6 +5002,23 @@ ignoring it. Following DWM (arXiv 2607.18715) and SACSoN (arXiv 2306.01874), the
 
 The stages run one after the other, alone on the GPU, about 25 minutes in all.
 
+### P71c. The head trained by squared error alone, the rest by L1 (set out 23 November 20:34)
+
+**Why:** P71a. The head's output stayed at zero because L1 learns the median response, which hidden kinds make zero.
+
+**The one change** (`head_squared`): two passes a step.
+- **The base pass:** the world model's L1 losses (outcome and counterfactual), with the head's output held fixed.
+  It trains everything but the head, so the obstacles' own motion stays robust to jumpy tracks.
+- **The head pass:** the same losses squared, with the base's output held fixed. It trains the head alone: the mean
+  response given the geometry and the action.
+- The gradients were checked to separate exactly.
+
+**Stages and bars as P71:**
+- P71c-a, true states: P67 at least +0.3 at 4 steps.
+- P71c-b, learned slots: P67 at least +0.3; open loop 2.93 px or less; then P66.
+
+Run alone after P71b, about 30 minutes for both (two passes a step).
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
