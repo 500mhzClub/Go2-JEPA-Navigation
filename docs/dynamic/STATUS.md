@@ -6045,3 +6045,18 @@ The JEPA with each candidate tape's non-interacting obstacles given the model's 
 
 The JEPA's deficit is in timeouts (34.2% against 29.8%), not contacts and not speed where it gets there. Two rungs on
 M3 without progress: the step back is in PLAN (23 November), with P66 next.
+
+## P66 step 1: the all-yielding tasks have the headroom (23 November)
+
+P50's 1,000 tasks with all three obstacles yielding, true positions, limit 32:
+
+| | Success without contact | Contacts |
+|---|---|---|
+| Truth | 86.0% | 0.000 |
+| cv | 75.3% | 0.000 |
+| **Truth - cv** | **+10.7 [+7.3, +14.1]**, McNemar 204/97, p < 0.001 | |
+
+- **Passes the calibration bar** (10 points, interval excluding 0), narrowly on the point estimate.
+- The headroom is all efficiency: no contacts either way. Knowing the obstacles will step aside lets the planner go
+  straight where constant velocity detours and times out.
+- Step 2, `slots_cv` and `jepa` with persistence, follows.
