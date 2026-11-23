@@ -4876,7 +4876,7 @@ against 62.4%, -3.5 [-7.0, 0.0]). P64's diagnostics in between. By the two-rung 
 Otherwise P62's setting, unchanged. Bar: at least 0.3 px better than P62's 4.09 at 8 steps (to 3.79 or less). It
 runs on the GPU beside P66's calibration, which uses the CPU.
 
-### P68. Learn the response: a counterfactual loss on paired branches (proposed 23 November 17:51)
+### P68. Learn the response: a counterfactual loss on paired branches (approved and launched 23 November 18:00; proposed 17:51)
 
 **Why:** P67. The planner needs the forecast's change across tapes, and the learned-slot JEPA explains less than none
 of it. The response is about 1 px over 4 steps, buried in 3-7 px of forecasting error, so a loss on outcomes alone
@@ -4900,6 +4900,13 @@ between their outcomes is caused by the action alone.
 
 **Cost:** drawing and caching the branches about 10 minutes; training 8,000 steps about 5 minutes; P67 2 minutes;
 P66 15 minutes.
+
+**As launched:**
+- The R9700 is shared with another job (`qwen-h3-video`, 22.8 GB, since 15:24), so each of these runs is capped at 8%
+  of VRAM and uses small batches. Branch caching about 12 minutes; training about 13 minutes.
+- **Checked before the run:** on the validation branches, slots stay within 0.33 px of their obstacles through 16 steps
+  (median). Their approach-minus-retreat difference matches the true one (slope 0.95; error 0.84 px where the true
+  difference is over 1 px), so the targets carry the response.
 
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 

@@ -11,6 +11,10 @@ and `carried` and the raw-state world model, without re-running the slot model a
 `train`: windows of history + rollout frames drawn anywhere in the carried episodes (the carried trainer draws them at
 a sweep's fixed starts), the raw-state world loss (`models.slot_world.raw_world_losses`), Adam, P42's schedule and
 clipping, the same world weight.
+`branches` (P68): the toy's paired branches (the same moment replayed under 4 tapes, 16 steps each) drawn from their
+labels, the slots carried frame by frame through the episode to each moment, then from that state through each tape;
+saved as the history (3 frames to the moment) and each tape's 16 frames. `train --set branches=FILE` adds P68's
+counterfactual term: two tapes from the same history, | (rolled_a - rolled_b) - (observed_a - observed_b) |.
 `score`: from the cache, at P33's moments, the forecast position read directly 1, 4 and 8 steps on, with the true actions
 and with them zeroed, against hold still and constant velocity, split by straight, bouncing and agent-within-reach
 windows; no fitted probe.
@@ -32,6 +36,7 @@ from go2nav.training.balls import schedule
 SELF_PX = 3.               # P63: a slot within this of the robot's own known position is the robot's
 
 DEFAULTS = dict(steps=8000, batch=16, lr=3e-4, warmup=1000, clip=1., world_weight=.0102, rollout=8, seed=0, data=None,
+                branches=None, branch_weight=1.,
                 inputs='positions', targets='positions',
                 world=dict(slot_identity=True, raw_slots=True, loss='l1', relative=True), memory_fraction=.3)
 
@@ -99,6 +104,94 @@ def cache(slots_path, root, split, out, policy='interactive', register=False):
     print(f'cached {len(v)} episodes of {v.shape[1]} frames from {slots_path} to {out}', flush=True)
 
 
+@torch.no_grad()
+def cache_branches(slots_path, root, split, out, policy='interactive', batch=25, memory=.08):
+    """P68: the paired branches' slots. History (E, M, 3, K, ...) up to each moment t0 from a frame-by-frame carry
+    (as the planner's tracker runs), and each tape's 16 frames (E, M, 4, 16, K, ...) carried on from the state at t0."""
+    from go2nav.sim import reactive_balls as world
+    from go2nav.training.balls import to_pixels
+    from go2nav.training.object_slots import load
+    device = torch.device('cuda')
+    torch.cuda.set_per_process_memory_fraction(memory)          # the R9700 may be shared: small batches, a small cap
+    model = load(slots_path, device)
+    frames, labels, br = data.load(root, policy, split, 't2', mmap=True)
+    actions, t0 = labels['actions'].astype(np.float32), br['t0'].astype(int)
+    e_all, m_all = t0.shape
+    tapes, steps = br['actions'].shape[2:4]
+    g = torch.Generator(device=device).manual_seed(sb.SEED+1)
+    out_h, out_b = None, None
+    for i in range(0, e_all, batch):
+        n = min(batch, e_all-i)
+        state, hist, saved = None, {}, {}
+        for t in range(t0[i:i+n].max()+1):
+            px = to_pixels(torch.from_numpy(np.ascontiguousarray(frames[i:i+n, t:t+1])).to(device))
+            a = torch.zeros(n, 0, 2, device=device) if state is None else torch.from_numpy(actions[i:i+n, t-1:t]).to(device)
+            slots, pos, att, _ = model(px, a, g, state)
+            mass = model.masks(slots, pos, att)[:, :, 1:].sum(-1)
+            state = (slots[:, -1], pos[:, -1], getattr(model, 'last_scales', None))
+            hist[t] = (slots[:, -1].half().cpu(), pos[:, -1].cpu(), mass[:, -1].half().cpu())
+            saved[t] = state
+            for old in [k for k in saved if k < t-0 and k not in set(t0[i:i+n].ravel())]:
+                del saved[old]
+            for old in [k for k in hist if k < t-3 and not ((t0[i:i+n] >= k) & (t0[i:i+n] <= k+2)).any()]:
+                del hist[old]
+        if out_h is None:
+            k_, d_ = hist[t0[i, 0]][0].shape[1:]
+            out_h = dict(vectors=np.zeros((e_all, m_all, 3, k_, d_), np.float16), positions=np.zeros((e_all, m_all, 3, k_, 2), np.float32),
+                         masses=np.zeros((e_all, m_all, 3, k_), np.float16))
+            out_b = dict(vectors=np.zeros((e_all, m_all, tapes, steps, k_, d_), np.float16),
+                         positions=np.zeros((e_all, m_all, tapes, steps, k_, 2), np.float32),
+                         masses=np.zeros((e_all, m_all, tapes, steps, k_), np.float16))
+        for m in range(m_all):
+            for j in range(3):                                   # the history: frames t0 - 2, t0 - 1, t0
+                rows = [hist[t0[i+e, m]-2+j] for e in range(n)]
+                for key, x in zip(('vectors', 'positions', 'masses'), range(3)):
+                    out_h[key][i:i+n, m, j] = torch.stack([r[x][e] for e, r in enumerate(rows)]).float().numpy()
+            start = [saved[t0[i+e, m]] for e in range(n)]
+            st = tuple(None if start[0][x] is None else torch.stack([s_[x][e] for e, s_ in enumerate(start)]) for x in range(3))
+            for b in range(tapes):
+                ag = br['agent'][i:i+n, m, b].reshape(n*steps, 2)
+                ob = br['obstacle'][i:i+n, m, b].reshape(n*steps, -1, 2)
+                img = world.render(ag, ob, active=np.repeat(labels['active'][i:i+n], steps, 0),
+                                   occluders=np.repeat(labels['bars'][i:i+n], steps, 0), colour=world.SAME)
+                px = to_pixels(torch.from_numpy(img.reshape(n, steps, *img.shape[1:])).to(device))
+                a = torch.from_numpy(br['actions'][i:i+n, m, b].astype(np.float32)).to(device)
+                slots, pos, att, _ = model(px, a, g, st)
+                mass = model.masks(slots, pos, att)[:, :, 1:].sum(-1)
+                out_b['vectors'][i:i+n, m, b] = slots.half().cpu().numpy()
+                out_b['positions'][i:i+n, m, b] = pos.cpu().numpy()
+                out_b['masses'][i:i+n, m, b] = mass.half().cpu().numpy()
+        print(f'branches: {i+n} of {e_all} episodes', flush=True)
+    hist_actions = np.stack([actions[np.arange(e_all), t0[:, m]-2+j] for m in range(m_all) for j in range(2)], 1)
+    np.savez(out, **{f'hist_{k}': v for k, v in out_h.items()}, **{f'branch_{k}': v for k, v in out_b.items()},
+             hist_actions=hist_actions.reshape(e_all, m_all, 2, 2), branch_actions=br['actions'].astype(np.float32),
+             t0=t0, slots=str(slots_path), data=str(root), split=split)
+    print(f'cached the branches of {e_all} episodes to {out}', flush=True)
+
+
+def branch_losses(world, b, idx, tapes, rollout_steps):
+    """P68's counterfactual term: from one history, the rollouts under two tapes, their difference against the observed
+    difference, L1 by the observed difference's own spread (vector and position parts), weighted by the slot's mass in
+    both branches."""
+    d = world.config.slot_dim
+    e, m = idx
+    ta, tb = tapes
+    f = lambda key, *ix: b[key][ix].float()
+    hist = slot_state(world, f('hist_vectors', e, m), f('hist_positions', e, m))                    # (B, 3, K, D + 2)
+    rolled, observed, weight = [], [], []
+    for t in (ta, tb):
+        acts = torch.cat((f('hist_actions', e, m), f('branch_actions', e, m, t)[:, :rollout_steps]), 1)
+        rolled.append(rollout_state(world, hist, acts, rollout_steps))
+        observed.append(slot_state(world, f('branch_vectors', e, m, t)[:, :rollout_steps],
+                                   f('branch_positions', e, m, t)[:, :rollout_steps]))
+        weight.append(f('branch_masses', e, m, t)[:, :rollout_steps])
+    q, r = rolled[0]-rolled[1], (observed[0]-observed[1]).detach()
+    w = torch.minimum(*weight).detach()
+    sv, sp = r[..., :d].var()+1e-8, r[..., d:].var()+1e-8
+    err = (q[..., :d]-r[..., :d]).abs().mean(-1)/sv.sqrt()+(q[..., d:]-r[..., d:]).abs().mean(-1)/sp.sqrt()
+    return (err*w).sum()/(w.sum()+1e-8)
+
+
 def load_cache(path, device, positions='positions'):
     c = np.load(path)
     return (torch.from_numpy(c['vectors'].astype(np.float32)).to(device), torch.from_numpy(c[positions]).to(device),
@@ -147,6 +240,11 @@ def train(cache_path, out, overrides=None):
     window = config.history+cfg['rollout']
     g = torch.Generator(device=device).manual_seed(cfg['seed'])
     (out/'config.json').write_text(json.dumps(cfg | dict(cache=str(cache_path)), indent=1))
+    b = None
+    if cfg['branches']:                              # P68: the paired branches, on the device
+        z = np.load(cfg['branches'])
+        b = {k: torch.from_numpy(z[k]).to(device) for k in z.files if k.startswith(('hist_', 'branch_'))}   # as saved (half)
+        b_e, b_m, b_tapes = b['branch_actions'].shape[:3]
     first, ckpt = 1, out/'checkpoint.pt'
     if ckpt.exists():                                # resume (long runs; a restart picks up where it stopped)
         c = torch.load(ckpt, map_location='cpu', weights_only=False)
@@ -170,6 +268,12 @@ def train(cache_path, out, overrides=None):
                     flag = None if me is None else me[e, s+config.history-1]
                     terms = raw_world_losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t],
                                              a[e[:, None], t[:, :-1]], cfg['rollout'], flag)
+            if b is not None:
+                be = torch.randint(0, b_e, (cfg['batch'],), generator=g, device=device)
+                bm = torch.randint(0, b_m, (cfg['batch'],), generator=g, device=device)
+                pair = torch.randperm(b_tapes, generator=g, device=device)[:2]
+                terms['branch'] = branch_losses(world, b, (be, bm), (pair[0], pair[1]), cfg['rollout'])
+                terms['world'] = terms['world']+cfg['branch_weight']*terms['branch']
             loss = cfg['world_weight']*terms['world']
             optimiser.zero_grad(set_to_none=True)
             loss.backward()
@@ -178,7 +282,8 @@ def train(cache_path, out, overrides=None):
             scheduler.step()
             if step % 250 == 0:
                 log.write(json.dumps(dict(step=step, pred=round(float(terms['pred']), 5),
-                                          rollout=round(float(terms['rollout']), 5)))+'\n')
+                                          rollout=round(float(terms['rollout']), 5),
+                                          **({'branch': round(float(terms['branch']), 5)} if 'branch' in terms else {})))+'\n')
                 log.flush()
             if step % cfg.get('checkpoint_every', 5000) == 0 and step < cfg['steps']:
                 torch.save(dict(model=world.state_dict(), optimiser=optimiser.state_dict(),
@@ -266,6 +371,11 @@ def main():
     c.add_argument('--out', required=True)
     c.add_argument('--policy', default='interactive')
     c.add_argument('--register', action='store_true')
+    br = sub.add_parser('branches')
+    br.add_argument('--slots', required=True)
+    br.add_argument('--data', required=True)
+    br.add_argument('--split', default='train')
+    br.add_argument('--out', required=True)
     t = sub.add_parser('train')
     t.add_argument('--cache', required=True)
     t.add_argument('--out', required=True)
@@ -280,6 +390,8 @@ def main():
     args = parser.parse_args()
     if args.command == 'cache':
         cache(args.slots, args.data, args.split, args.out, args.policy, args.register)
+    elif args.command == 'branches':
+        cache_branches(args.slots, args.data, args.split, args.out)
     elif args.command == 'train':
         train(args.cache, args.out, {k: json.loads(v) for k, v in (x.split('=', 1) for x in args.set)})
     else:
