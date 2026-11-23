@@ -29,7 +29,9 @@ from go2nav.models.slot_world import (SlotWorldConfig, SlotWorldModel, predict_s
                                      slot_state)
 from go2nav.training.balls import schedule
 
-DEFAULTS = dict(steps=8000, batch=16, lr=3e-4, warmup=1000, clip=1., world_weight=.0102, rollout=8, seed=0,
+SELF_PX = 3.               # P63: a slot within this of the robot's own known position is the robot's
+
+DEFAULTS = dict(steps=8000, batch=16, lr=3e-4, warmup=1000, clip=1., world_weight=.0102, rollout=8, seed=0, data=None,
                 inputs='positions', targets='positions',
                 world=dict(slot_identity=True, raw_slots=True, loss='l1', relative=True), memory_fraction=.3)
 
@@ -133,6 +135,11 @@ def train(cache_path, out, overrides=None):
     pt = load_cache(cache_path, device, cfg['targets'])[1] if cfg['targets'] != cfg['inputs'] else p
     episodes, length = v.shape[:2]
     config = SlotWorldConfig(**(dict(slot_dim=v.shape[-1], slots=v.shape[2]) | cfg['world']))
+    me = None
+    if config.self_flag:                             # P63: the robot's own position (proprioception) marks its slot
+        _, lab, _ = data.load(cfg['data'], 'interactive', 'train', 't2', mmap=True)
+        agent = torch.from_numpy(lab['agent'].astype(np.float32)).to(device)
+        me = (p-agent[:, :, None]).norm(dim=-1) < SELF_PX                                   # (E, T, K)
     world = SlotWorldModel(config).to(device)
     params = [q for q in world.parameters() if q.requires_grad]
     optimiser = torch.optim.Adam(params, lr=cfg['lr'])
@@ -140,8 +147,15 @@ def train(cache_path, out, overrides=None):
     window = config.history+cfg['rollout']
     g = torch.Generator(device=device).manual_seed(cfg['seed'])
     (out/'config.json').write_text(json.dumps(cfg | dict(cache=str(cache_path)), indent=1))
+    first, ckpt = 1, out/'checkpoint.pt'
+    if ckpt.exists():                                # resume (long runs; a restart picks up where it stopped)
+        c = torch.load(ckpt, map_location='cpu', weights_only=False)
+        world.load_state_dict(c['model']), optimiser.load_state_dict(c['optimiser']), scheduler.load_state_dict(c['scheduler'])
+        g.set_state(c['generator'].to(g.get_state().device) if hasattr(c['generator'], 'to') else c['generator'])
+        first = c['step']+1
+        print(f'resumed from step {c["step"]}', flush=True)
     with open(out/'metrics.jsonl', 'a') as log:
-        for step in range(1, cfg['steps']+1):
+        for step in range(first, cfg['steps']+1):
             e = torch.randint(0, episodes, (cfg['batch'],), generator=g, device=device)
             s = torch.randint(0, length-window+1, (cfg['batch'],), generator=g, device=device)
             t = s[:, None]+torch.arange(window, device=device)
@@ -149,9 +163,13 @@ def train(cache_path, out, overrides=None):
                 terms = split_losses(world, v[e[:, None], t], p[e[:, None], t], pt[e[:, None], t], m[e[:, None], t],
                                      a[e[:, None], t[:, :-1]], cfg['rollout'])
             else:
-                losses = ground_losses if config.robot_relative else raw_world_losses
-                terms = losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t], a[e[:, None], t[:, :-1]],
-                               cfg['rollout'])
+                if config.robot_relative:
+                    terms = ground_losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t],
+                                          a[e[:, None], t[:, :-1]], cfg['rollout'])
+                else:
+                    flag = None if me is None else me[e, s+config.history-1]
+                    terms = raw_world_losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t],
+                                             a[e[:, None], t[:, :-1]], cfg['rollout'], flag)
             loss = cfg['world_weight']*terms['world']
             optimiser.zero_grad(set_to_none=True)
             loss.backward()
@@ -162,6 +180,10 @@ def train(cache_path, out, overrides=None):
                 log.write(json.dumps(dict(step=step, pred=round(float(terms['pred']), 5),
                                           rollout=round(float(terms['rollout']), 5)))+'\n')
                 log.flush()
+            if step % cfg.get('checkpoint_every', 5000) == 0 and step < cfg['steps']:
+                torch.save(dict(model=world.state_dict(), optimiser=optimiser.state_dict(),
+                                scheduler=scheduler.state_dict(), generator=g.get_state(), step=step), ckpt.with_suffix('.tmp'))
+                ckpt.with_suffix('.tmp').replace(ckpt)
     torch.save(dict(config=config.to_dict(), model=world.state_dict(), step=cfg['steps']), out/'world.pt')
     print(f'trained {cfg["steps"]} steps: {out}/world.pt', flush=True)
 
@@ -191,8 +213,12 @@ def score(cache_path, root, world_path, policy='interactive', name=None, first=2
                 guess[which] = out[..., -2:]*size-(robot[:, n:, None]-32.)                    # minus the robot's offset
         else:
             hist = slot_state(world, v[:, t0-n+1:t0+1], p[:, t0-n+1:t0+1])
-            guess = {'model': rollout_state(world, hist, acts, 8)[..., -2:]*size,
-                     'model, actions zeroed': rollout_state(world, hist, torch.zeros_like(acts), 8)[..., -2:]*size}
+            flag = None
+            if world.config.self_flag:               # P63: the slot on the robot's own known position
+                agent = torch.from_numpy(labels['agent'][:, t0].astype(np.float32)).to(device)
+                flag = (p[:, t0]-agent[:, None]).norm(dim=-1) < SELF_PX
+            guess = {'model': rollout_state(world, hist, acts, 8, flag)[..., -2:]*size,
+                     'model, actions zeroed': rollout_state(world, hist, torch.zeros_like(acts), 8, flag)[..., -2:]*size}
         guess = {k: x.cpu().numpy() for k, x in guess.items()}
         p0, p1 = p[:, t0].cpu().numpy(), p[:, t0-1].cpu().numpy()
         used = m[:, t0].cpu().numpy() >= sb.IN_USE_PX

@@ -4833,6 +4833,49 @@ and nothing else changes.
 
 **About 25 minutes:** two runs of about 12 minutes.
 
+### Step back on M3, 23 November 17:21: P34's task cannot show a forecaster's worth; P66 tests where reactions matter
+
+**Rungs on M3 without progress:** P50 (JEPA 58.2% against `slots_cv` 61.0%) and P65 (with persistence, 58.9%
+against 62.4%, -3.5 [-7.0, 0.0]). P64's diagnostics in between. By the two-rung rule, a reassessment and a new path.
+
+**First principles, from the measurements:**
+1. **The task's outcome is mostly the time limit and perception.**
+   - The simulator itself times out on 25% of tasks.
+   - Slot-based forecasters' contacts come from obstacles the slots had lost (D4).
+   - A perfect forecaster on true positions beats constant velocity by only 4.0 points.
+2. **The reactions in this world are benign.** Yielding obstacles step away, pausing ones stop, and the agent outruns
+   every obstacle. Constant velocity on true positions makes almost no contact (0.032 a task).
+3. **Interaction-aware prediction pays where the robot can exploit how others react.** This is the "freezing robot"
+   result: Trautman and Krause, IROS 2010. Forecasts blind to interaction make the robot detour round people who would
+   have stepped aside.
+   - In P50's own runs, the tasks with all three obstacles yielding show truth 85.7% against cv 62.9% (23 points),
+     but only 35 tasks.
+4. **Spurious action responses are real** (D1), but the cost only sees obstacles within 7.5 px, inside the reaction
+   radius, so on this cost they barely matter (D2, D3).
+
+**The new path, P66: M3 on tasks where the reactions matter.** P50's tasks and seeds, with all three obstacles yielding
+(`--kinds yielding`), drawn the same, kinds still hidden from every forecaster.
+- **Step 1, calibration on true positions** (truth and cv, 1,000 tasks, limit 32, minutes, no learned parts). It goes
+  on only if **truth - cv is at least 10 points with the paired interval excluding 0**. Otherwise the task has no
+  headroom and M3 closes on the top-down toy as perception-limited.
+- **Step 2:** `slots_cv` and `jepa`, both with P65's persistence (6), which cut contacts for both. Bar: **`jepa` -
+  `slots_cv` above 0, paired interval excluding 0.** Also reported: the share of truth - cv the JEPA recovers.
+- **The caveat, stated:** the kind was chosen after seeing P50's breakdown (35 tasks). The 1,000-task calibration is
+  the check. P50's mixed task stays in the record as it is.
+- P49's world model was trained on the uniform mix of kinds (a third yielding), so these dynamics are in its training
+  distribution.
+
+### P62b. The egocentric world model at 100,000 steps (justified over 45 minutes, set out 23 November 17:21)
+
+**Why longer than 45 minutes:**
+- You approved a 100k-step egocentric run in the background (20 November).
+- 8,000 to 30,000 steps improved every kind of window, by 0.37 px overall (P62).
+- The top-down lesson (P47) was that short schedules cut learning short.
+- About 54 minutes alone at 31 steps a second. It checkpoints every 5,000 steps and resumes on restart.
+
+Otherwise P62's setting, unchanged. Bar: at least 0.3 px better than P62's 4.09 at 8 steps (to 3.79 or less). It
+runs on the GPU beside P66's calibration, which uses the CPU.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

@@ -181,7 +181,8 @@ def cv_forecaster():
     return forecast
 
 
-def run(name, episodes, out, slots=None, world_path=None, batch=100, limit=LIMIT, diagnose=False, invariant=False):
+def run(name, episodes, out, slots=None, world_path=None, batch=100, limit=LIMIT, diagnose=False, invariant=False,
+        kinds=None):
     device = torch.device('cuda')
     torch.cuda.set_per_process_memory_fraction(.3)
     rng = np.random.default_rng(SEED+50)
@@ -189,6 +190,8 @@ def run(name, episodes, out, slots=None, world_path=None, batch=100, limit=LIMIT
     for start in range(0, episodes, batch):
         n = min(batch, episodes-start)
         state, goal, bars = hard_tasks(np.random.default_rng((SEED, 50, start)), n)
+        if kinds is not None:                        # P66: every obstacle of one kind (still hidden from forecasters)
+            state.kind[:] = dict(indifferent=world.INDIFFERENT, yielding=world.YIELDING, pausing=world.PAUSING)[kinds]
         tracker = SlotTracker(slots, device) if name in ('slots_cv', 'jepa') else None
         rows, actions = [world.record(state)], []
         if tracker:
@@ -253,7 +256,7 @@ def run(name, episodes, out, slots=None, world_path=None, batch=100, limit=LIMIT
                     tracked_within_2px=float(np.mean(h < 2.)) if len(h) else None)
         print(json.dumps(diag), flush=True)
     summary = dict(forecaster=name, slots=slots, world=world_path, limit=limit, episodes=len(results),
-                   diagnose=diag if diagnose else None, invariant=invariant, persist=PERSIST,
+                   diagnose=diag if diagnose else None, invariant=invariant, persist=PERSIST, kinds=kinds,
                    success=float(np.mean([r['reached'] > 0 for r in results])),
                    clean_success=float(np.mean([r['reached'] > 0 and r['contacts'] == 0 for r in results])),
                    contacts=float(np.mean([r['contacts'] for r in results])))
@@ -274,11 +277,12 @@ def main():
     r.add_argument('--diagnose', action='store_true', help='P64 D2 and D4: plan optimism and recall at collisions')
     r.add_argument('--invariant', action='store_true', help='P64 D3, privileged: no action dependence where none is real')
     r.add_argument('--persist', type=int, default=1, help='P65: frames a slot keeps counting after its last in-use frame')
+    r.add_argument('--kinds', default=None, choices=('indifferent', 'yielding', 'pausing'), help='P66: every obstacle one kind')
     args = parser.parse_args()
     global PERSIST
     PERSIST = args.persist
     run(args.forecaster, args.episodes, args.out, args.slots, args.world, limit=args.limit, diagnose=args.diagnose,
-        invariant=args.invariant)
+        invariant=args.invariant, kinds=args.kinds)
 
 
 if __name__ == '__main__':
