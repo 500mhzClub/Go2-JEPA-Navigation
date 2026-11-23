@@ -6222,3 +6222,36 @@ rescored on the same cache and windows:
   planner's tapes, even for obstacles seen reacting.
 - **Three failures in a row on the counterfactual path** (P68, P68b, P68c), each on the bar's own reading. By the
   rule in PLAN, a literature review before anything else.
+
+## P69 fails; P67's ceiling measured: the bar was reachable (23 November)
+
+**P69** (P68c with the counterfactual term squared, 8,000 steps; it ran beside P69b, and each ran at about a third of
+its solo speed):
+
+| | P68c | **P69** | Bar |
+|---|---|---|---|
+| Open loop, obstacles at 8 steps | 2.50 px | 3.36 | 2.93 or less: fails |
+| ... straight, with / without actions | 1.80 / 1.79 | 2.72 / 2.53 (false responses back) | |
+| ... agent within reach, with / without actions | 3.89 / 4.34 | 4.25 / 4.82 | |
+| P67 explained / slope at 4 steps | +0.03 / 0.03 | **+0.09 / 0.09** (best yet) | above +0.3: fails |
+
+The squared term makes the model respond, but everywhere, and at the forecast's expense.
+
+**P67's ceiling** (`counterfactual_ceiling.py`, the same 1,230 moments x 32 tapes): the simulator itself, with each
+obstacle's kind averaged over the three (uniform). That is the best a model that cannot know the kind can do, with
+perfect perception.
+
+| Response explained (slope) | 4 steps | 8 steps |
+|---|---|---|
+| Simulator, kind known (check) | 1.00 (1.00) | 1.00 (1.00) |
+| **Simulator, kind averaged** | **+0.50 (0.39)** | **+0.58 (0.51)** |
+| ... obstacles reacting through their whole history | +0.59 (0.51) | +0.60 (0.51) |
+| P68c / P69 | +0.03 / +0.09 | +0.01 / -0.01 |
+
+- **P67's bar (+0.3) is 60% of the kind-blind ceiling, so it was reachable.** I had not measured that before setting
+  it, the same omission as P50's bar; now it is measured.
+- **The learned-slot JEPA explains 3-9% of the response, against an achievable 50%.** Hidden kinds are not the
+  limit.
+- **What is left to separate:** perception (slot positions jitter, masks fragment) or the world model's learning
+  (architecture, objective, length). P69b (30,000 steps) answers the length question. A world model of the same
+  design on true positions would answer the rest.
