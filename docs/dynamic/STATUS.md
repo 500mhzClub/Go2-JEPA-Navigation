@@ -5869,3 +5869,20 @@ reversed. At 8 steps:
   2. The training data's policy heads for obstacles, so the actions are confounded with the obstacles' motion.
 - **Next, P63:** a "me" flag on the slot at the robot's own known position (proprioception, not labels) in the world
   model's input. Read on false responses, then on planning.
+
+**P50 made paired** (`p50_stats.py`; the same 1,000 tasks for every forecaster; paired bootstrap 95% intervals and
+McNemar's exact test):
+
+| | Success without contact, difference | McNemar (wins each way) | Contacts a task, difference |
+|---|---|---|---|
+| JEPA - constant velocity on the slots | -2.8 points [-6.0, +0.4] | 124 / 152, p = 0.10 | +0.034 [-0.023, +0.090] |
+| Constant velocity: slots - true positions | **-9.9** [-13.4, -6.4] | 116 / 215, p < 0.001 | **+0.342** [+0.281, +0.405] |
+| Constant velocity, true positions - truth | -4.0 [-7.2, -0.6] | 122 / 162, p = 0.02 | +0.029 [+0.015, +0.044] |
+| JEPA - truth | -16.7 [-20.3, -13.1] | 96 / 263, p < 0.001 | +0.405 [+0.342, +0.471] |
+
+- **The JEPA's deficit against constant velocity on the same slots is not significant.** The reading is "no better",
+  not "worse". P50 still fails both of its gates.
+- **The perception penalty is large and certain:** -9.9 points and ten times the contacts. That comparison folds
+  together missed detections, position noise, identity errors and track breaks.
+- **Kept as a failed milestone;** the gates are not reread. C3 in the paper is negative for the current learned-slot
+  JEPA. The earlier C3 results stand for their own configurations.

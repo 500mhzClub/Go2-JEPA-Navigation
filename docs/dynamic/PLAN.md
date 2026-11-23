@@ -4771,6 +4771,43 @@ windows above all (the yardstick's 4-step average reads 2.17 there).
 **Progress:** the obstacles' 8-step forecast in the view at least 0.5 px better than the baseline (4.46), the straight
 windows above all (the yardstick reads 2.17 with averaging, 3.35 without).
 
+### P64. Why the JEPA plans no better: four diagnostics before any architectural change (set out 23 November)
+
+**Why:** an outside review of P50 (your message of 20 November). The 43-49% false-response rate shows a modelling
+defect; it does not show that the planner exploits it. Four diagnostics, all on P50's tasks and planning budget,
+using labels only where marked as privileged.
+
+**D1. Counterfactual action invariance, done properly.**
+- The same history; two action tapes (the recorded one, and the recorded one reversed after the history).
+- Only obstacles more than 2 x the reaction radius (24 px) from the agent's path under both tapes, throughout the
+  8 steps, are counted. Their true future is the same under both, so the true response is zero.
+- Top-down, the view is the world frame.
+- Reported: the distribution of the forecast's displacement between the two tapes at 1, 4 and 8 steps, with its
+  denominator, and the share over 0.5, 1.0 and 1.5 px.
+
+**D2. Does CEM exploit the errors?**
+- At every planning step, for the selected tape and for 8 random first-round candidates, the forecaster's predicted
+  minimum agent-obstacle gap over the horizon against the gap when the same tape is replayed in the simulator from
+  the true state.
+- On 200 tasks, for `jepa` and for `slots_cv` (whose obstacles do not depend on the action).
+- **Exploitation:** the selected tapes' predicted gap exceeds their replayed gap by more than the random candidates'
+  does, and by more under `jepa` than under `slots_cv`.
+
+**D3. A privileged action-invariance intervention** (`jepa`, 1,000 tasks):
+- For each candidate tape, the simulator says which true obstacles come within 24 px of the agent's path. Slots
+  matched to obstacles that do not take that tape's forecast; they take the model's forecast under a zero-action tape
+  instead. Their autonomous motion stays as the model predicts; only the spurious action dependence is removed.
+- It uses privileged knowledge, so it is a diagnosis and not a recipe.
+- **If success without contact recovers** above `slots_cv`'s 61.0%, or contacts fall below its 0.374, the mechanism
+  gains causal support.
+
+**D4. Detection recall at the moment of collision** (`jepa` and `slots_cv`, D2's 200 tasks): for each contact, whether
+the contacted obstacle had an in-use slot within 1 px, and within 2 px, at the frame before.
+
+**After these, P63** (coded, not run): the robot's own position flags its slot as "me" in the world model's input. An
+explicit ego-state token is the variant that would carry to the egocentric Go2. Run if D2 or D3 point at action
+coupling.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
