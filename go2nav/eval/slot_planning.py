@@ -34,6 +34,7 @@ from go2nav.sim import reactive_balls as world
 from go2nav.training.balls import to_pixels
 
 FAR = 1000.             # px: slots that are not obstacles are put out of every gap
+PERSIST = 1             # P65: a slot counts while it was in use at any of the last PERSIST frames (1: this frame only)
 
 
 def hard_tasks(rng, n):
@@ -76,6 +77,11 @@ class SlotTracker:
     def last(self, k):
         return (torch.stack(self.vectors[-k:], 1), torch.stack(self.positions[-k:], 1), torch.stack(self.masses[-k:], 1))
 
+    def in_use(self):
+        """P65: each slot's mass for the obstacle test, the largest over the last PERSIST frames (N, K): a slot whose
+        mask fragments for a few frames, still carried on its object, keeps counting."""
+        return torch.stack(self.masses[-PERSIST:], 1).amax(1).cpu().numpy()
+
 
 def obstacle_mask(positions, masses, agent):
     """Slots in use (N, K) that are not on the agent's known position (N, 2)."""
@@ -85,7 +91,7 @@ def obstacle_mask(positions, masses, agent):
 def slots_cv_forecaster(tracker):
     def forecast(history, tapes):
         _, p, m = (x.cpu().numpy() for x in tracker.last(2))
-        keep = obstacle_mask(p[:, -1], m[:, -1], history['agent'][:, -1])
+        keep = obstacle_mask(p[:, -1], tracker.in_use(), history['agent'][:, -1])
         steps = np.arange(1, tapes.shape[2]+1)[None, None, :, None, None]
         o = p[:, -1][:, None, None]+steps*(p[:, -1]-p[:, -2])[:, None, None]
         o = np.where(keep[:, None, None, :, None], o, FAR)
@@ -133,7 +139,7 @@ def jepa_forecaster(tracker, world_path, device, chunk=4096, state_box=None):
     def forecast(history, tapes):
         n, c, h, _ = tapes.shape
         v, p, m = tracker.last(n_hist)
-        keep = obstacle_mask(p[:, -1].cpu().numpy(), m[:, -1].cpu().numpy(), history['agent'][:, -1])
+        keep = obstacle_mask(p[:, -1].cpu().numpy(), tracker.in_use(), history['agent'][:, -1])
         states = slot_state(model, v, p).repeat_interleave(c, 0)                       # (N C, n, K, D + 2)
         past = torch.as_tensor(history['actions'][:, -(n_hist-1):], dtype=torch.float32, device=device)
         future = torch.as_tensor(tapes.reshape(n*c, h, 2), dtype=torch.float32, device=device)
@@ -247,7 +253,7 @@ def run(name, episodes, out, slots=None, world_path=None, batch=100, limit=LIMIT
                     tracked_within_2px=float(np.mean(h < 2.)) if len(h) else None)
         print(json.dumps(diag), flush=True)
     summary = dict(forecaster=name, slots=slots, world=world_path, limit=limit, episodes=len(results),
-                   diagnose=diag if diagnose else None, invariant=invariant,
+                   diagnose=diag if diagnose else None, invariant=invariant, persist=PERSIST,
                    success=float(np.mean([r['reached'] > 0 for r in results])),
                    clean_success=float(np.mean([r['reached'] > 0 and r['contacts'] == 0 for r in results])),
                    contacts=float(np.mean([r['contacts'] for r in results])))
@@ -267,7 +273,10 @@ def main():
     r.add_argument('--limit', type=int, default=LIMIT)
     r.add_argument('--diagnose', action='store_true', help='P64 D2 and D4: plan optimism and recall at collisions')
     r.add_argument('--invariant', action='store_true', help='P64 D3, privileged: no action dependence where none is real')
+    r.add_argument('--persist', type=int, default=1, help='P65: frames a slot keeps counting after its last in-use frame')
     args = parser.parse_args()
+    global PERSIST
+    PERSIST = args.persist
     run(args.forecaster, args.episodes, args.out, args.slots, args.world, limit=args.limit, diagnose=args.diagnose,
         invariant=args.invariant)
 

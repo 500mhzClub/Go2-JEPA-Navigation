@@ -4808,6 +4808,31 @@ the contacted obstacle had an in-use slot within 1 px, and within 2 px, at the f
 explicit ego-state token is the variant that would carry to the egocentric Go2. Run if D2 or D3 point at action
 coupling.
 
+### P65. Are the collisions caused by the slots' dropouts? Persistence in the obstacle test (set out 23 November, 16:41)
+
+**Why:** D4 is correlational. The planner avoids what it sees, so its contacts are with what it misses: 28 of the 34
+first contacts were missed, 20 of them with a slot still on the obstacle whose mask had fragmented. The causal test,
+as D3 is for D1: the planner's obstacle test keeps a slot counting while it was in use at any of the last 6 frames,
+and nothing else changes.
+- The 6 was read from D4's 200 tasks (17 of the 28 missed had been tracked within 6 frames). So results are also
+  reported on the 800 tasks D4 did not use.
+
+**Capability:** perception's continuity in planning (detection), not the forecaster.
+
+**Runs:** `slots_cv` and `jepa` with `--persist 6`, P50's 1,000 tasks, limit 32, against P50's runs, paired.
+
+**Bars, set before:**
+- **The dropouts cause collisions:** `slots_cv` with persistence against without has contacts a task down by at least
+  a third (0.374 to 0.249 or fewer), with the paired 95% interval excluding 0, and success without contact up with its
+  interval excluding 0.
+- **The forecaster helps once perception keeps its objects:** `jepa` minus `slots_cv`, both with persistence, success
+  without contact above 0 with the paired interval excluding 0.
+- **The ceiling for the forecaster on this task** (P50's calibration): truth minus `cv` on true positions is 4.0
+  points [-7.2, -0.6]. A forecaster cannot gain much more than that here. P50's bar (68.0%) asked for 7 points over
+  `slots_cv`, most of it perception, which a forecaster cannot recover.
+
+**About 25 minutes:** two runs of about 12 minutes.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
