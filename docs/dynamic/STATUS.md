@@ -5886,3 +5886,18 @@ McNemar's exact test):
   together missed detections, position noise, identity errors and track breaks.
 - **Kept as a failed milestone;** the gates are not reread. C3 in the paper is negative for the current learned-slot
   JEPA. The earlier C3 results stand for their own configurations.
+
+## P64 D1: the false responses hold up under a strict counterfactual test (23 November)
+
+`d1_invariance.py`: P49's world model; the same history under the recorded tape and under it reversed after the
+history.
+- Counted: 2,192 forecasts of obstacles found at t0 that stay more than 24 px from the agent's path under both tapes
+  for all 8 steps, with the agent's path from its known position, walls applied. Their true response is zero.
+
+| Steps ahead | Median displacement between the two tapes | 90% | Over 0.5 px | Over 1.0 px | Over 1.5 px |
+|---|---|---|---|---|---|
+| 1 | 0.19 px | 0.65 px | 15.2% | 5.4% | 3.1% |
+| 4 | 0.60 px | 2.82 px | 56.7% | 31.7% | 21.0% |
+| 8 | 1.48 px | 6.45 px | 85.6% | 64.8% | 49.4% |
+
+The defect is real and grows with the horizon. Whether the planner exploits it is D2's question.
