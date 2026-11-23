@@ -4959,6 +4959,23 @@ explained) is a squared-error measure too.
 - **If neither moves the response, the new path is the decomposition:** the hold branch's forecast plus a separately
   learned response head, trained on (tape - hold).
 
+### P70. Perception or learning? P68c's world model on true states (diagnosis only; set out 23 November 19:28)
+
+**Why:** the learned-slot JEPA explains 3-9% of the response to the planner's tapes, against an achievable 50%
+(P67's kind-blind ceiling). Either the slots' noise blocks it, or the world model does not learn it.
+- **The test:** the same world model and training (P68c: the robot's flag, the counterfactual term without the
+  robot's slot, L1, 8,000 steps) on true states from the labels (`true_cache.py`). Slot 0 is the agent and slots 1-3
+  the obstacles; masses 28 px times visibility; vectors a fixed random code per slot.
+- It is scored by P67 on the same 1,230 moments with true-state inputs (`counterfactual_ceiling.py`, `TRUE_WORLD`).
+- Labels are inputs here, so this is a diagnosis and never a recipe.
+
+**Reading, set before:**
+- at least +0.3 at 4 steps: perception limits the response, and the slots need work;
+- under +0.15: the world model's learning limits it (architecture, objective, length);
+- in between: both.
+
+It runs after P69b, alone on the GPU (two at once ran each at about a third of solo speed).
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
