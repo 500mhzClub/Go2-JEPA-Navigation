@@ -6347,3 +6347,22 @@ P71's stage 2 (learned slots, 8,000 steps, L1):
   their kind has shown. The head reads only the last two steps, so a kind seen earlier is forgotten.
 - **Progress ledger:** this is the best reading on the path's own measure (-0.15, +0.09, now +0.21). P71c (the head by
   squared error) runs next.
+
+## P71c: void; what its failure showed: the loss is nearly blind to pixel-scale motion (23 November)
+
+- **The run:** P71c's stage 1 (the head by squared error, the rest by L1, true states) forecast 8.64 px, as bad as
+  holding still (8.81). The main model's step stayed at 0.00 px (true 0.84); it never learned.
+- **A first suspect, fixed, not the cause:** clipping both parts' gradients jointly, where the head's squared terms
+  set the norm. With each part clipped on its own, a 1,000-step check still left the main model at 0.04 px a step.
+  Stage 2 (learned slots) was stopped by hand, and both stages were set aside (`p71ca_joint_clip_bug`).
+- **The clue:** that saved model predicts almost no obstacle motion, yet its training loss is barely worse than a good
+  model's (0.045 against 0.033).
+- **The cause, measured:** the position part of every loss is scaled by the spread of absolute positions, **17.6 px**.
+  One step's motion has a spread of **1.2 px** and the responses are about 1 px, so **a 1 px error costs 0.057**,
+  about 15 times less than at the motion's own scale.
+- **What it means:** the loss sees pixel errors only once they pile up over a rollout. This is "readable at its
+  scale" in the loss, not the inputs. It plausibly explains:
+  1. why the main model barely learned on true states (P70, P71a, P71c);
+  2. why a response of about 1 px has been so hard to learn anywhere;
+  3. why longer training kept helping.
+- **P72** (PLAN): position errors scaled by the spread of one step's motion. One change on P71b.

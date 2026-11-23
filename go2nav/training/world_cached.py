@@ -309,7 +309,13 @@ def train(cache_path, out, overrides=None):
             loss = cfg['world_weight']*terms['world']
             optimiser.zero_grad(set_to_none=True)
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(params, cfg['clip'])
+            if cfg['head_squared']:                          # P71c: each part clipped on its own; jointly, the head's
+                head_params = [q for n, q in world.named_parameters() if n.startswith('response') and q.requires_grad]
+                ids = {id(q) for q in head_params}           # squared terms set the norm and starved the base
+                torch.nn.utils.clip_grad_norm_([q for q in params if id(q) not in ids], cfg['clip'])
+                torch.nn.utils.clip_grad_norm_(head_params, cfg['clip'])
+            else:
+                torch.nn.utils.clip_grad_norm_(params, cfg['clip'])
             optimiser.step()
             scheduler.step()
             if step % 250 == 0:

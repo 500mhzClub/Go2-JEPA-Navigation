@@ -68,6 +68,8 @@ class SlotWorldConfig:
                                   # robot's slot (by `self_flag`), its own last two steps and the robot's action: the action
                                   # reaches obstacles through where they are relative to the robot (DWM, SACSoN); none at rest
     interaction_hidden: int = 128
+    step_scale: bool = False      # P72: position errors over the spread of one step's motion (about 1.2 px), not of
+                                  # absolute positions (17.6 px): at that scale a 1 px error cost 0.057, blind to responses
     position_fourier: bool = False  # P49: each token also reads Fourier features of its absolute position (Q3's), so where
                                   # it is (a wall 2 px away) is readable: 2 px is 0.03 in the position's own units
 
@@ -269,6 +271,10 @@ def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag
     target, w = s.detach(), mass.detach()
     spread_v = target[..., :d].var()+1e-8 if d else None
     spread_p = target[..., d:].var()+1e-8
+    if world.config.step_scale:                          # P72: the spread of one step's motion, mass-weighted
+        moved = target[:, 1:, :, d:]-target[:, :-1, :, d:]
+        keep = (w[:, 1:] > 0) & (w[:, :-1] > 0)
+        spread_p = moved[keep].var()+1e-8 if keep.any() else spread_p
 
     def error(a, b, m):
         if (loss or world.config.loss) == 'l1':          # P41: absolute error over each part's own spread (its std)

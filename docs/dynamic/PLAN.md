@@ -5019,6 +5019,21 @@ The stages run one after the other, alone on the GPU, about 25 minutes in all.
 
 Run alone after P71b, about 30 minutes for both (two passes a step).
 
+### P72. Position errors at the scale of the motion (set out 23 November 21:17)
+
+**Why:** P71c's failure showed the loss scales position errors by the spread of absolute positions (17.6 px), so a
+1 px error costs 0.057 while steps (1.2 px) and responses (about 1 px) live at that scale.
+
+**The one change** (`step_scale`): in the outcome loss, the position part is scaled by the spread of one step's motion
+(mass-weighted, per batch) instead. Everything else is P71b's: the interaction head, the robot's flag, the
+counterfactual term without the robot's slot (already scaled by its own differences), L1, 8,000 steps.
+
+**Stages and bars (P71's):**
+- P72a, true states: P67 at least +0.3 at 4 steps; the main model must learn the motion (open loop under P70's 1.42 px).
+- P72b, learned slots: P67 at least +0.3 at 4 steps (P71b +0.21); open loop 2.93 px or less; then P66.
+
+Alone on the GPU, one after the other, about 30 minutes.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
