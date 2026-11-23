@@ -5939,3 +5939,25 @@ every step of every planning episode):
   where the contacts come from.
 - On the validation episodes the same slots have 95% within 2 px at every distance, so the planning tasks are harder
   for the slots: three obstacles near one line, the agent fast at the start.
+
+**D4's misses taken apart** (`miss_anatomy.py`, `miss_pixels.py`; the 34 first contacts in the same 200 tasks, at the
+frame before):
+
+- 6 of the 34 were tracked (an in-use slot within 2 px). The planner saw them and still made contact.
+- 28 were missed:
+  - 9 were mostly under a bar;
+  - **20 had a slot sitting on the obstacle** (within 2 px, often within 1 px) whose mask held only 1-3 px, below
+    the 14 px "in use" mass;
+  - 17 had been tracked at some point in the previous 6 frames.
+
+**Who owns a missed obstacle's visible pixels:**
+
+| | The nothing | The agent's slot | The slot nearest the obstacle | Other slots | The agent slot's mass |
+|---|---|---|---|---|---|
+| Missed (28) | 25.5% | 13.7% | 20.9% | 39.9% | 27.0 px (one disc) |
+| Tracked (6) | 4.1% | 0.8% | 70.6% | 24.5% | 24.1 px |
+
+- **Not the agent's slot taking over a touching obstacle;** that hypothesis is refuted. The missed obstacle's pixels
+  are fragmented across several slots and the nothing, so no slot holds enough to count, though the Carry keeps a
+  slot on the obstacle's position.
+- That failure is not an artefact of drawing the agent, so it would carry to the Go2.
