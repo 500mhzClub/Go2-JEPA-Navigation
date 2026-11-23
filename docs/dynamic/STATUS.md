@@ -6060,3 +6060,29 @@ P50's 1,000 tasks with all three obstacles yielding, true positions, limit 32:
 - The headroom is all efficiency: no contacts either way. Knowing the obstacles will step aside lets the planner go
   straight where constant velocity detours and times out.
 - Step 2, `slots_cv` and `jepa` with persistence, follows.
+
+## P66 step 2: on the tasks where reactions matter, the JEPA plans worse than constant velocity (23 November)
+
+All three obstacles yielding, P50's 1,000 tasks, limit 32; `slots_cv` and `jepa` with persistence 6:
+
+| | Success without contact | Not reached | Reached with contact | Contacts a task | Steps where reached |
+|---|---|---|---|---|---|
+| Truth | 86.0% | 14.0% | 0.0% | 0.000 | 25.30 |
+| cv, true positions | 75.3% | 24.7% | 0.0% | 0.000 | 26.24 |
+| `slots_cv` | 76.5% | 23.0% | 0.5% | 0.017 | 26.70 |
+| **`jepa`** | **71.9%** | 27.1% | 1.0% | 0.037 | 26.75 |
+
+**`jepa` - `slots_cv`: -4.6 [-8.2, -1.1], McNemar 141/187, p = 0.013. Fails, and significantly worse.**
+- With obstacles that step aside, perception nearly stops mattering: `slots_cv` equals cv on true positions.
+- The JEPA does not exploit the yielding. It times out more than constant velocity does.
+- **Three rungs on M3 without progress** (P50, P65, P66): by the three-round rule, M3 closes on the top-down toy after
+  one closing diagnosis.
+
+**The closing diagnosis, P67:** the one capability the planner uses and nothing has measured on the learned-slot JEPA.
+That is its forecast under the planner's own candidate tapes, not the recorded ones.
+- It is measured against the simulator's exact counterfactuals, for obstacles near the agent.
+- **The question:** does it predict how obstacles respond to actions the data's policy did not take?
+- The literature names both failures this would show:
+  - *objective mismatch:* lower prediction error need not mean better control (Lambert et al., 2020);
+  - *confounding* by the data-collecting policy: a model trained on one policy's data learns correlations rather
+    than responses (de Haan et al., 2019, causal confusion; Wang et al., 2022, causal dynamics learning).
