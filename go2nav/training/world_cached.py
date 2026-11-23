@@ -105,7 +105,7 @@ def cache(slots_path, root, split, out, policy='interactive', register=False):
 
 
 @torch.no_grad()
-def cache_branches(slots_path, root, split, out, policy='interactive', batch=25, memory=.08):
+def cache_branches(slots_path, root, split, out, policy='interactive', batch=25, memory=.08, history=3):
     """P68: the paired branches' slots. History (E, M, 3, K, ...) up to each moment t0 from a frame-by-frame carry
     (as the planner's tracker runs), and each tape's 16 frames (E, M, 4, 16, K, ...) carried on from the state at t0."""
     from go2nav.sim import reactive_balls as world
@@ -133,18 +133,19 @@ def cache_branches(slots_path, root, split, out, policy='interactive', batch=25,
             saved[t] = state
             for old in [k for k in saved if k < t-0 and k not in set(t0[i:i+n].ravel())]:
                 del saved[old]
-            for old in [k for k in hist if k < t-3 and not ((t0[i:i+n] >= k) & (t0[i:i+n] <= k+2)).any()]:
+            for old in [k for k in hist if k < t-history and not ((t0[i:i+n] >= k) & (t0[i:i+n] <= k+history-1)).any()]:
                 del hist[old]
         if out_h is None:
             k_, d_ = hist[t0[i, 0]][0].shape[1:]
-            out_h = dict(vectors=np.zeros((e_all, m_all, 3, k_, d_), np.float16), positions=np.zeros((e_all, m_all, 3, k_, 2), np.float32),
-                         masses=np.zeros((e_all, m_all, 3, k_), np.float16))
+            out_h = dict(vectors=np.zeros((e_all, m_all, history, k_, d_), np.float16),
+                         positions=np.zeros((e_all, m_all, history, k_, 2), np.float32),
+                         masses=np.zeros((e_all, m_all, history, k_), np.float16))
             out_b = dict(vectors=np.zeros((e_all, m_all, tapes, steps, k_, d_), np.float16),
                          positions=np.zeros((e_all, m_all, tapes, steps, k_, 2), np.float32),
                          masses=np.zeros((e_all, m_all, tapes, steps, k_), np.float16))
         for m in range(m_all):
-            for j in range(3):                                   # the history: frames t0 - 2, t0 - 1, t0
-                rows = [hist[t0[i+e, m]-2+j] for e in range(n)]
+            for j in range(history):                             # frames t0 - history + 1 .. t0; before frame 0, frame 0
+                rows = [hist[max(0, t0[i+e, m]-history+1+j)] for e in range(n)]
                 for key, x in zip(('vectors', 'positions', 'masses'), range(3)):
                     out_h[key][i:i+n, m, j] = torch.stack([r[x][e] for e, r in enumerate(rows)]).float().numpy()
             start = [saved[t0[i+e, m]] for e in range(n)]
@@ -162,9 +163,10 @@ def cache_branches(slots_path, root, split, out, policy='interactive', batch=25,
                 out_b['positions'][i:i+n, m, b] = pos.cpu().numpy()
                 out_b['masses'][i:i+n, m, b] = mass.half().cpu().numpy()
         print(f'branches: {i+n} of {e_all} episodes', flush=True)
-    hist_actions = np.stack([actions[np.arange(e_all), t0[:, m]-2+j] for m in range(m_all) for j in range(2)], 1)
+    idx = t0[:, :, None]-history+1+np.arange(history-1)                  # the action from frame idx to idx + 1
+    hist_actions = np.where((idx >= 0)[..., None], actions[np.arange(e_all)[:, None, None], np.clip(idx, 0, None)], 0.)
     np.savez(out, **{f'hist_{k}': v for k, v in out_h.items()}, **{f'branch_{k}': v for k, v in out_b.items()},
-             hist_actions=hist_actions.reshape(e_all, m_all, 2, 2), branch_actions=br['actions'].astype(np.float32),
+             hist_actions=hist_actions.astype(np.float32), branch_actions=br['actions'].astype(np.float32),
              t0=t0, slots=str(slots_path), data=str(root), split=split)
     print(f'cached the branches of {e_all} episodes to {out}', flush=True)
 
@@ -415,6 +417,7 @@ def main():
     br.add_argument('--data', required=True)
     br.add_argument('--split', default='train')
     br.add_argument('--out', required=True)
+    br.add_argument('--history', type=int, default=3)
     t = sub.add_parser('train')
     t.add_argument('--cache', required=True)
     t.add_argument('--out', required=True)
@@ -430,7 +433,7 @@ def main():
     if args.command == 'cache':
         cache(args.slots, args.data, args.split, args.out, args.policy, args.register)
     elif args.command == 'branches':
-        cache_branches(args.slots, args.data, args.split, args.out)
+        cache_branches(args.slots, args.data, args.split, args.out, history=args.history)
     elif args.command == 'train':
         train(args.cache, args.out, {k: json.loads(v) for k, v in (x.split('=', 1) for x in args.set)})
     else:

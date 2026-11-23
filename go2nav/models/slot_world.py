@@ -68,6 +68,8 @@ class SlotWorldConfig:
                                   # robot's slot (by `self_flag`), its own last two steps and the robot's action: the action
                                   # reaches obstacles through where they are relative to the robot (DWM, SACSoN); none at rest
     interaction_hidden: int = 128
+    interaction_memory: bool = False  # P73: the head also reads each slot's latent from the predictor, which has attended
+                                  # over the whole history (with `history` 12, what the slot did when it last met the robot)
     step_scale: bool = False      # P72: position errors over the spread of one step's motion (about 1.2 px), not of
                                   # absolute positions (17.6 px): at that scale a 1 px error cost 0.057, blind to responses
     position_fourier: bool = False  # P49: each token also reads Fourier features of its absolute position (Q3's), so where
@@ -132,8 +134,8 @@ class SlotWorldModel(nn.Module):
         self.place = nn.Sequential(nn.Linear(c.latent, 256), nn.GELU(), nn.Linear(256, 2))   # P40b, trained jointly
         if c.interaction:                                            # P71: the response head, starting at no response
             h = c.interaction_hidden
-            self.response = nn.Sequential(nn.Linear(INTERACTION_FEATURES, h), nn.GELU(), nn.Linear(h, h), nn.GELU(),
-                                          nn.Linear(h, 2))
+            self.response = nn.Sequential(nn.Linear(INTERACTION_FEATURES+(c.latent if c.interaction_memory else 0), h),
+                                          nn.GELU(), nn.Linear(h, h), nn.GELU(), nn.Linear(h, 2))
             nn.init.zeros_(self.response[-1].weight)
             nn.init.zeros_(self.response[-1].bias)
         self.register_buffer('scales', math.pi*2.**torch.arange(c.frequencies), persistent=False)
@@ -203,7 +205,7 @@ def self_flag_of(positions, masses, agent, px=3.):
 INTERACTION_FEATURES, REACH_PX, STEP_PX = 11, 12., 3.
 
 
-def interaction_response(world, states, actions, flag):
+def interaction_response(world, states, actions, flag, latent=None):
     """P71: each slot's response to the robot's action, (B, T, K, 2) px: h(features with the action) - h(features with no
     action), zero for the robot's own slot and wherever no slot is flagged as the robot. Features per slot: its position
     relative to the robot over the reach (2) and its distance (1); its last step relative to the robot's (2); the
@@ -219,8 +221,10 @@ def interaction_response(world, states, actions, flag):
     a = actions.float()[:, :, None].expand(-1, -1, pos.shape[2], -1)/STEP_PX
     own = steps/STEP_PX
 
+    memory = () if latent is None else (latent,)       # P73: (B, T, K, latent), the slot's history as the predictor read it
+
     def h(act):
-        return world.response(torch.cat((base, act, own), -1))
+        return world.response(torch.cat((base, act, own)+memory, -1))
     return (h(a)-h(torch.zeros_like(a)))*(1-me)*flag.any(-1).float()[:, None, None, None]
 
 
@@ -237,9 +241,11 @@ def predict_state(world, states, actions, extra=None, flag=None):
         x = torch.cat((x, extra), -1)
     if world.config.self_flag:                   # P63: (B, K), 1 for the slot on the robot, the same at every frame
         x = torch.cat((x, flag.float()[:, None, :, None].expand(*x.shape[:3], 1)), -1)
-    step = world.state_out(world.predictor(world.state_in(x), world.action_encoder(actions)))
+    latent = world.predictor(world.state_in(x), world.action_encoder(actions))
+    step = world.state_out(latent)
     if world.config.interaction:                 # P71: the response, in px (`relative` gives the position step in px)
-        response = interaction_response(world, states, actions, flag)
+        response = interaction_response(world, states, actions, flag,
+                                        latent if world.config.interaction_memory else None)
         part = getattr(world, 'train_part', 'both')  # P71c: 'base' trains all but the head; 'head' trains the head alone
         if part == 'base':
             response = response.detach()

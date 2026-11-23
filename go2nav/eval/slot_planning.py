@@ -139,9 +139,15 @@ def jepa_forecaster(tracker, world_path, device, chunk=4096, state_box=None):
     def forecast(history, tapes):
         n, c, h, _ = tapes.shape
         v, p, m = tracker.last(n_hist)
+        if v.shape[1] < n_hist:                      # P73: a longer history than the task has run; frame 0 repeated
+            pad = n_hist-v.shape[1]
+            v, p, m = (torch.cat((x[:, :1].expand(-1, pad, *x.shape[2:]), x), 1) for x in (v, p, m))
         keep = obstacle_mask(p[:, -1].cpu().numpy(), tracker.in_use(), history['agent'][:, -1])
         states = slot_state(model, v, p).repeat_interleave(c, 0)                       # (N C, n, K, D + 2)
-        past = torch.as_tensor(history['actions'][:, -(n_hist-1):], dtype=torch.float32, device=device)
+        acts_so_far = history.get('all_actions', history['actions'])
+        past = torch.as_tensor(acts_so_far[:, -(n_hist-1):], dtype=torch.float32, device=device)
+        if past.shape[1] < n_hist-1:                 # P73: no actions before the task began
+            past = torch.cat((torch.zeros(n, n_hist-1-past.shape[1], 2, device=device), past), 1)
         future = torch.as_tensor(tapes.reshape(n*c, h, 2), dtype=torch.float32, device=device)
         acts = torch.cat((past.repeat_interleave(c, 0), future), 1)
         out = []
@@ -209,7 +215,8 @@ def run(name, episodes, out, slots=None, world_path=None, batch=100, limit=LIMIT
         done, contacts, reached = np.zeros(n, bool), np.zeros(n, int), np.full(n, -1)
         for t in range(limit):
             history = dict(agent=np.stack([r['agent'] for r in rows[-3:]], 1),
-                           obstacle=np.stack([r['obstacle'] for r in rows[-3:]], 1), actions=np.stack(actions[-2:], 1))
+                           obstacle=np.stack([r['obstacle'] for r in rows[-3:]], 1), actions=np.stack(actions[-2:], 1),
+                           all_actions=np.stack(actions, 1))
             if name == 'truth':
                 forecast = truth_forecaster([state])
             box[0] = state

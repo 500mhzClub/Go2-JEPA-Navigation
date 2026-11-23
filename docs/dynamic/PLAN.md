@@ -5034,6 +5034,36 @@ counterfactual term without the robot's slot (already scaled by its own differen
 
 Alone on the GPU, one after the other, about 30 minutes.
 
+### P73. A memory of each obstacle's kind (approved 23 November, overnight; set out 22:01)
+
+**Why:** P71b and P72b predict about 40% of the response for obstacles not yet met (+0.23 to +0.27) but nothing for
+those met before (+0.01, against a ceiling of +0.58). The head reads only the last two steps, so a kind once seen is
+forgotten. Prior evidence to respect: P27 R5, a 16-frame history alone, did not help action to obstacle.
+
+**The rungs,** each on P72b's setting (the head, the robot's flag, the counterfactual term without the robot's slot,
+L1, step-scaled position errors):
+- **P73a, the control:** `history` 12 (from 3), so the predictor sees each slot's last 12 frames.
+- **P73b, the idea:** P73a plus `interaction_memory`. The head also reads each slot's latent from the predictor, its
+  learned summary of those 12 frames. Learned, no hand-made kind features.
+- **P73c:** the better of P73a and P73b by P67 at 4 steps, trained 30,000 steps.
+  - **Why longer than 45 minutes** (about 85 minutes): training length has paid on every rung where it was tried.
+    P47 (2k to 8k), P62b (30k to 100k: 4.09 to 3.43 px) and P69b (8k to 30k: 2.50 to 1.99 px).
+- **Then, if any reaches P67's bar:** P66 (all-yielding tasks, 1,000) with it.
+
+**Data:** the training branches re-cached with 12 history frames (frame 0 repeated before an episode's start, and zero
+actions there). The planner's forecaster pads the same way at a task's start.
+
+**Bars:**
+- P67 at least +0.3 at 4 steps (P72b +0.18; ceiling +0.50).
+- Open loop at 8 steps no worse than P72b's on the same moments. With 12 frames, the moments from frame 11 are
+  scored, and P72b is rescored there (`--first 11`).
+- The memory works if "met before" rises from +0.01 toward its +0.58 ceiling.
+- P66: `jepa` - `slots_cv` above 0, paired interval excluding 0.
+
+**Running unattended:** one service, one stage after another, alone on the GPU, each run capped at 30% of VRAM (the
+card is otherwise free). Each stage logs the GPU's processes first. If the studio restarts another job, the runs carry
+on more slowly. The three-round rule holds: if P73a-c all fail, stop and step back, not a fourth variant.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
