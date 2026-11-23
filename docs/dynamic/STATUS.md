@@ -6180,3 +6180,27 @@ the planner already uses), left out of the term. Nothing else changes.
 (a median 1.7 px of mask) park on it. So the flag is the slot within 3 px of the known position *with the largest
 mask*: exactly one in 99.5% of frames (`models.slot_world.self_flag_of`). The same rule is used in training, the
 branches, scoring and the planner.
+
+## P62b: the egocentric world model at 100,000 steps passes; better in view, worse leaving it (23 November)
+
+P62's setting trained 100,000 steps on the cache, resumed once from its step-5,000 checkpoint. P62 (30,000 steps) was
+rescored on the same cache and windows:
+
+| Egocentric obstacles at 8 steps (median px) | P62, 30k | **P62b, 100k** | Actions zeroed (100k) |
+|---|---|---|---|
+| All | 4.09 | **3.43** | |
+| Straight | 3.36 | 2.91 | 9.26 |
+| Agent within reach (49%) | 4.60 | **3.58** | 7.67 |
+| Stays in view (85%) | 3.89 | **3.06** | |
+| Straight, stays in view | 2.96 | 2.34 | |
+| Bouncing (8%) | 5.89 | 7.00 | |
+| Leaves the view (15%) | 5.34 | **7.64** | |
+| Straight, leaves the view (10%) | 5.15 | 8.55 | |
+
+- **Passes its bar** (0.3 px better: 0.66).
+- In view and near the robot, longer training helps by about 1 px. The egocentric JEPA was still undertrained at
+  30,000 steps.
+- **It gets worse on objects leaving the view, and on bounces, which happen mostly at the arena's walls, near the
+  view's edge.** The known limit: training never sees a target beyond the view's edge, and longer training makes the
+  model more confidently wrong there. Not chased now. It is the egocentric line's next question (memory or an extended
+  canvas), noted for after P68c.
