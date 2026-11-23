@@ -4876,6 +4876,31 @@ against 62.4%, -3.5 [-7.0, 0.0]). P64's diagnostics in between. By the two-rung 
 Otherwise P62's setting, unchanged. Bar: at least 0.3 px better than P62's 4.09 at 8 steps (to 3.79 or less). It
 runs on the GPU beside P66's calibration, which uses the CPU.
 
+### P68. Learn the response: a counterfactual loss on paired branches (proposed 23 November 17:51)
+
+**Why:** P67. The planner needs the forecast's change across tapes, and the learned-slot JEPA explains less than none
+of it. The response is about 1 px over 4 steps, buried in 3-7 px of forecasting error, so a loss on outcomes alone
+ignores it. Paired same-context branches isolate it: the same history and slots, two tapes, and the difference
+between their outcomes is caused by the action alone.
+
+**What changes (one thing):** the world model's loss gains a term on branch differences.
+- Data: the hard toy's existing training branches (2,000 x 3 moments x 4 tapes x 16 steps), frames drawn from the
+  labels with the episode's own bars. The frozen P38h slots are carried from the episode up to the moment and then
+  through each branch, and cached as the main episodes are.
+- Loss: the slot states predicted under tapes a and b, from the same history, matched to their slots. The term is
+  | (predicted_a - predicted_b) - (observed_a - observed_b) | (L1, by spread, as now), weighted equal to the outcome
+  loss.
+- The robot could not replay a real moment under two tapes. In simulation it can: the Go2 work trains in Genesis, so
+  this is data from the simulator, not labels.
+
+**Bars, set before:**
+- **P67's response explained above +0.3 at 4 steps** (from -0.15), on the same 200 tasks.
+- Open-loop forecasting no worse than P49 by more than 0.2 px at 8 steps (2.73).
+- **Then P66 again** (all-yielding, 1,000 tasks): `jepa` - `slots_cv` above 0, with the paired interval excluding 0.
+
+**Cost:** drawing and caching the branches about 10 minutes; training 8,000 steps about 5 minutes; P67 2 minutes;
+P66 15 minutes.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

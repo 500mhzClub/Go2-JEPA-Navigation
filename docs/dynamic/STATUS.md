@@ -6086,3 +6086,44 @@ That is its forecast under the planner's own candidate tapes, not the recorded o
   - *objective mismatch:* lower prediction error need not mean better control (Lambert et al., 2020);
   - *confounding* by the data-collecting policy: a model trained on one policy's data learns correlations rather
     than responses (de Haan et al., 2019, causal confusion; Wang et al., 2022, causal dynamics learning).
+
+## P67: the learned-slot JEPA does not predict how obstacles respond to the planner's actions (23 November)
+
+`counterfactual.py`, P66's all-yielding tasks, 200 tasks driven by the `slots_cv` planner.
+- At every 3rd step, 32 candidate tapes drawn as the planner's first round draws them.
+- Counted: 1,230 obstacle moments (found, within 16 px of the agent).
+- Each tape's forecast is scored against the simulator's exact outcome under that tape.
+- The *response* is each tape's outcome minus the mean over the 32 tapes.
+
+| | 4 steps | 8 steps |
+|---|---|---|
+| True response, median spread over tapes | 0.99 px | 1.24 px |
+| JEPA error, tapes where the obstacle reacts / does not | 3.97 / 2.76 px | 7.40 / 5.14 px |
+| cv error, the same | 4.82 / 2.98 px | 9.93 / 5.63 px |
+| **JEPA: share of the true response explained** | **-0.15** | **-0.39** |
+| JEPA: its response's size against the true one (slope) | 0.09 | 0.05 |
+| cv: share explained, slope | 0, 0 | 0, 0 |
+
+- **The JEPA predicts where obstacles go on their own, but not how they respond to what the robot does.**
+  - Its forecast barely changes with the tape: 5-9% of the true response.
+  - What does change is wrong often enough to explain less than predicting no response at all.
+  - Its lower error than cv comes wholly from the obstacles' own motion.
+- **That explains M3.** The planner's value on the yielding tasks (truth +10.7 over cv) comes from the response,
+  which the JEPA does not have. Its spurious variation across tapes adds noise to the choice (P50, P65, P66).
+- **Capability 2 (actions to obstacle responses) is missing from the learned-slot JEPA under intervention.** Nothing
+  measured it before: every forecast score so far used the recorded actions.
+
+**The literature on the reassessment** (searched 17:51):
+- Prediction error on logged data does not show whether a model answers the planner's question, "what if I do this
+  instead?". The failure is named *counterfactual collapse*, and the remedy proposed is paired same-context contrasts
+  or interventional data.
+- Relevant papers: Lambert et al. 2020 (objective mismatch); Li et al. 2020 (causal world models, arXiv 2012.14228);
+  Do-JEPA (arXiv 2609.37378); AD-WM (arXiv 2609.30264); pico-WAM (arXiv 2611.01039). The last three seen as abstracts
+  or snippets only.
+- **Here:** the data's policy does take random actions half the time and approaches obstacles in the other half, so
+  the response is in the data. But it is small (about 1 px over 4 steps, against 3-7 px of error), and an L1 over all
+  slots and windows gives it almost no weight.
+- The data already holds same-context branches: 2,000 training episodes x 3 moments x 4 tapes (hold, approach,
+  retreat, random) x 16 steps. The labels are saved; the branch frames are not, but can be drawn from the labels.
+
+**M3 closes on its three rungs.** The new path is P68 (PLAN): train the response itself, from paired branches.
