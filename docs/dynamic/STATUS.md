@@ -6204,3 +6204,21 @@ rescored on the same cache and windows:
   view's edge.** The known limit: training never sees a target beyond the view's edge, and longer training makes the
   model more confidently wrong there. Not chased now. It is the egocentric line's next question (memory or an extended
   canvas), noted for after P68c.
+
+## P68c: the robot's flag gives the best forecasts yet, not the response; three failures on the path (23 November)
+
+| | P49 (cached) | P68b | **P68c** | Bar |
+|---|---|---|---|---|
+| Open loop, obstacles at 8 steps | 2.73 px | 2.73 | **2.50** (best yet; P49b 2.57) | 2.93 or less: passes |
+| ... straight (cv 2.11) | 2.05 | 2.03 | **1.80** | |
+| ... agent within reach, with / without actions (cv 5.97) | 3.98 | 3.96 / 4.41 | **3.89 / 4.34** | |
+| ... bouncing (cv 8.44) | 3.76 | 3.92 | 3.93 | |
+| P67, explained / slope at 4 steps | -0.05 / 0.09 | +0.04 / 0.03 | **+0.03 / 0.03** | above +0.3: fails |
+| ... obstacles reacting through their whole history | -0.05 / 0.02 | +0.02 / 0.01 | +0.01 / 0.01 | |
+
+- **Knowing which slot is the robot helps the forecast everywhere:** straight motion is now clearly better than
+  constant velocity.
+- **The forecast still barely changes when the robot's plan changes** by the pixel or two that separates the
+  planner's tapes, even for obstacles seen reacting.
+- **Three failures in a row on the counterfactual path** (P68, P68b, P68c), each on the bar's own reading. By the
+  rule in PLAN, a literature review before anything else.
