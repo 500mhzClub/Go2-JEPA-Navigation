@@ -5901,3 +5901,41 @@ history.
 | 8 | 1.48 px | 6.45 px | 85.6% | 64.8% | 49.4% |
 
 The defect is real and grows with the horizon. Whether the planner exploits it is D2's question.
+
+## P64 D2 and D4: the planner's selection effect is generic, and collisions are with obstacles no slot is tracking (23 November)
+
+**D2, does the planner exploit the forecast's errors?** On 200 of P50's tasks, at every planning step: the selected
+tape and 8 random first-round candidates. For each, the forecaster's predicted minimum agent-obstacle gap over the
+horizon minus the gap when the tape is replayed in the simulator from the true state. Medians; the means are
+dominated by steps where the slots see no obstacle.
+
+| | Selected tape: predicted - replayed | Random candidates | Selection shift | Replayed gap, selected / random |
+|---|---|---|---|---|
+| JEPA | +0.20 px | -0.29 px | **0.50 px** | 12.19 / 11.77 px |
+| Constant velocity on the same slots | +0.23 px | -0.16 px | **0.39 px** | 12.21 / 11.85 px |
+
+- The planner does choose tapes whose forecast flatters them, but nearly as much with constant velocity, whose
+  obstacle forecasts do not depend on the action at all. That is the generic selection effect of choosing the best of
+  many noisy estimates.
+- The JEPA's own share is about 0.1 px. **D2 does not support action coupling as the cause of P50's result.**
+
+**D4, recall at collisions, with its base rate** (`planning_recall.py`, constant velocity on the slots, 200 tasks,
+every step of every planning episode):
+
+| Obstacles visible to at least half | Obstacle-steps | Slot within 1 px | Within 2 px |
+|---|---|---|---|
+| Within 6 px of the agent | 31 | 19% | 26% |
+| 6-9 px | 680 | 74% | 81% |
+| 9-12 px | 1,593 | 82% | 90% |
+| 12-24 px | 7,624 | 77% | 86% |
+| Beyond 24 px | 6,509 | 83% | 88% |
+| **At the frame before a contact** (82 contact steps; median 6.0 px from the agent) | 82 | 10% | **11%** |
+| **At the frame before a first contact** (34) | 34 | 18% | **18%** |
+
+- 26% of the contacted obstacles were mostly under a bar the frame before. Of the visible ones, only 15-24% had a slot
+  within 2 px, against 81-90% at the same distances over all steps.
+- **The collisions are with obstacles the slots were not tracking.** That is partly selection: the planner avoids what
+  it sees, so what it hits is what it misses. The slots miss 10-20% of obstacles at any moment, and those misses are
+  where the contacts come from.
+- On the validation episodes the same slots have 95% within 2 px at every distance, so the planning tasks are harder
+  for the slots: three obstacles near one line, the agent fast at the start.
