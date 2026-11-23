@@ -5961,3 +5961,34 @@ frame before):
   are fragmented across several slots and the nothing, so no slot holds enough to count, though the Carry keeps a
   slot on the obstacle's position.
 - That failure is not an artefact of drawing the agent, so it would carry to the Go2.
+
+## P64 D3: no change, but by construction (23 November)
+
+The JEPA with each candidate tape's non-interacting obstacles given the model's zero-action forecast (privileged),
+1,000 tasks: success without contact **58.2%** (unchanged; the same outcome on 998 of 1,000 tasks), contacts 0.410.
+
+- **The intervention could hardly change a plan, so its null says little, and that is a design flaw.** The planner's
+  cost counts an obstacle only within `CLEARANCE_PX` = 7.5 px of the agent's path, inside the 12 px reaction radius.
+  Every obstacle that enters the cost is therefore truly reacting. D3 rewrote only obstacles beyond 24 px, which a
+  false response would have to move more than 16 px to bring into the cost (D1's 90th percentile is 6.5 px).
+- **The first-principles reading:** with this cost, the false responses D1 measures fall almost wholly on obstacles
+  the cost ignores. What matters is how well the model predicts obstacles that are reacting. There the JEPA beats
+  constant velocity (P49: 3.98 against 5.97 px with the agent near).
+- **With D2, action coupling is not what holds P50 back.** P63, the self flag, is not run for P50's sake. It stays
+  coded for when spurious responses matter: a cost with a wider reach, or the Go2.
+
+## P65: persistence cuts contacts by a quarter; its bar fails (23 November)
+
+`slots_cv` with a slot counting while it was in use at any of the last 6 frames, P50's 1,000 tasks, paired against P50:
+
+| | Success without contact | Contacts a task |
+|---|---|---|
+| `slots_cv` (P50) | 61.0% | 0.374 |
+| `slots_cv`, persistence 6 | 62.4% | 0.276 |
+| Difference, all 1,000 tasks | +1.4 [-1.6, +4.4], McNemar 127/113, p = 0.40 | **-0.098 [-0.144, -0.053], -26%** |
+| Difference, the 800 tasks D4 did not use | +2.0 [-1.4, +5.4], p = 0.28 | -0.109 [-0.156, -0.061], -30% |
+
+- **The bar fails:** contacts fall by a quarter, not a third (0.276 against 0.249 or fewer), and the gain in success
+  without contact is not significant.
+- Dropouts cause part of the collisions, and only part: persistence keeps a slot that is still on its object, but not
+  one that has drifted, or an obstacle that was never found.
