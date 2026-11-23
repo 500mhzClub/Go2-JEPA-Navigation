@@ -22,7 +22,7 @@ from go2nav.sim import reactive_balls as world
 SEED, FRAMES, CHUNK = 2026111601, 100, 50
 SPLITS = dict(train=2000, val=200)
 MOMENTS = dict(train=3, val=6)
-INDEX = dict(train=0, val=1, interactive=0, confounded=1, pausing=2)
+INDEX = dict(train=0, val=1, interactive=0, confounded=1, pausing=2, explore=3)
 FRAME_KEYS = ('frames', 'frames_t1')
 
 

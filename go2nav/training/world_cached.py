@@ -167,7 +167,7 @@ def cache_branches(slots_path, root, split, out, policy='interactive', batch=25,
     hist_actions = np.where((idx >= 0)[..., None], actions[np.arange(e_all)[:, None, None], np.clip(idx, 0, None)], 0.)
     np.savez(out, **{f'hist_{k}': v for k, v in out_h.items()}, **{f'branch_{k}': v for k, v in out_b.items()},
              hist_actions=hist_actions.astype(np.float32), branch_actions=br['actions'].astype(np.float32),
-             t0=t0, slots=str(slots_path), data=str(root), split=split)
+             t0=t0, slots=str(slots_path), data=str(root), split=split, policy=policy)
     print(f'cached the branches of {e_all} episodes to {out}', flush=True)
 
 
@@ -243,7 +243,7 @@ def train(cache_path, out, overrides=None):
     config = SlotWorldConfig(**(dict(slot_dim=v.shape[-1], slots=v.shape[2]) | cfg['world']))
     me = None
     if config.self_flag:                             # P63: the robot's own position (proprioception) marks its slot
-        _, lab, _ = data.load(cfg['data'], 'interactive', 'train', 't2', mmap=True)
+        _, lab, _ = data.load(cfg['data'], str(np.load(cache_path)['policy']), 'train', 't2', mmap=True)
         agent = torch.from_numpy(lab['agent'].astype(np.float32)).to(device)
         me = self_flag_of(p, m, agent, SELF_PX)                                             # (E, T, K)
     world = SlotWorldModel(config).to(device)
@@ -259,7 +259,8 @@ def train(cache_path, out, overrides=None):
         b = {k: torch.from_numpy(z[k]).to(device) for k in z.files if k.startswith(('hist_', 'branch_'))}   # as saved (half)
         b_e, b_m, b_tapes = b['branch_actions'].shape[:3]
         if not cfg['branch_self'] or config.self_flag:   # the robot's own slot, by its known position at the moment
-            _, lab, _ = data.load(str(z['data']), 'interactive', str(z['split']), 't2', mmap=True)
+            _, lab, _ = data.load(str(z['data']), str(z['policy']) if 'policy' in z.files else 'interactive', str(z['split']),
+                                  't2', mmap=True)
             t0 = z['t0'].astype(int)
             agent = torch.from_numpy(lab['agent'][np.arange(len(t0))[:, None], t0].astype(np.float32)).to(device)
             at = b['hist_positions'][:, :, 2].float()
@@ -418,6 +419,7 @@ def main():
     br.add_argument('--split', default='train')
     br.add_argument('--out', required=True)
     br.add_argument('--history', type=int, default=3)
+    br.add_argument('--policy', default='interactive')
     t = sub.add_parser('train')
     t.add_argument('--cache', required=True)
     t.add_argument('--out', required=True)
@@ -433,7 +435,7 @@ def main():
     if args.command == 'cache':
         cache(args.slots, args.data, args.split, args.out, args.policy, args.register)
     elif args.command == 'branches':
-        cache_branches(args.slots, args.data, args.split, args.out, history=args.history)
+        cache_branches(args.slots, args.data, args.split, args.out, policy=args.policy, history=args.history)
     elif args.command == 'train':
         train(args.cache, args.out, {k: json.loads(v) for k, v in (x.split('=', 1) for x in args.set)})
     else:

@@ -191,6 +191,32 @@ class Interactive:
         return clip_actions(np.where(self.chase[:, None], heading, self.action))
 
 
+class Explore(Interactive):
+    """P74's exploratory policy: Interactive's segments of 5-20 steps, but a fresh action every step, so the next state
+    cannot be told from the history without it. In about half the segments the agent heads for a random obstacle at a
+    speed uniform in 1-3 px a step with Gaussian noise of 1.5 px a step (Interactive: 0.7); in the rest a random action
+    (direction uniform, norm uniform in 0-3) is drawn every step (Interactive: every 1-5). Interactions stay common;
+    the steps vary as the planner's candidate tapes do (2 px a step)."""
+
+    def __call__(self, state):
+        self.hold[:] = 0                                  # a random action redrawn at every step
+        rng, n, k = self.rng, len(self.left), state.obstacle.shape[1]
+        new = self.left <= 0
+        self.left = np.where(new, rng.integers(5, 21, n), self.left)-1
+        self.chase = np.where(new, rng.random(n) < .5, self.chase)
+        if state.active is None:
+            self.target = np.where(new, rng.integers(0, k, n), self.target)
+        else:
+            pick = np.argmax(rng.random((n, k))*state.active, -1)
+            self.target = np.where(new, pick, self.target)
+        self.speed = np.where(new, rng.uniform(1., MAX_ACTION, n), self.speed)
+        angle, norm = rng.uniform(0, 2*np.pi, n), rng.uniform(0, MAX_ACTION, n)
+        random = np.stack((norm*np.cos(angle), norm*np.sin(angle)), -1)
+        to = state.obstacle[np.arange(n), self.target]-state.agent
+        heading = self.speed[:, None]*to/np.maximum(np.linalg.norm(to, axis=-1), 1e-9)[:, None]+rng.normal(0, 1.5, (n, 2))
+        return clip_actions(np.where(self.chase[:, None], heading, random))
+
+
 class Confounded:
     """The confound test's policy (R3 only): a scripted avoider. It heads for a waypoint (redrawn on arrival or after
     30 steps) at 3 px a step. With an obstacle within 18 px it slows in proportion to the nearest one's distance and
@@ -235,7 +261,7 @@ class Pausing:
         return np.where(self.still[:, None], 0., self.inner(state))
 
 
-POLICIES = dict(interactive=Interactive, confounded=Confounded, pausing=Pausing)
+POLICIES = dict(interactive=Interactive, confounded=Confounded, pausing=Pausing, explore=Explore)
 
 
 # -- episodes and exact branches --------------------------------------------------------------------------------------

@@ -5064,6 +5064,34 @@ actions there). The planner's forecaster pads the same way at a task's start.
 card is otherwise free). Each stage logs the GPU's processes first. If the studio restarts another job, the runs carry
 on more slowly. The three-round rule holds: if P73a-c all fail, stop and step back, not a fourth variant.
 
+### P74. The data, not the model: an exploratory policy (prepared overnight, 23:03; runs after P73)
+
+**Why, from first principles, after P68 to P73** (twelve runs on the response; the best +0.21 against a +0.50 ceiling):
+1. **The data's policy holds each action for 5-20 steps when chasing, 1-5 otherwise.** History alone predicts the
+   robot's next step ("same as last" is wrong by only 1.06 px), so a model need not use the action. On true states,
+   none did (P70, P71a, P72a: actions zeroed changed nothing, even for the robot).
+2. **Responses are rare** (29% of branch pairs differ by over 1.5 px), and L1 treats them as outliers.
+3. **The planner asks about tapes whose steps vary by 2 px**, which the data never shows.
+
+**The literature's remedy is exploratory, interventional data:** random-action episodes for PlaNet- and Dreamer-style
+models and for SOLD's slot world model; interventions in Do-JEPA. Actions that cannot be predicted from history must
+be used, and their effects are then causal, not correlational.
+
+**The one change:** the data's policy. `Explore` keeps Interactive's segments, a random obstacle chased in about
+half, so interactions stay as common (the agent within reach 52.8% of steps, against 52.4%). But it draws a fresh
+action every step: chasing with 1.5 px of noise a step (Interactive 0.7), otherwise a new random action every step
+(Interactive every 1-5).
+- "Same as last" is now wrong by 2.26 px a step.
+- The data: `outputs/data/reactive_balls_hard_explore` (2,000 training and 200 validation episodes, the same 4-tape
+  branches, the hard variant's own seeds for the new policy).
+
+**Rungs, both on P72b's setting** (the head, the robot's flag, the counterfactual term without the robot's slot, L1,
+step-scaled errors, 3 frames, 8,000 steps):
+- **P74a, true states (diagnosis):** does the action pathway open? Bars: the robot's own forecast follows the tape
+  (actions zeroed clearly worse); P67 with true-state inputs at least +0.3.
+- **P74b, learned slots** (P38h's slots cached on the new data, branches likewise). Bars: P67 at least +0.3 at 4 steps
+  (P72b +0.18); open loop on the usual validation (interactive policy) 2.93 px or less. Then P66 if it passes.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
