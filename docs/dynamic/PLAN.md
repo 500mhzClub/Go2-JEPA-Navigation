@@ -4976,6 +4976,32 @@ explained) is a squared-error measure too.
 
 It runs after P69b, alone on the GPU (two at once ran each at about a third of solo speed).
 
+### P71. An interaction head: the response made structural (approved 23 November; set out 20:17)
+
+**Why:** six runs (P68 to P70) never gave the planner's response. On true states the model ignored actions entirely
+(P70): the action reaches every slot alike through AdaLN, starting from zero, so the loss can be met while
+ignoring it. Following DWM (arXiv 2607.18715) and SACSoN (arXiv 2306.01874), the response gets its own path.
+
+**The change** (`interaction`, `models.slot_world.interaction_response`): each non-robot slot's position step gains
+`h(geometry, action) - h(geometry, 0)`.
+- `h` is a 2-layer MLP (128 wide). Its features:
+  - the slot's position relative to the robot's slot (found by `self_flag`) over the 12 px reach, and its distance;
+  - its last step relative to the robot's;
+  - the robot's action;
+  - its own last two steps, where a kind shows.
+- At rest, the response is zero by construction: the "hold" reference.
+- The robot's own slot gets none. The last layer starts at zero, so the model starts as P68c.
+- Everything else as P68c: the robot's flag, the counterfactual term without the robot's slot, L1, 8,000 steps.
+
+**Stage 1, P71a (true states, diagnosis):** can the structure learn the response at all, with perception perfect?
+- Bar: P67 explained at least +0.3 at 4 steps with the true-state forecaster (ceiling +0.50).
+- Also checked: the robot's own forecast follows the tape (P70's did not).
+
+**Stage 2, P71b (learned slots):** bars as P68's. P67 at least +0.3 at 4 steps; open loop 2.93 px or less; then P66.
+- At 8,000 steps, to compare with P68c. 30,000 steps (as P69b) if it moves the response but falls short.
+
+The stages run one after the other, alone on the GPU, about 25 minutes in all.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

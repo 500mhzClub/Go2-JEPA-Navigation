@@ -63,6 +63,11 @@ class SlotWorldConfig:
                                   # `predict_state`), for predicting in the ground frame where the robot itself moves
     ego_steps: bool = False       # P59: with `relative`, each step is the view's step plus the robot's own action at it:
                                   # the slot's step relative to the ground (the view moves by minus the robot's step)
+    interaction: bool = False     # P71: an explicit response head. Each non-robot slot's position step gains
+                                  # h(geometry, action) - h(geometry, 0), from its position and velocity relative to the
+                                  # robot's slot (by `self_flag`), its own last two steps and the robot's action: the action
+                                  # reaches obstacles through where they are relative to the robot (DWM, SACSoN); none at rest
+    interaction_hidden: int = 128
     position_fourier: bool = False  # P49: each token also reads Fourier features of its absolute position (Q3's), so where
                                   # it is (a wall 2 px away) is readable: 2 px is 0.03 in the position's own units
 
@@ -123,6 +128,12 @@ class SlotWorldModel(nn.Module):
             nn.init.zeros_(self.state_out.weight)                     # residual: starts as a copy
             nn.init.zeros_(self.state_out.bias)
         self.place = nn.Sequential(nn.Linear(c.latent, 256), nn.GELU(), nn.Linear(256, 2))   # P40b, trained jointly
+        if c.interaction:                                            # P71: the response head, starting at no response
+            h = c.interaction_hidden
+            self.response = nn.Sequential(nn.Linear(INTERACTION_FEATURES, h), nn.GELU(), nn.Linear(h, h), nn.GELU(),
+                                          nn.Linear(h, 2))
+            nn.init.zeros_(self.response[-1].weight)
+            nn.init.zeros_(self.response[-1].bias)
         self.register_buffer('scales', math.pi*2.**torch.arange(c.frequencies), persistent=False)
 
     def position_features(self, xy, held):
@@ -187,6 +198,30 @@ def self_flag_of(positions, masses, agent, px=3.):
     return torch.zeros_like(near).scatter_(-1, best, True) & near
 
 
+INTERACTION_FEATURES, REACH_PX, STEP_PX = 11, 12., 3.
+
+
+def interaction_response(world, states, actions, flag):
+    """P71: each slot's response to the robot's action, (B, T, K, 2) px: h(features with the action) - h(features with no
+    action), zero for the robot's own slot and wherever no slot is flagged as the robot. Features per slot: its position
+    relative to the robot over the reach (2) and its distance (1); its last step relative to the robot's (2); the
+    robot's action (2); its own last two steps (4); steps over the robot's top speed."""
+    size = world.config.size
+    pos = states[..., -2:]*size                                                         # (B, T, K, 2)
+    steps, _ = steps_px(world, states)                                                  # (B, T, K, 4): last two steps
+    me = flag.float()[:, None, :, None]                                                 # (B, 1, K, 1)
+    robot = (pos*me).sum(2, keepdim=True)
+    robot_step = (steps[..., :2]*me).sum(2, keepdim=True)
+    rel = (pos-robot)/REACH_PX
+    base = torch.cat((rel, rel.norm(dim=-1, keepdim=True), (steps[..., :2]-robot_step)/STEP_PX), -1)
+    a = actions.float()[:, :, None].expand(-1, -1, pos.shape[2], -1)/STEP_PX
+    own = steps/STEP_PX
+
+    def h(act):
+        return world.response(torch.cat((base, act, own), -1))
+    return (h(a)-h(torch.zeros_like(a)))*(1-me)*flag.any(-1).float()[:, None, None, None]
+
+
 def predict_state(world, states, actions, extra=None, flag=None):
     """Raw slot states (B, T, K, D + 2) and actions (B, T, 2) to the next states at every position, residual. With
     `relative` (P42) the inputs add the last two steps in px and the position step comes out in px."""
@@ -201,6 +236,8 @@ def predict_state(world, states, actions, extra=None, flag=None):
     if world.config.self_flag:                   # P63: (B, K), 1 for the slot on the robot, the same at every frame
         x = torch.cat((x, flag.float()[:, None, :, None].expand(*x.shape[:3], 1)), -1)
     step = world.state_out(world.predictor(world.state_in(x), world.action_encoder(actions)))
+    if world.config.interaction:                 # P71: the response, in px (`relative` gives the position step in px)
+        step = torch.cat((step[..., :-2], step[..., -2:]+interaction_response(world, states, actions, flag)), -1)
     if world.config.relative:
         step = torch.cat((step[..., :-2], step[..., -2:]/world.config.size), -1)
     return states+step
