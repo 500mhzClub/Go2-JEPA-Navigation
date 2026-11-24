@@ -5180,6 +5180,38 @@ same length on every measure, and away from contact its response held to 12 step
 **Not changed:** P77 (the mixture head) stays coded and not run. It targets the other part of the gap: the response
 size at short horizons, where the JEPA sits at the L1 median.
 
+### P80 and P81 (approved 24 November 10:55, your choice after P79b)
+
+**P80, planning with P79b:** P75's test repeated, with M3 on P66's all-yielding tasks (1,000 tasks, limit 32,
+persistence 6, kinds hidden).
+- **Capability tested:** whether the better response to the planner's tapes becomes better planning past yielding
+  obstacles.
+- **Why, though P79b fails its 8-step bar** (+0.22 against +0.3): it is the best response yet at every horizon, and
+  the first positive over the planner's whole 12 steps. On the tapes without contact it is +0.29 at 8 steps (STATUS).
+  Your choice overrides the response gate.
+- **Bar, set before, as P75's:** `jepa` - `slots_cv` in success without contact above 0, with the paired 95% interval
+  excluding 0. Also reported, paired on the same tasks: against P75's P73c run, and the contacts.
+- **Length:** P75 took 1 hour 40 minutes. That is over the 45-minute default, on P75's grounds: the planning number
+  is the deliverable, and 1,000 tasks resolve about 3.5 points.
+
+**P81, P77's mixture head on P79's setting:** `interaction_modes = 3` with `action_blind`, 8,000 steps, against
+P79a (P79's setting at 8,000).
+- **Capability tested:** the response's size. P79b's slope on the tapes without contact is 0.33 at 8 steps, against
+  the kind-blind mean's 0.48.
+- **The change, one:** P77's head (PLAN, above) on P79a's setting.
+- **With `action_blind` the head also moves the robot's slot.** The robot's own step is not split into kinds: every
+  mode gives the robot's slot mode 0's response. So the probability-weighted mean is that response, and the
+  winner-takes-all rollouts all move the robot alike. Unit test, plus a GPU against CPU check on a real batch before
+  the run.
+- **Bars, set before, against P79a at the same length:**
+  - P67 at 4 steps above +0.17, and at 8 above +0.08;
+  - the slope at 8 steps above 0.17;
+  - open loop at 8 steps no worse than 1.39 px.
+  If it passes, a 30,000-step repeat (about 4.5 hours at 3 rollouts a step) comes to you before it runs.
+- **Length:** about 75 minutes. P79a's 8,000 steps took 25, and the head rolls out 3 modes a step. Equal steps are
+  needed for the comparison with P79a.
+- Runs after P80, alone on the GPU.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
