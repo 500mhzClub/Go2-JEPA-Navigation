@@ -6950,3 +6950,28 @@ P83a's setting at 30,000 steps (1 hour 32 minutes, 19:40 to 21:12), against P79b
   (0.39 against 0.03 at step 2), but the kind-averaged reference persists too.
 - On the untouched tapes, the part a planner chooses among, the response at 8 steps is +0.35, over the bar's +0.3.
   That split was defined after P79b; the bar stands as set.
+
+## P84: planning with P83b. The better response does not show in planning (24 November)
+
+P80's test repeated with P83b (1,000 all-yielding tasks, limit 32, persistence 6, kinds hidden), 21:18 to 22:58:
+
+| | Success without contact | Success counting contacts | Contacts a task |
+|---|---|---|---|
+| Truth | 86.0% | 86.0% | 0.000 |
+| `slots_cv` | 76.5% | 77.0% | 0.017 |
+| JEPA, P79b (P80) | 77.5% | 79.6% | 0.052 |
+| **JEPA, P83b** | **77.3%** | 78.8% | **0.039** |
+
+| Paired, on the same tasks | Success without contact | Contacts |
+|---|---|---|
+| **P83b - `slots_cv`** | **+0.8 [-2.8, +4.3]**, McNemar 165/157, p = 0.70 | +0.022 [+0.006, +0.039] |
+| P83b - P79b | -0.2 [-3.7, +3.2], p = 0.96 | -0.013 [-0.035, +0.008] |
+
+**Reading:**
+- **Fails M3's bar** (above `slots_cv` with the interval excluding 0), as P80 did.
+- **No progress on the planning ledger:** level with P79b. P83b's better response (+0.26 against +0.22 at 8 steps;
+  +0.35 against +0.29 on the untouched tapes) is too small a change to show in a test whose paired interval is about
+  ±3.5 points.
+- Contacts fall by a quarter from P79b's (not significant), and are still above `slots_cv`'s (significant).
+- The truth forecaster's failures here are all timeouts. The ceiling check below asks whether the test's 32-step
+  limit, rather than forecasting, is what caps it.
