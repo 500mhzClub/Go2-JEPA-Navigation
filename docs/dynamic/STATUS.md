@@ -6621,3 +6621,74 @@ obstacles), 8,000 steps, scored on the moments from frame 11, against P73a (P73'
 **The progress ledger:** against the best ever (P73c), three rungs without progress on P67 (P74b, P76, P79a), though
 P79a is at a quarter of P73c's training. The diagnosis narrows the gap to two parts: the response's size at short
 horizons (the L1 median, P77's target), and pushes under contact (new).
+
+## P79b: the action only through the head, at 30,000 steps. The best response yet at every horizon, short of the 8-step bar (24 November)
+
+P79's setting (P73's with `action_blind`: the predictor gets no action, the head moves the robot's slot and the
+obstacles), 30,000 steps, against P73c (P73's setting at 30,000). Scored on the moments from frame 11, and P67's
+1,230 moments x 32 tapes (P66's all-yielding tasks). Training took 1.5 hours, as set in PLAN.
+
+| | P73c (30k) | **P79b (30k)** | P76 (100k) | Bar |
+|---|---|---|---|---|
+| Open loop, obstacles at 1 / 4 / 8 steps | 0.39 / 0.59 / 1.03 | **0.39 / 0.57 / 0.94** | 0.37 / 0.51 / 0.81 | 1.03 or less: passes |
+| ... agent within reach, with / without actions | 2.37 / 3.49 | 2.26 / 3.44 | 1.97 / 3.35 | |
+| Robot's own slot at 1 / 4 / 8 | 0.47 / 0.50 / 0.51 | 0.50 / 0.50 / 0.53 | | |
+| P67 at 4 steps, explained / slope | +0.25 / 0.26 | **+0.31 / 0.25** | +0.19 / 0.30 | +0.25 or more: passes |
+| P67 at 8 steps | +0.13 / 0.28 | **+0.22 / 0.28** | -0.04 / 0.33 | +0.3: **fails** |
+| P67 at 12 steps | -0.03 | **+0.07 / 0.32** | -0.35 | above 0: passes |
+
+**Along the horizon** (explained, all moments):
+
+| Step | 1 | 2 | 4 | 6 | 8 | 10 | 12 |
+|---|---|---|---|---|---|---|---|
+| P73c | +0.20 | +0.26 | +0.25 | +0.19 | +0.13 | +0.06 | -0.03 |
+| **P79b** | +0.20 | +0.29 | **+0.31** | +0.27 | +0.22 | +0.16 | +0.07 |
+| Kind-blind median | +0.19 | +0.18 | +0.27 | +0.45 | +0.54 | +0.58 | +0.60 |
+
+**Split by contact** (moments where some tape brings the agent within 7 px of the obstacle), explained at 4 / 8 / 12:
+
+| | No tape touches it (78%) | Some tape touches it (22%) | Met before, kind seen (24%) |
+|---|---|---|---|
+| P73c | +0.33 / +0.28 / +0.12 | +0.09 / +0.01 / -0.12 | +0.06 at 4 |
+| P79a | +0.25 / +0.28 / +0.21 | +0.02 / -0.08 / -0.20 | |
+| **P79b** | **+0.38 / +0.38 / +0.25** | +0.17 / +0.09 / -0.04 | +0.15 / +0.01 / -0.14 |
+| Kind-blind median | +0.21 / +0.38 / +0.43 | +0.40 / +0.68 / +0.70 | +0.40 / +0.65 at 4 / 8 |
+
+**Where the error lies** (`diagnosis/response_by_contact.py`, the saved arrays, CPU). Each moment's tapes split by
+whether the tape has brought the agent into contact with the obstacle at that step or before:
+
+| P79b | Touched tapes | Their share of the true response | Of the JEPA's error | JEPA slope on them | Median reference's slope |
+|---|---|---|---|---|---|
+| 4 steps | 2% | 6% | 10% | 0.07 | 0.85 |
+| 8 steps | 4% | 23% | 30% | 0.14 | 0.73 |
+| 12 steps | 4% | 31% | 35% | 0.16 | 0.65 |
+
+- P73c is the same (slope on touched tapes 0.13 at 8): P79 changed nothing at contact.
+- **The forecast lets the robot overlap the obstacle.** At the contact steps, P79b puts the obstacle a median 5.0 px
+  from the robot (truth 6.0; P73c 5.2), and under 4 px at 31% of them (P73c 28%).
+
+**On the tapes that do not touch** (each moment's tapes re-centred over those without contact by that step). This
+split was defined after the result; the bars stand as set. It is the part a planner chooses among, since a contact
+fails the task whatever the push:
+
+| Explained (slope) at 4 / 8 / 12 | Untouched tapes |
+|---|---|
+| P73c | +0.28 (0.27) / +0.17 (0.32) / -0.01 (0.37) |
+| P76 | +0.21 (0.31) / -0.06 (0.36) / -0.47 (0.40) |
+| P79a | +0.19 (0.15) / +0.15 (0.20) / +0.02 (0.26) |
+| **P79b** | **+0.34 (0.26) / +0.29 (0.33) / +0.12 (0.39)** |
+| Kind-blind median | +0.25 (0.24) / +0.46 (0.42) / +0.53 (0.47) |
+| Kind-blind mean | +0.48 (0.36) / +0.53 (0.48) / +0.48 (0.49) |
+
+**Reading:**
+- **Fails the 8-step bar** (+0.22 against +0.3), passes the other three.
+- **Progress on the ledger,** the first since P73c: better than the best ever on every horizon of P67 and on the
+  forecast, at the same length. This ends the run of three rungs without progress (P74b, P76, P79a).
+- Routing the action only through the head was right, and training length pays on it again: P79a to P79b took the
+  response from +0.17 to +0.31 at 4 steps and +0.08 to +0.22 at 8. At 4 steps it is now above the kind-blind median
+  (+0.27), the value L1 was expected to settle on.
+- **What keeps it under the bar:**
+  1. Collisions: 4% of tapes carry a third of the error. The forecast under-predicts the push (slope 0.14) and lets
+     the robot overlap the obstacle. Those tapes fail a task anyway, so this costs P67 more than it costs planning.
+  2. On the other tapes, the response still fades after 4 steps (+0.34 to +0.12 at 12) where the references hold or
+     rise, and it is smaller than the mean reference (slope 0.33 against 0.48 at 8). P77 targets the size.
