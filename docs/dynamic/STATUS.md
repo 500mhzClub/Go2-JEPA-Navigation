@@ -6576,3 +6576,48 @@ tape touches the obstacle (78%) fall the same way (P76 +0.27 at 4, -0.45 at 12).
   the response.
 - **The next rung follows:** P79 trains the predictor without the action, so that the head carries the whole
   response (PLAN). P77 stays for the short-horizon size.
+
+## P79a: the action only through the head. Better than P73a at the same length, under the gate for 30k (24 November)
+
+P73's setting with `action_blind` (the predictor gets no action; the head moves the robot's slot and the
+obstacles), 8,000 steps, scored on the moments from frame 11, against P73a (P73's setting at 8,000):
+
+| | P73a (8k) | **P79a (8k)** | P73c (30k, best) | Bar or gate |
+|---|---|---|---|---|
+| Open loop, obstacles at 1 / 4 / 8 steps | 0.44 / 0.89 / 1.76 | **0.41 / 0.73 / 1.39** | 0.39 / 0.59 / 1.03 | 1.76 or less: passes |
+| ... agent within reach, with / without actions | 2.86 / 3.46 | 2.86 / 3.67 | 2.37 / 3.49 | |
+| Robot's own slot at 1 / 4 / 8 | 0.48 / 0.57 / 0.65 | 0.49 / 0.57 / 0.68 | 0.47 / 0.50 / 0.51 | |
+| P67 at 4 steps, explained / slope | +0.11 / 0.17 | **+0.17 / 0.14** | +0.25 / 0.26 | +0.11 or more: passes |
+| P67 at 8 steps | +0.02 / 0.17 | **+0.08 / 0.17** | +0.13 / 0.28 | +0.3: fails; gate for 30k +0.15: missed |
+| P67 at 12 steps | | -0.05 | -0.03 | above 0: fails |
+
+- **Better than P73a on every measure at the same length,** most in the forecast (1.39 against 1.76 px). The
+  robot's own slot, now moved by the head alone, is as good as before (0.68 against 0.65 px).
+- **Fails the response bars** at 8 and 12 steps, and misses the gate for a 30,000-step repeat, so that was not run.
+- **The decay is now confined to contact.** Split by whether some tape brings the robot into contact with the
+  obstacle (centres within 7 px):
+
+| Explained at 4 / 8 / 12 steps | No tape touches it (78%) | Some tape touches it (22%) |
+|---|---|---|
+| P73c | +0.33 / +0.28 / +0.12 | +0.09 / +0.01 / -0.12 |
+| P76 | +0.27 / +0.01 / -0.45 | +0.06 / -0.08 / -0.29 |
+| **P79a** | +0.25 / +0.28 / **+0.21** | +0.02 / -0.08 / -0.20 (slope 0.07 / 0.09 / 0.12) |
+| Kind-blind median | +0.21 / +0.38 / +0.43 | +0.40 / +0.68 / +0.70 |
+
+  Away from contact, P79a's response holds to 12 steps. Under contact every JEPA fails. The references do best
+  there, since a push does not depend on the kind.
+
+**Checks on P79a (diagnosis, inference only, `counterfactual_ceiling.py` with `BASE_VIEW`):**
+- `same`, the rollout rebuilt by hand, reproduces the usual one exactly (a check of the loop).
+- `held_robot`, the predictor seeing the robot held where it was last seen: no change (-0.05 at 12). The robot's
+  presence in the predictor is not the cause.
+- `additive`, the forecast as the predictor's own rollout plus the head's responses summed: no decay (+0.09 at 12),
+  but a smaller slope (0.11).
+- **The slots are intact at contact** (`slots_at_contact.py`, labels for scoring): an obstacle within 6.5 px of the
+  robot is found 95% of the time, the nearest slot a median 0.64 px away (0.34 px far from the robot). Contact is
+  12% of obstacle-frames in the data. Perception does not explain the missing pushes, and they are well
+  represented in training.
+
+**The progress ledger:** against the best ever (P73c), three rungs without progress on P67 (P74b, P76, P79a), though
+P79a is at a quarter of P73c's training. The diagnosis narrows the gap to two parts: the response's size at short
+horizons (the L1 median, P77's target), and pushes under contact (new).
