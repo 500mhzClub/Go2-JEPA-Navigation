@@ -187,6 +187,20 @@ def cv_forecaster():
     return forecast
 
 
+def marginal_forecaster(states):
+    """After P85 (the fair ceiling; the simulator, privileged): the simulator from copies of each task's state with
+    every obstacle's kind set to each of the three in turn, the positions averaged. P67's `marginal`: the best mean
+    forecast a model that cannot know the kinds can make, with perfect perception."""
+    def forecast(history, tapes):
+        outs = []
+        for kind in (world.INDIFFERENT, world.YIELDING, world.PAUSING):
+            s = states[0].take(np.arange(len(states[0].agent)))
+            s.kind[:] = kind
+            outs.append(truth_forecaster([s])(history, tapes))
+        return np.mean([o[0] for o in outs], 0), np.mean([o[1] for o in outs], 0)
+    return forecast
+
+
 def run(name, episodes, out, slots=None, world_path=None, batch=100, limit=LIMIT, diagnose=False, invariant=False,
         kinds=None):
     device = torch.device('cuda')
@@ -208,7 +222,7 @@ def run(name, episodes, out, slots=None, world_path=None, batch=100, limit=LIMIT
             if tracker:
                 tracker.observe(draw(state, bars), actions[-1])
         box = [state]
-        forecast = dict(truth=lambda: truth_forecaster([state]), cv=cv_forecaster,
+        forecast = dict(truth=lambda: truth_forecaster([state]), marginal=lambda: marginal_forecaster([state]), cv=cv_forecaster,
                         slots_cv=lambda: slots_cv_forecaster(tracker),
                         jepa=lambda: jepa_forecaster(tracker, world_path, device,
                                                      state_box=box if invariant else None))[name]()
@@ -219,6 +233,8 @@ def run(name, episodes, out, slots=None, world_path=None, batch=100, limit=LIMIT
                            all_actions=np.stack(actions, 1))
             if name == 'truth':
                 forecast = truth_forecaster([state])
+            elif name == 'marginal':
+                forecast = marginal_forecaster([state])
             box[0] = state
             if diagnose:                             # P64 D2: the selected tape against random candidates
                 chosen, best, first = plan_record(forecast, history, goal, rng)
@@ -275,7 +291,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
     r = sub.add_parser('run')
-    r.add_argument('--forecaster', required=True, choices=('truth', 'cv', 'slots_cv', 'jepa'))
+    r.add_argument('--forecaster', required=True, choices=('truth', 'marginal', 'cv', 'slots_cv', 'jepa'))
     r.add_argument('--out', required=True)
     r.add_argument('--episodes', type=int, default=1000)
     r.add_argument('--slots', default=None)

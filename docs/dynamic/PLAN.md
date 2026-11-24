@@ -5293,6 +5293,31 @@ with it (about 1 hour 40 minutes), as P76's plan set.
 - If P85b reaches +0.3 at 8 steps, P80's planning test repeats with it.
 - **Order:** P84, then P85a, then P85b, one GPU process at a time; all done by about 01:30, or 03:10 with planning.
 
+### P86. The planning test re-baselined at 48 steps (approved 24 November 23:30, your choice: review and re-baseline)
+
+**Why:** at 32 steps even the truth forecaster times out on 14% of tasks, and the planner's own settings move it by 6
+points, more than the forecasters' differences. At 48 steps truth completes 98.5% cleanly (STATUS, the planning
+test's ceiling).
+
+**The change, one:** the limit, 48 steps instead of 32. Everything else is P66's test: the same 1,000 all-yielding
+tasks and seeds, kinds hidden, the planner and its cost unchanged, persistence 6 for the slot forecasters.
+
+**What runs:**
+- On CPU, beside the GPU runs: truth; `marginal`, new: the simulator with each obstacle's kind set to each of the
+  three, averaged, the fair ceiling for a model that cannot know the kinds (unit tests); `cv` on true positions.
+- On the GPU, one at a time: `slots_cv`, then the JEPA with P83b (the best response). About 3 hours in all; done
+  about 02:45.
+
+**What it reports:**
+- the headroom (truth - `slots_cv`) and the fair headroom (`marginal` - `slots_cv`), against 32 steps' 9.5 points;
+- P83b - `slots_cv`, paired, with M3's bar (above, the 95% interval excluding 0), and the share of the fair
+  headroom it recovers; contacts beside.
+
+**Not changed:** a time term in the planner's cost. That is a second change, for later if 48 steps is not enough.
+
+**Meanwhile (no runs):** the step-back review of the late steps' response, from first principles and the
+literature, written for you before anything more is built.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
