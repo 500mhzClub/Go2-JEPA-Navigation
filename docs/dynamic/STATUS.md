@@ -6431,3 +6431,28 @@ P73a's setting (12 frames, the head, the robot's flag, the counterfactual term, 
 - **A trace of false response remains:** the actions zeroed are marginally better overall (1.00 against 1.03).
 - **The progress ledger:** the path's own measure rose rung by rung (-0.15, +0.09, +0.21, +0.25), but three rungs in a
   row (P73a, P73b, P73c) did not reach the bar. P74, the data path prepared under the step-back, runs now.
+
+## P74a: on true states the exploratory data does not open the action pathway; and a correction to P72a (24 November)
+
+P72b's setting on true states from the exploratory data (8,000 steps):
+- Open loop 1.14 px at 8 steps; the actions zeroed identical.
+- P67 with true-state inputs **0.00**. Fails both bars.
+
+**The robot's own forecast,** measured directly across 4 random tapes at step 8 (the tapes' own spread 5.46 px):
+
+| True-state run | Robot forecast spread | Obstacles |
+|---|---|---|
+| P70 (old data, errors over the positions' spread) | 0.0002 px | 0.00005 px |
+| **P72a** (old data, step-scaled errors) | **2.81 px** | 0.035 px |
+| P74a (exploratory data, step-scaled errors) | 0.054 px | 0.002 px |
+
+- **Correction.** Above I wrote that on true states "the actions are still ignored" for P72a. That was read from the
+  obstacles' scores only. **P72a's robot forecast does follow the tape, about halfway.** The step scale did open the
+  robot's action pathway on true states, but not the obstacles' response.
+- **The exploratory data's hypothesis is not supported on true states.** P74a, where the robot's next step cannot be
+  guessed from history (repeating the last action is wrong by 2.26 px), ignores the tape. The data was checked: the
+  robot's step equals its clipped action exactly.
+- **What this suggests:** across four true-state runs the action pathway opened once, partly (P72a). That looks like a
+  fragile optimisation (AdaLN-zero gates starting closed, with history an easy first fit), not something the data's
+  policy decides. Not established.
+- P74b (learned slots on the exploratory data) follows.
