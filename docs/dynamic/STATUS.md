@@ -7013,3 +7013,46 @@ No run had a contact.
 - **Proposed, awaiting your decision:** re-baseline the planning test before the next planning run. Use a 48-step
   limit; consider a time term in the cost; add the kind-blind simulator as the fair ceiling; rerun truth, `cv`,
   `slots_cv` and the best JEPA on the same tasks.
+
+## P85a: the counterfactual term at three times the weight. A little more response, a worse forecast; the late steps' aim unchanged (24 November)
+
+P83a's setting with `branch_weight` 3, 8,000 steps (25 minutes), against P83a:
+
+| | P83a (weight 1) | **P85a (weight 3)** | Bar |
+|---|---|---|---|
+| Open loop, obstacles at 1 / 4 / 8 steps | 0.41 / 0.71 / 1.31 | 0.42 / 0.76 / 1.46 | 1.39 or less: **fails** |
+| Robot's own slot at 8 | 0.69 | 0.72 | |
+| P67 at 4 / 8 / 12 | +0.24 / +0.18 / +0.05 | +0.25 / +0.21 / +0.10 | above +0.18 at 8: passes |
+| Direction at 2 / 4 / 8 / 12 | 0.56 / 0.53 / 0.43 / 0.39 | 0.55 / 0.53 / 0.46 / 0.43 | above 0.43 at 8: passes |
+| Each step's aim at 1 / 2 / 4 / 8 / 12 | 0.48 / 0.42 / 0.28 / 0.17 / 0.13 | 0.47 / 0.41 / 0.27 / 0.19 / 0.15 | |
+| Branch term, first / last 1,000 steps | 0.60 / 0.45 | 0.59 / 0.44 | |
+
+- **Fails the forecast bar,** so P85b was not run.
+- **The question P85 asked has its answer:** three times the weight leaves each later step's aim where it was (0.15
+  at step 12 against 0.13). The decay is not a matter of how much the loss asks for the response.
+
+**The additive check on P83b** (`counterfactual_ceiling.py` with `BASE_VIEW=additive`: the predictor's rollout made
+without the responses fed back, the head's responses summed on top):
+
+| P83b | P67 at 4 / 8 | Each step's aim at 1 / 2 / 4 / 8 / 12 | Each step's size at 1 / 4 / 8 / 12 |
+|---|---|---|---|
+| As run | +0.33 / +0.26 | 0.55 / 0.48 / 0.36 / 0.22 / 0.14 | 0.20 / 0.40 / 0.64 / 0.85 |
+| Additive | +0.30 / +0.25 | 0.55 / 0.51 / 0.39 / 0.23 / 0.13 | 0.20 / 0.32 / 0.48 / 0.55 |
+
+- Feeding the responses back into the predictor makes each later step's response larger (0.85 against 0.55 at step
+  12), but it is not what loses the aim: the aim decays the same way without it.
+- A split of each step's true response by the tape's state was inconclusive and is not relied on. Most of the true
+  per-step response falls on tapes I had classed as out of reach: 88% at step 1, 57% at step 8. My reach test (the
+  centres within 12 px after the step) is probably a step out of line with the simulator's own. Responses are also
+  measured about the mean over the 32 tapes, so tapes that do not react still carry minus the others' mean.
+
+**Where the iteration stands:**
+- Three failures in a row: P83b (the 8-step bar), P84 (M3) and P85a (the forecast). Under the iterate rule that
+  stops the rungs for a step back from first principles and the literature, written up before anything is built.
+- What is established:
+  - the response's direction limits P67;
+  - the counterfactual term, now working, improves the first steps;
+  - neither its weight nor training length moves the decay of each later step's aim;
+  - feeding the responses back makes the later responses too large, but does not lose the aim.
+- What is not yet known: why each later step's response is poorly aimed.
+- **The planning test** is a blunt instrument at 32 steps (above), and its re-baseline awaits your decision.
