@@ -171,6 +171,18 @@ def cache_branches(slots_path, root, split, out, policy='interactive', batch=25,
     print(f'cached the branches of {e_all} episodes to {out}', flush=True)
 
 
+def branch_robot(b, agent, not_self, flag):
+    """The slots on the robot at each branch moment, from the history's last frame (the moment t0) against the robot's
+    known position there (E, M, 2). `not_self` (P68b): every slot on the robot (empty ones park there) left out of the
+    term; `flag` (P68c): the robot's one slot, flagged in the world model's input. Until P83 this read frame 2, the
+    moment only in a 3-frame cache: in P73's 12-frame cache it was 9 frames early and found the robot in 21% of moments."""
+    at, mass = b['hist_positions'][:, :, -1].float(), b['hist_masses'][:, :, -1]
+    if not_self:
+        b['not_self'] = ((at-agent[:, :, None]).norm(dim=-1) >= SELF_PX).float()
+    if flag:
+        b['me'] = self_flag_of(at, mass, agent, SELF_PX)
+
+
 def branch_losses(world, b, idx, tapes, rollout_steps, kind='l1'):
     """P68's counterfactual term: from one history, the rollouts under two tapes, their difference against the observed
     difference, L1 by the observed difference's own spread (vector and position parts), weighted by the slot's mass in
@@ -263,11 +275,7 @@ def train(cache_path, out, overrides=None):
                                   't2', mmap=True)
             t0 = z['t0'].astype(int)
             agent = torch.from_numpy(lab['agent'][np.arange(len(t0))[:, None], t0].astype(np.float32)).to(device)
-            at = b['hist_positions'][:, :, 2].float()
-            if not cfg['branch_self']:               # P68b: every slot on the robot (empty ones park there) left out
-                b['not_self'] = ((at-agent[:, :, None]).norm(dim=-1) >= SELF_PX).float()
-            if config.self_flag:                     # P68c: the robot's one slot, flagged in the world model's input
-                b['me'] = self_flag_of(at, b['hist_masses'][:, :, 2], agent, SELF_PX)
+            branch_robot(b, agent, not cfg['branch_self'], config.self_flag)
     first, ckpt = 1, out/'checkpoint.pt'
     if ckpt.exists():                                # resume (long runs; a restart picks up where it stopped)
         c = torch.load(ckpt, map_location='cpu', weights_only=False)

@@ -6753,3 +6753,123 @@ are 0.38 / 0.33 / 0.29, and the largest is a median 0.38. The cross-entropy stay
   selected (Rupprecht et al. 2017 select at test time with an oracle or a second stage).
 - **Closed:** P77's mixture is not repeated at 30,000 steps. The response's size is left to training length (P82).
 - **The progress ledger:** one rung without progress since the best ever (P79b).
+
+## P82: P79 at 100,000 steps. The best forecast yet, the response no better than P79b's (24 November)
+
+P79b's setting (`action_blind`) trained to 100,000 steps instead of 30,000; the same seed and data order. Training took
+4 hours 56 minutes (13:43 to 18:39), as set in PLAN. Scored as P79b.
+
+| | P79b (30k) | **P82 (100k)** | P76 (100k, without `action_blind`) | Bar |
+|---|---|---|---|---|
+| Open loop, obstacles at 1 / 4 / 8 steps | 0.39 / 0.57 / 0.94 | **0.37 / 0.50 / 0.77** | 0.37 / 0.51 / 0.81 | 0.94 or less: passes |
+| ... agent within reach, with / without actions | 2.26 / 3.44 | 2.02 / 3.40 | 1.97 / 3.35 | |
+| Robot's own slot at 1 / 4 / 8 | 0.50 / 0.50 / 0.53 | 0.49 / 0.48 / 0.50 | | |
+| P67 at 4 steps, explained / slope | +0.31 / 0.25 | **+0.35 / 0.33** | +0.19 / 0.30 | +0.31 or more: passes |
+| P67 at 8 steps | +0.22 / 0.28 | +0.21 / 0.38 | -0.04 / 0.33 | +0.3: **fails** |
+| P67 at 12 steps | +0.07 / 0.32 | -0.05 / 0.39 | -0.35 | above 0: **fails** |
+
+**Along the horizon** (explained, all moments):
+
+| Step | 1 | 2 | 4 | 6 | 8 | 10 | 12 |
+|---|---|---|---|---|---|---|---|
+| P79b | +0.20 | +0.29 | +0.31 | +0.27 | +0.22 | +0.16 | +0.07 |
+| **P82** | **+0.24** | **+0.33** | **+0.35** | **+0.30** | +0.21 | +0.10 | -0.05 |
+| Kind-blind median | +0.19 | +0.18 | +0.27 | +0.45 | +0.54 | +0.58 | +0.60 |
+
+**By contact** (`diagnosis/response_by_contact.py`):
+
+| | Untouched tapes, explained (slope) at 4 / 8 / 12 | Touched tapes: slope at 4 / 8 / 12 | Their share of the error |
+|---|---|---|---|
+| P79b | +0.34 (0.26) / +0.29 (0.33) / +0.12 (0.39) | 0.07 / 0.14 / 0.16 | 10% / 30% / 35% |
+| **P82** | +0.38 (0.34) / +0.26 (0.41) / -0.05 (0.46) | 0.19 / 0.24 / 0.24 | 10% / 27% / 31% |
+
+**Direction and size** (`diagnosis/response_size_direction.py`, new, the saved arrays, CPU). P67's explained splits
+exactly into the response's direction, rho (the correlation of the forecast's response with the truth's, pooled), and
+its size, a (its spread against the truth's): explained = 2 rho a - a^2, and slope = rho a. For a given direction the
+best explained is rho^2, reached at a = rho; beyond that, more response costs.
+
+| All moments, at 2 / 4 / 8 / 12 steps | Direction rho | Size a | Ceiling rho^2 |
+|---|---|---|---|
+| P73c (30k) | 0.51 / 0.50 / 0.43 / 0.38 | 0.45 / 0.52 / 0.65 / 0.80 | 0.26 / 0.25 / 0.18 / 0.15 |
+| P76 (100k) | 0.48 / 0.47 / 0.39 / 0.33 | 0.50 / 0.64 / 0.83 / 1.01 | 0.23 / 0.22 / 0.15 / 0.11 |
+| P79b (30k) | 0.60 / 0.57 / 0.48 / 0.42 | 0.33 / 0.43 / 0.59 / 0.76 | 0.36 / 0.33 / 0.23 / 0.18 |
+| **P82 (100k)** | **0.60 / 0.59 / 0.51 / 0.43** | 0.43 / 0.55 / 0.73 / 0.91 | 0.36 / 0.35 / 0.26 / 0.18 |
+| Kind-blind median | 0.43 / 0.52 / 0.74 / 0.78 | 0.36 / 0.53 / 0.68 / 0.68 | 0.18 / 0.27 / 0.55 / 0.61 |
+| Kind-blind mean | 0.77 / 0.73 / 0.77 / 0.74 | 0.38 / 0.53 / 0.66 / 0.67 | 0.59 / 0.54 / 0.59 / 0.55 |
+
+The response added at each step (each tape's step-to-step change, about the moment's mean), its direction:
+
+| Step | 1 | 2 | 4 | 8 | 12 |
+|---|---|---|---|---|---|
+| P76 | 0.43 | 0.38 | 0.29 | 0.19 | 0.12 |
+| P79b | 0.51 | 0.44 | 0.32 | 0.20 | 0.13 |
+| **P82** | 0.54 | 0.46 | 0.36 | 0.25 | 0.15 |
+| Kind-blind mean | 0.85 | 0.82 | 0.77 | 0.77 | 0.76 |
+
+and its size, P82 against the truth's: 0.32, 0.41, 0.52, 0.75, 1.00 (the mean reference 0.35, 0.39, 0.57, 0.57, 0.52).
+
+**Reading:**
+- **Fails the 8- and 12-step bars,** passes the 4-step bar and the forecast. The forecast is the best yet (0.77 px at
+  8 steps; P76 0.81), and so is the response at 1 to 6 steps.
+- **No progress on the ledger:** +0.21 at 8 steps against P79b's +0.22. With P81, two rungs without progress since
+  the best ever: the ledger's stop. The reassessment follows.
+- **P78's diagnosis mostly holds:** under P79, 100,000 steps cost the response far less than without it (from 30k:
+  -0.01 at 8 steps and -0.12 at 12, against P76's -0.17 and -0.32), and they help it up to 6 steps.
+- **The direction is the limit, not the size.** Training length grew the size (0.59 to 0.73 at 8 steps) past the
+  direction (0.48 to 0.51), so the response now overshoots. +0.3 at 8 steps needs a direction of at least 0.55 even
+  at the best size. The kind-blind references point the right way (0.74 to 0.77), so the obstacle's hidden kind is
+  not what limits.
+- **The direction is lost along the rollout:** each later step adds a larger and worse-aimed response (0.54 at step
+  1 to 0.15 at 12), where the mean reference holds 0.76 to 0.85 throughout. Even at step 1 the JEPA is well short of
+  the mean reference.
+
+## Reassessment after two rungs without progress: the counterfactual term has been off since P73 (24 November)
+
+**Why I looked:** under `action_blind` the training log's branch term (the counterfactual term, P68) stayed flat at
+about 0.70 for all 100,000 steps, against a fall to 0.36 for P76. A term that does not move is either unlearnable or
+not training.
+
+**What I found, a bug:**
+- The trainer finds the robot's slot in the branch cache at history frame 2. That was written at P68, when the cache
+  held 3 frames and frame 2 was the moment.
+- P73's 12-frame cache puts the moment at frame 11, so frame 2 is 9 frames early. The robot's slot there is compared
+  with where the robot is at the moment.
+- Measured on the training cache (`p38h_hard_train_branches_h12.npz`):
+
+| | Frame 2 (as run, P73a to P82) | The moment (frame 11) |
+|---|---|---|
+| Robot flagged | 21% of moments | 100% |
+| The same slots flagged as at the moment | 8% | |
+| Nearest slot to the robot, median | 6.16 px | 0.43 px |
+| Slots kept by `not_self` (the robot's slot and the empty slots parked on it left out) | 95% | 65% |
+
+**What it did:**
+- **Under `action_blind` (P79a, P79b, P81, P82):** with no slot flagged, the head's gate is 0 and the predictor sees
+  no action. The two branches' rollouts are then identical and the term gives no gradient. That was 79% of branch
+  samples; in the rest the flag was mostly on the wrong slot. So P79's response was learned from the factual data
+  alone, and the flat 0.70 is the term not training.
+- **With the predictor's action path (P73a to P73c, P76):** `not_self` kept the robot's own slot and the empty
+  slots parked on it. The term again taught mainly the robot's own motion, P68's failure, and it could only fit that
+  through the predictor's action path. That fits P78's finding that P76's response was harmed by that path.
+- **P81's reading** (the mixture's blend trained only by the branch term) was under the same bug, so the mixture's
+  closure is less certain than its section says.
+- **Not affected:** P72 and before, and P74b (3-frame caches), the scoring (P67 and the open loop flag the robot at the last
+  frame) and the planner (`eval.slot_planning` flags it at the last frame).
+
+**The fix:**
+- `world_cached.branch_robot` reads the history's last frame. A unit test fails on the old reading and passes on the
+  new; the two affected test files pass (56). The two old diagnosis scripts that read frame 2 now read the last frame.
+- GPU against CPU on the branch term, real 12-frame branches, P79's setting (`diagnosis/branch_device_check.py`, new):
+  - the robot is flagged in 99% of moments, and `not_self` keeps 64% of slots;
+  - the loss is equal to 6e-8;
+  - gradients are within 4.8e-4 (relative), against 2.6e-4 between two CPU runs differing only in thread order. So
+    this is float32 rounding in the difference of two rollouts, not a device fault;
+  - the head gets a gradient from the term.
+
+**What it means:**
+- Every 12-frame result so far was measured without the counterfactual term that P68 to P72 built to teach the
+  response. The best response yet (P79b) came from the factual data alone.
+- The direction is what limits (P82), and the counterfactual term trains exactly that: the difference two action
+  tapes make from one history, against the observed difference.
+- The next rung is therefore P79's setting with the term working (P83 in PLAN), not a new mechanism. It awaits your
+  decision under the ledger rule.

@@ -5241,6 +5241,27 @@ P79a (P79's setting at 8,000).
 The untouched-tape and contact splits are reported beside. If it passes the 8-step bar, P80's planning test repeats
 with it (about 1 hour 40 minutes), as P76's plan set.
 
+### P83. P79 with the counterfactual term working (set out 24 November 19:00, after the reassessment; awaits your decision)
+
+**Capability tested:** the response's direction, from the counterfactual term with the robot found at the moment.
+
+**Why:**
+- P82 failed and is the second rung without progress since P79b, so the ledger rule stops the iteration.
+- The reassessment (STATUS) found the limit is the response's direction, not its size.
+- It also found that the counterfactual term, which trains exactly that, has given no gradient in 79% of samples
+  under `action_blind` since P73. The trainer found the robot at history frame 2, 9 frames before the moment.
+
+**The change, one:** `world_cached.branch_robot` reads the history's last frame. P79's setting otherwise.
+- The unit test and the GPU-against-CPU check on the branch term were done at 18:45 (STATUS).
+
+**Rungs, as P79a and P79b:**
+- **P83a: 8,000 steps (about 41 minutes), against P79a.** Bars: P67 at 8 steps above P79a's +0.08, with the direction
+  above P79a's 0.33; open loop at 8 steps no worse than P79a's 1.39 px. The branch term should now fall in training.
+- **P83b: 30,000 steps (about 1.5 hours), only if P83a passes, against P79b.** P82's bars: P67 at 8 steps at least
+  +0.3, at 12 steps above 0, at 4 steps no worse than +0.31; open loop at 8 steps no worse than 0.94 px.
+- If P83b reaches +0.3 at 8 steps, P80's planning test repeats with it (about 1 hour 40 minutes).
+- Reported beside each: direction and size at 2 / 4 / 8 / 12 steps, the per-step direction, and the contact splits.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

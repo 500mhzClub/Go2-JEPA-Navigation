@@ -793,6 +793,22 @@ def test_ego_steps_are_zero_for_a_static_object_under_ego_motion():
     assert torch.allclose(d[0, 2, 0], torch.zeros(4), atol=1e-5) and torch.allclose(d[0, 1, 0, :2], torch.zeros(2), atol=1e-5)
 
 
+def test_branch_robot_reads_the_moment_not_an_early_frame():
+    """P83: with a 12-frame history the robot's slot is found at the last frame (the moment), not at frame 2."""
+    from go2nav.training.world_cached import branch_robot
+    agent = torch.tensor([[[40., 30.]]])                                         # (E, M, 2): the robot at the moment
+    walk = torch.linspace(0., 22., 12)                                             # the robot walked 22 px over the history
+    positions = torch.zeros(1, 1, 12, 3, 2)
+    positions[0, 0, :, 0] = torch.stack((18.+walk, torch.full_like(walk, 30.)), -1)  # slot 0 follows the robot
+    positions[0, 0, :, 1] = torch.tensor([10., 10.])                               # an obstacle
+    positions[0, 0, :, 2] = torch.tensor([22., 30.])                               # an empty slot parked where the robot was
+    masses = torch.tensor([1., 1., .1]).expand(1, 1, 12, 3).clone()
+    b = dict(hist_positions=positions, hist_masses=masses)
+    branch_robot(b, agent, True, True)
+    assert b['me'].tolist() == [[[True, False, False]]]
+    assert b['not_self'].tolist() == [[[0., 1., 1.]]]
+
+
 def test_the_ground_frame_holds_static_things_still_and_the_rollout_runs():
     from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, slot_state
     from go2nav.training.world_cached import ground_frame, ground_losses, ground_rollout
