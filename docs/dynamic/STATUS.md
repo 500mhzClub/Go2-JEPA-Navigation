@@ -6722,3 +6722,34 @@ took 1 hour 40 minutes, as set in PLAN.
   yield enough. A planner diagnosis of these contacts (whether the forecast missed the obstacle, under-predicted the
   flight, or let the robot overlap it as at P79b's collisions) is the next measurement for planning.
 - P81 (the mixture head on P79's setting, 8,000 steps) started at 12:59, as set.
+
+## P81: P77's mixture head on P79's setting fails every bar; the mixture is closed (24 November)
+
+`interaction_modes = 3` with `action_blind` (the robot's own step kept out of the kinds), 8,000 steps (41 minutes),
+against P79a (P79's setting at 8,000):
+
+| | P79a (8k) | **P81 (8k, mixture)** | Bar |
+|---|---|---|---|
+| Open loop, obstacles at 1 / 4 / 8 steps | 0.41 / 0.73 / 1.39 | 0.43 / 0.87 / 1.69 | 1.39 or less: fails |
+| ... actions zeroed, at 8 | 1.37 | 1.57 | |
+| ... agent within reach, with / without actions | 2.86 / 3.67 | 3.45 / 3.81 | |
+| Robot's own slot at 1 / 4 / 8 | 0.49 / 0.57 / 0.68 | 0.49 / 0.56 / 0.68 | |
+| P67 at 4 steps, explained / slope | +0.17 / 0.14 | +0.09 / 0.13 | above +0.17: fails |
+| P67 at 8 steps | +0.08 / 0.17 | -0.05 / 0.13 | above +0.08, slope above 0.17: fails |
+| P67 at 12 steps | -0.05 | -0.21 | |
+| Untouched tapes at 4 / 8 / 12 | +0.19 / +0.15 / +0.02 | +0.13 / +0.02 / -0.18 | |
+
+**A mid-run look** (step 5,000; 283 obstacle slots within 12 px of the robot, validation, CPU): the modes did split.
+Their median responses are 0.97, 0.21 and 0.29 px: one flees, two barely move. But their probabilities near the robot
+are 0.38 / 0.33 / 0.29, and the largest is a median 0.38. The cross-entropy stayed at ln 3 all run.
+
+**Reading:**
+- **Fails all four bars,** and the forecast is better with the actions zeroed (1.57 against 1.69 px): the response
+  now costs accuracy.
+- **Why, plausibly:** winner-takes-all trains each mode, and the predictor beside it, as if the right mode were
+  known. The probabilities see only a slot's geometry and last two steps, so they cannot tell the kinds apart. The
+  forecast then uses a blend of the modes, which only the branch term trains, and the modes split the data three
+  ways at 8,000 steps. This is the known weakness of multiple-hypothesis training when the hypotheses cannot be
+  selected (Rupprecht et al. 2017 select at test time with an oracle or a second stage).
+- **Closed:** P77's mixture is not repeated at 30,000 steps. The response's size is left to training length (P82).
+- **The progress ledger:** one rung without progress since the best ever (P79b).

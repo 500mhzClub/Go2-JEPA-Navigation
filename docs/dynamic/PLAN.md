@@ -5216,6 +5216,31 @@ P79a (P79's setting at 8,000).
   ran at 1.4 s a step on a shared GPU. Alone, expect about half, so the run may take up to 1.5 hours. That is still
   over the 45-minute default on the grounds above.
 
+### P82. P79 at 100,000 steps (set out 24 November 13:50, after P81, under the iterate rule)
+
+**Capability tested:** the response's size and its hold over the planner's horizon, from training length alone.
+
+**Why:**
+- P81 failed and the mixture is closed (STATUS).
+- Training length has been the most reliable lever under P79. Going from 8,000 to 30,000 steps took P67 at 8 steps
+  from +0.08 to +0.22 and its slope from 0.17 to 0.28.
+- P76 (100,000 steps) hurt the response only through the predictor's own action path (P78), which P79 removes. So
+  this run also tests that diagnosis: under P79, longer training should stop hurting the response.
+
+**The change, one:** 100,000 steps instead of 30,000; P79b's setting otherwise. Resumable from checkpoints every
+5,000 steps.
+- No code change on its path since P79b. GPU against CPU on a real batch for P79's loss, 13:48: losses equal to 1e-6,
+  gradients to 1.5e-6.
+
+**Length:** about 5 hours (P79b's 30,000 steps took 1.5). That is over the 45-minute default, on P76's grounds.
+
+**Bars, set before:**
+- P67 at 8 steps at least +0.3, and at 12 steps above 0;
+- at 4 steps no worse than P79b's +0.31;
+- open loop at 8 steps no worse than P79b's 0.94 px.
+The untouched-tape and contact splits are reported beside. If it passes the 8-step bar, P80's planning test repeats
+with it (about 1 hour 40 minutes), as P76's plan set.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
