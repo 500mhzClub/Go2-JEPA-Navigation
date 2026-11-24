@@ -6407,3 +6407,27 @@ All scored on the moments from frame 11, where a 12-frame history exists; P72b r
   still not predicted (-0.13). The latent does not carry the kind in a form the head uses. More likely it gives the
   head a noisy signal to fit instead of the geometry.
 - **P73c** (the chain's pick by P67): P73a at 30,000 steps, running.
+
+## P73c: 30,000 steps with a 12-frame history give the best forecast and response yet, short of the bar (24 November, overnight)
+
+P73a's setting (12 frames, the head, the robot's flag, the counterfactual term, L1, step-scaled errors), trained
+30,000 steps, scored on the moments from frame 11:
+
+| | P72b (3 frames, 8k) | P73a (12, 8k) | **P73c (12, 30k)** | cv | Ceiling | Bar |
+|---|---|---|---|---|---|---|
+| Open loop, obstacles at 1 / 4 / 8 steps | 0.45 / 1.01 / 2.09 | 0.44 / 0.89 / 1.76 | **0.39 / 0.59 / 1.03** | 3.40 at 8 | | passes |
+| ... actions zeroed, at 8 | 2.17 | 1.76 | 1.00 | | | |
+| ... agent within reach, with / without actions | 2.99 / 3.79 | 2.86 / 3.46 | **2.37 / 3.49** | 5.90 | | |
+| P67 explained / slope at 4 steps | +0.18 / 0.16 | +0.11 / 0.17 | **+0.25 / 0.26** | 0 | +0.50 | +0.3: fails |
+| ... not yet met / met before | +0.23 / +0.01 | +0.17 / -0.11 | **+0.30** / +0.06 | | +0.48 / +0.58 | |
+| P67 at 8 steps, explained / slope | +0.12 / 0.22 | +0.02 / 0.17 | +0.13 / 0.28 | | +0.58 | |
+
+- **The best learned-slot forecast by far:** 1.03 px at 8 steps, a third of constant velocity's. Near the agent, the
+  actions are worth 1.1 px.
+- **The best reading yet on the planner's response,** half the kind-blind ceiling. For obstacles not yet met it
+  reaches the bar (+0.30), but overall it falls short (+0.25), so P66 was not run, as set.
+- **Obstacles met before are still not predicted** (+0.06 against +0.58). The longer history does not carry the kind
+  into the response.
+- **A trace of false response remains:** the actions zeroed are marginally better overall (1.00 against 1.03).
+- **The progress ledger:** the path's own measure rose rung by rung (-0.15, +0.09, +0.21, +0.25), but three rungs in a
+  row (P73a, P73b, P73c) did not reach the bar. P74, the data path prepared under the step-back, runs now.
