@@ -243,6 +243,8 @@ def interaction_response(world, states, actions, flag, latent=None):
     if not modes:
         return (h(a)-h(torch.zeros_like(a)))*gate
     r = (h(a)-h(torch.zeros_like(a))).unflatten(-1, (modes, 2))*gate[..., None]          # (B, T, K, M, 2)
+    if world.config.action_blind:                # P81: the robot's own step is not split into kinds: mode 0 for all
+        r = torch.where(me[..., None] > 0, r[..., :1, :].expand_as(r), r)
     logits = world.mode_logits(torch.cat((base, own), -1))                               # (B, T, K, M)
     world.last_mode_logits = logits
     mode = getattr(world, 'mode', None)

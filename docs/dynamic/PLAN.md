@@ -5211,6 +5211,10 @@ P79a (P79's setting at 8,000).
 - **Length:** about 75 minutes. P79a's 8,000 steps took 25, and the head rolls out 3 modes a step. Equal steps are
   needed for the comparison with P79a.
 - Runs after P80, alone on the GPU.
+- **Checks done (11:30):** unit test (the robot's slot alike in every mode; fails without the change); GPU against
+  CPU on a real training batch (losses equal to 1e-6, gradients to 9.4e-7); a 250-step smoke run beside P80. The smoke
+  ran at 1.4 s a step on a shared GPU. Alone, expect about half, so the run may take up to 1.5 hours. That is still
+  over the 45-minute default on the grounds above.
 
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 

@@ -94,6 +94,27 @@ def test_mixture_expected_response_is_the_probability_weighted_mean():
     assert torch.stack(each)[:, :, :, 0].abs().max() == 0                                  # never on the robot
 
 
+def test_mixture_with_action_blind_moves_the_robot_alike_in_every_mode():
+    torch.manual_seed(0)
+    config = SlotWorldConfig(slot_dim=8, slots=4, raw_slots=True, loss='l1', relative=True, position_fourier=True,
+                             self_flag=True, interaction=True, slot_identity=True, interaction_modes=3, action_blind=True)
+    world = SlotWorldModel(config)
+    torch.nn.init.normal_(world.response[-1].weight)
+    torch.nn.init.normal_(world.mode_logits[-1].weight)
+    states, actions, flag = inputs()
+    each = []
+    for m in range(3):
+        world.mode = m
+        each.append(interaction_response(world, states, actions, flag))
+    world.mode = None
+    expected = interaction_response(world, states, actions, flag)
+    each = torch.stack(each)
+    assert each[:, :, :, 0].abs().max() > 0                                                # the head moves the robot
+    assert torch.allclose(each[0, :, :, 0], each[1, :, :, 0]) and torch.allclose(each[0, :, :, 0], each[2, :, :, 0])
+    assert torch.allclose(expected[:, :, 0], each[0, :, :, 0], atol=1e-6)
+    assert not torch.allclose(each[0, :, :, 1:], each[1, :, :, 1:])                         # obstacles still split
+
+
 def test_mixture_losses_train_the_modes_and_their_probabilities():
     from go2nav.models.slot_world import mixture_world_losses
     world = mixture()
