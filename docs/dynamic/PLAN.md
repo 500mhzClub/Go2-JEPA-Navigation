@@ -5241,7 +5241,7 @@ P79a (P79's setting at 8,000).
 The untouched-tape and contact splits are reported beside. If it passes the 8-step bar, P80's planning test repeats
 with it (about 1 hour 40 minutes), as P76's plan set.
 
-### P83. P79 with the counterfactual term working (set out 24 November 19:00, after the reassessment; awaits your decision)
+### P83. P79 with the counterfactual term working (set out 24 November 19:00, after the reassessment; approved 19:14, your choice: P83a, then P83b)
 
 **Capability tested:** the response's direction, from the counterfactual term with the robot found at the moment.
 
