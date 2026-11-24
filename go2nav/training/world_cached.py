@@ -29,8 +29,8 @@ import torch
 from go2nav.data import reactive_balls as data
 from go2nav.eval import slot_bench as sb
 from go2nav.eval.slot_forecasts import carried
-from go2nav.models.slot_world import (SlotWorldConfig, SlotWorldModel, predict_state, raw_world_losses, rollout_state,
-                                     self_flag_of, slot_state)
+from go2nav.models.slot_world import (SlotWorldConfig, SlotWorldModel, mixture_world_losses, predict_state,
+                                     raw_world_losses, rollout_state, self_flag_of, slot_state)
 from go2nav.training.balls import schedule
 
 SELF_PX = 3.               # P63: a slot within this of the robot's own known position is the robot's
@@ -291,8 +291,9 @@ def train(cache_path, out, overrides=None):
                     flag = None if me is None else me[e, s+config.history-1]
                     if cfg['head_squared']:                  # P71c: the base by L1 with the head fixed
                         world.train_part = 'base'
-                    terms = raw_world_losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t],
-                                             a[e[:, None], t[:, :-1]], cfg['rollout'], flag)
+                    losses = mixture_world_losses if config.interaction_modes else raw_world_losses   # P77
+                    terms = losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t],
+                                   a[e[:, None], t[:, :-1]], cfg['rollout'], flag)
             if b is not None:
                 be = torch.randint(0, b_e, (cfg['batch'],), generator=g, device=device)
                 bm = torch.randint(0, b_m, (cfg['batch'],), generator=g, device=device)
@@ -324,7 +325,7 @@ def train(cache_path, out, overrides=None):
             if step % 250 == 0:
                 log.write(json.dumps(dict(step=step, pred=round(float(terms['pred']), 5),
                                           rollout=round(float(terms['rollout']), 5),
-                                          **{k: round(float(terms[k]), 5) for k in ('branch', 'head_pred', 'head_branch')
+                                          **{k: round(float(terms[k]), 5) for k in ('branch', 'head_pred', 'head_branch', 'modes')
                                              if k in terms}))+'\n')
                 log.flush()
             if step % cfg.get('checkpoint_every', 5000) == 0 and step < cfg['steps']:

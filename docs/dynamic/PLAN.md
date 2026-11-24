@@ -5112,6 +5112,24 @@ step-scaled errors, 3 frames, 8,000 steps):
 **Meanwhile, coded but not run:** the mixture response head. One response per hypothesised kind, with learned
 probabilities, so the loss cannot settle on the median "no response". For the morning.
 
+### P77. A mixture response head (coded 01:06 on 24 November; not run, for your approval)
+
+**Why:** with hidden kinds the response is multi-modal: flee, stop, or carry on. L1 learns the median, which is
+"no response" (P71a). The kind-blind ceiling (+0.50) is the probability-weighted mean.
+
+**The change** (`interaction_modes`, `mixture_world_losses`):
+- The head gives M = 3 responses per slot, each `h_m(geometry, action) - h_m(geometry, 0)`, and M probabilities from
+  the slot's geometry and own steps.
+- **Training, winner-takes-all** (multiple hypotheses, Rupprecht et al. 2017): each mode is rolled out with every
+  slot holding it through the window, as a kind holds. Each slot counts its best mode's error (L1, step-scaled), and
+  the probabilities learn which mode won (cross-entropy at the history's frames, weight 0.1, off the robot's slot).
+- **Forecasts and planning** use the probability-weighted response.
+- Unit tests: the expected response is the weighted mean; the modes and the probabilities both get gradients; never
+  on the robot's slot.
+
+**Proposed run:** on P73c's setting (12 frames), 8,000 steps first, then 30,000 if it moves. Bars as P73's (P67 at
+least +0.3; open loop no worse on the same moments). It costs about 3 times the compute a step (3 rollouts).
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

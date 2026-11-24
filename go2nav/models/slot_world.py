@@ -68,6 +68,10 @@ class SlotWorldConfig:
                                   # robot's slot (by `self_flag`), its own last two steps and the robot's action: the action
                                   # reaches obstacles through where they are relative to the robot (DWM, SACSoN); none at rest
     interaction_hidden: int = 128
+    interaction_modes: int = 0    # P77 (coded 24 Nov): M > 0 gives the head M responses, one per hypothesised kind, and M
+                                  # probabilities from the slot's geometry and own steps. Trained winner-takes-all per slot
+                                  # (`mixture_world_losses`), so L1 cannot settle on the median "no response"; forecasts
+                                  # take the probability-weighted response (`world.mode` None), or one mode (an int)
     interaction_memory: bool = False  # P73: the head also reads each slot's latent from the predictor, which has attended
                                   # over the whole history (with `history` 12, what the slot did when it last met the robot)
     step_scale: bool = False      # P72: position errors over the spread of one step's motion (about 1.2 px), not of
@@ -135,9 +139,13 @@ class SlotWorldModel(nn.Module):
         if c.interaction:                                            # P71: the response head, starting at no response
             h = c.interaction_hidden
             self.response = nn.Sequential(nn.Linear(INTERACTION_FEATURES+(c.latent if c.interaction_memory else 0), h),
-                                          nn.GELU(), nn.Linear(h, h), nn.GELU(), nn.Linear(h, 2))
+                                          nn.GELU(), nn.Linear(h, h), nn.GELU(), nn.Linear(h, 2*max(1, c.interaction_modes)))
             nn.init.zeros_(self.response[-1].weight)
             nn.init.zeros_(self.response[-1].bias)
+            if c.interaction_modes:                                   # P77: the modes' probabilities, uniform at first
+                self.mode_logits = nn.Sequential(nn.Linear(INTERACTION_FEATURES-2, h), nn.GELU(), nn.Linear(h, c.interaction_modes))
+                nn.init.zeros_(self.mode_logits[-1].weight)
+                nn.init.zeros_(self.mode_logits[-1].bias)
         self.register_buffer('scales', math.pi*2.**torch.arange(c.frequencies), persistent=False)
 
     def position_features(self, xy, held):
@@ -225,7 +233,17 @@ def interaction_response(world, states, actions, flag, latent=None):
 
     def h(act):
         return world.response(torch.cat((base, act, own)+memory, -1))
-    return (h(a)-h(torch.zeros_like(a)))*(1-me)*flag.any(-1).float()[:, None, None, None]
+    gate = (1-me)*flag.any(-1).float()[:, None, None, None]
+    modes = world.config.interaction_modes
+    if not modes:
+        return (h(a)-h(torch.zeros_like(a)))*gate
+    r = (h(a)-h(torch.zeros_like(a))).unflatten(-1, (modes, 2))*gate[..., None]          # (B, T, K, M, 2)
+    logits = world.mode_logits(torch.cat((base, own), -1))                               # (B, T, K, M)
+    world.last_mode_logits = logits
+    mode = getattr(world, 'mode', None)
+    if mode is None:                             # P77: the expected response, for forecasts and planning
+        return (logits.softmax(-1)[..., None]*r).sum(-2)
+    return r[..., mode, :]
 
 
 def predict_state(world, states, actions, extra=None, flag=None):
@@ -296,6 +314,50 @@ def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag
     terms = dict(pred=error(pred, target[:, 1:n+1], w[:, 1:n+1]),
                  rollout=error(rolled, target[:, n:n+rollout_steps], w[:, n:n+rollout_steps]))
     terms['world'] = terms['pred']+terms['rollout']
+    return terms
+
+
+def mixture_world_losses(world, slots, positions, mass, actions, rollout_steps, flag=None):
+    """P77: `raw_world_losses` winner-takes-all over the head's modes (Rupprecht et al. 2017, multiple hypotheses).
+    Each mode is rolled out with every slot taking it throughout the window (a kind holds), each slot's error over the
+    window is read per mode, and the slot counts its best mode's error. The modes' probabilities learn which mode won
+    (cross-entropy at the history's frames), off the robot's own slot."""
+    n, d, modes = world.config.history, world.config.slot_dim, world.config.interaction_modes
+    s = slot_state(world, slots, positions)
+    target, w = s.detach(), mass.detach()
+    spread_v = target[..., :d].var()+1e-8
+    spread_p = target[..., d:].var()+1e-8
+    if world.config.step_scale:
+        moved = target[:, 1:, :, d:]-target[:, :-1, :, d:]
+        keep = (w[:, 1:] > 0) & (w[:, :-1] > 0)
+        spread_p = moved[keep].var()+1e-8 if keep.any() else spread_p
+
+    def per_slot(a, b, m):                          # (B, T, K) errors to (B, K), mass-weighted over the window
+        e = (a[..., :d]-b[..., :d]).abs().mean(-1)/spread_v.sqrt()+(a[..., d:]-b[..., d:]).abs().mean(-1)/spread_p.sqrt()
+        return (e*m).sum(1)/(m.sum(1)+1e-8)
+
+    errors = []
+    for mode in range(modes):
+        world.mode = mode
+        pred = predict_state(world, s[:, :n], actions[:, :n], flag=flag)
+        rolled = rollout_state(world, s[:, :n], actions, rollout_steps, flag=flag)
+        errors.append(torch.stack((per_slot(pred, target[:, 1:n+1], w[:, 1:n+1]),
+                                   per_slot(rolled, target[:, n:n+rollout_steps], w[:, n:n+rollout_steps])), -1))
+    world.mode = None
+    errors = torch.stack(errors, -2)                                                     # (B, K, M, 2)
+    total = errors.sum(-1)
+    best = total.argmin(-1)                                                              # (B, K)
+    chosen = errors.gather(-2, best[..., None, None].expand(-1, -1, 1, 2)).squeeze(-2)   # (B, K, 2)
+    slot_w = w.sum(1)
+    terms = dict(pred=(chosen[..., 0]*slot_w).sum()/(slot_w.sum()+1e-8),
+                 rollout=(chosen[..., 1]*slot_w).sum()/(slot_w.sum()+1e-8))
+    interaction_response(world, s[:, :n], actions[:, :n], flag)                          # the history's logits
+    logits = world.last_mode_logits                                                      # (B, n, K, M)
+    off = (~flag).float() if flag is not None else torch.ones_like(best, dtype=torch.float)
+    ce = nn.functional.cross_entropy(logits.flatten(0, 2), best[:, None].expand(-1, n, -1).flatten(), reduction='none')
+    cw = (off[:, None]*(w[:, :n] > 0).float()).flatten()
+    terms['modes'] = (ce*cw).sum()/(cw.sum()+1e-8)
+    terms['world'] = terms['pred']+terms['rollout']+.1*terms['modes']
     return terms
 
 
