@@ -6456,3 +6456,20 @@ P72b's setting on true states from the exploratory data (8,000 steps):
   fragile optimisation (AdaLN-zero gates starting closed, with history an easy first fit), not something the data's
   policy decides. Not established.
 - P74b (learned slots on the exploratory data) follows.
+
+## P74b: the exploratory data changes neither forecast nor response on learned slots (24 November)
+
+P72b's setting on P38h's slots cached on the exploratory data, scored on the usual validation set (interactive
+policy):
+
+| | P72b (interactive data) | **P74b** (exploratory data) | Bar |
+|---|---|---|---|
+| Open loop, obstacles at 8 steps | 2.10 px | 2.05 | 2.93 or less: passes |
+| ... agent within reach, with / without actions | 3.08 / 3.95 | 3.04 / 3.95 | |
+| P67 explained / slope at 4 steps | +0.18 / 0.16 | **+0.17 / 0.13** | +0.3: fails |
+| ... not yet met / met before | +0.23 / +0.01 | +0.21 / +0.03 | |
+
+- **The data's policy is not the limit:** a fresh action every step gives the same forecast and the same response as
+  held actions, on learned slots as on true states (P74a).
+- **The path P74 was prepared for is closed.** The night runs on as approved: P75 (planning with P73c), then P76
+  (P73c's setting at 100,000 steps).
