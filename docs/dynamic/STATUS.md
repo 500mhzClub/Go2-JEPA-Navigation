@@ -6473,3 +6473,28 @@ policy):
   held actions, on learned slots as on true states (P74a).
 - **The path P74 was prepared for is closed.** The night runs on as approved: P75 (planning with P73c), then P76
   (P73c's setting at 100,000 steps).
+
+## P75: planning with P73c matches constant velocity, and no longer loses to it (24 November, overnight)
+
+P66's all-yielding tasks (1,000, limit 32, persistence 6, kinds hidden), with P73c: 12 frames, 30,000 steps, forecast
+1.03 px, P67 +0.25. The run took about 2.5 hours, over the 45-minute default; it is noted in PLAN.
+
+| | Success without contact | Contacts a task |
+|---|---|---|
+| Truth | 86.0% | 0.000 |
+| cv, true positions | 75.3% | 0.000 |
+| `slots_cv` | 76.5% | 0.017 |
+| JEPA, P49 (P66) | 71.9% | 0.037 |
+| **JEPA, P73c** | **75.3%** | 0.028 |
+
+| Paired | Success without contact | Contacts |
+|---|---|---|
+| **P73c - `slots_cv`** | **-1.2 [-4.7, +2.2]**, McNemar 151/163, p = 0.54 | +0.011 [-0.001, +0.024] |
+| P73c - cv on true positions | +0.0 [-3.7, +3.6], p = 1.00 | +0.028 |
+
+- **Fails the bar** (above `slots_cv` with the interval excluding 0).
+- **Progress on the ledger:** the JEPA moved from significantly worse than constant velocity (P49: -4.6 [-8.2, -1.1])
+  to level with it (+3.4 points over P49), and level with constant velocity on true positions.
+- **The headroom** (truth +10.7 over cv) **is still unexploited:** half the response (P67 +0.25) and a forecast a third
+  of cv's error are not enough to make the planner go straight past yielding obstacles.
+- P76 (100,000 steps) runs now.
