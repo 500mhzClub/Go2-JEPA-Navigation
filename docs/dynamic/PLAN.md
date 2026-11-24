@@ -5102,6 +5102,12 @@ step-scaled errors, 3 frames, 8,000 steps):
   excluding 0.
 - **Also reported:** the share of truth - cv (+10.7) recovered, and the timeouts.
 
+**P75 runs over 45 minutes (noted 02:40, while running):** I estimated about 40 minutes from P50's JEPA run (12
+minutes at 3 frames), but with 12 frames the predictor attends over 96 tokens instead of 24, up to 16 times the
+attention a forecast. At 02:35 it had run 87 minutes. It is left to finish (about 03:30-04:00) rather than discard
+the work, since its planning number is the night's deliverable. P76 then runs to about 09:30. A shorter variant for
+next time: 300 tasks (P50's calibration showed that resolves differences of about 6 points).
+
 **P76, P73c's setting at 100,000 steps** (a fresh run; resumable from checkpoints every 5,000 steps).
 - **Why longer than 45 minutes** (about 5.5 hours): training length has paid every time. On this measure, P73a to
   P73c (8k to 30k) took the response from +0.11 to +0.25 and the forecast from 1.76 to 1.03 px. P62b (30k to 100k) cut
