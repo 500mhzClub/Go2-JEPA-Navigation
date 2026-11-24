@@ -5216,7 +5216,7 @@ P79a (P79's setting at 8,000).
   ran at 1.4 s a step on a shared GPU. Alone, expect about half, so the run may take up to 1.5 hours. That is still
   over the 45-minute default on the grounds above.
 
-### P82. P79 at 100,000 steps (set out 24 November 13:50, after P81, under the iterate rule)
+### P82. P79 at 100,000 steps (set out 24 November 13:43, after P81, under the iterate rule)
 
 **Capability tested:** the response's size and its hold over the planner's horizon, from training length alone.
 
@@ -5229,7 +5229,7 @@ P79a (P79's setting at 8,000).
 
 **The change, one:** 100,000 steps instead of 30,000; P79b's setting otherwise. Resumable from checkpoints every
 5,000 steps.
-- No code change on its path since P79b. GPU against CPU on a real batch for P79's loss, 13:48: losses equal to 1e-6,
+- No code change on its path since P79b. GPU against CPU on a real batch for P79's loss, 13:42: losses equal to 1e-6,
   gradients to 1.5e-6.
 
 **Length:** about 5 hours (P79b's 30,000 steps took 1.5). That is over the 45-minute default, on P76's grounds.
