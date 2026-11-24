@@ -6692,3 +6692,33 @@ fails the task whatever the push:
      the robot overlap the obstacle. Those tapes fail a task anyway, so this costs P67 more than it costs planning.
   2. On the other tapes, the response still fades after 4 steps (+0.34 to +0.12 at 12) where the references hold or
      rise, and it is smaller than the mean reference (slope 0.33 against 0.48 at 8). P77 targets the size.
+
+## P80: planning with P79b. Above constant velocity for the first time, not significantly, with more contacts (24 November)
+
+P75's test repeated with P79b (P66's all-yielding tasks: 1,000 tasks, limit 32, persistence 6, kinds hidden). The run
+took 1 hour 40 minutes, as set in PLAN.
+
+| | Success without contact | Contacts a task |
+|---|---|---|
+| Truth | 86.0% | 0.000 |
+| cv, true positions | 75.3% | 0.000 |
+| `slots_cv` | 76.5% | 0.017 |
+| JEPA, P49 (P66) | 71.9% | 0.037 |
+| JEPA, P73c (P75) | 75.3% | 0.028 |
+| **JEPA, P79b** | **77.5%** | **0.052** |
+
+| Paired, on the same tasks | Success without contact | Contacts |
+|---|---|---|
+| **P79b - `slots_cv`** | **+1.0 [-2.5, +4.5]**, McNemar 167/157, p = 0.62 | +0.035 [+0.015, +0.058] |
+| P79b - cv on true positions | +2.2 [-1.4, +5.8], p = 0.25 | +0.052 [+0.031, +0.075] |
+| P79b - P73c | +2.2 [-1.1, +5.5], p = 0.21 | +0.024 [+0.004, +0.045] |
+
+- **Fails the bar** (above `slots_cv` with the interval excluding 0).
+- **Progress on the ledger:** the first JEPA above constant velocity on the same slots, and on true positions, though
+  neither difference is significant. Over the JEPAs: P49 71.9%, P73c 75.3%, P79b 77.5%. It recovers a tenth of the
+  headroom (+1.0 of truth's +9.5 over `slots_cv`).
+- **More contacts:** three times `slots_cv`'s, and more than P73c's, both significant. Success counting tasks with a
+  contact is 79.6%. The planner now goes closer to obstacles, expecting them to yield, and sometimes they don't
+  yield enough. A planner diagnosis of these contacts (whether the forecast missed the obstacle, under-predicted the
+  flight, or let the robot overlap it as at P79b's collisions) is the next measurement for planning.
+- P81 (the mixture head on P79's setting, 8,000 steps) started at 12:59, as set.
