@@ -6975,3 +6975,41 @@ P80's test repeated with P83b (1,000 all-yielding tasks, limit 32, persistence 6
 - Contacts fall by a quarter from P79b's (not significant), and are still above `slots_cv`'s (significant).
 - The truth forecaster's failures here are all timeouts. The ceiling check below asks whether the test's 32-step
   limit, rather than forecasting, is what caps it.
+
+## The planning test's ceiling: the 32-step limit and the planner, not the task (24 November, your question)
+
+You asked whether an exceptional learned model could reach 100% here. The truth forecaster (the simulator itself,
+kinds and timers known) on P66's 1,000 all-yielding tasks, CPU, with the planner's settings varied:
+
+| Truth forecaster | Success without contact | Median steps | Of the 140 as-run failures, now succeed |
+|---|---|---|---|
+| As run (limit 32; horizon 12, 64 tapes, 3 rounds, 8 elites) | 86.0% | 25 | |
+| **Limit 48** | **98.5%** | 25 | **100%** |
+| More search (512 tapes, 6 rounds, 32 elites), limit 32 | 79.7% | 26 | 81% |
+| Horizon 20 and more search, limit 32 | 47.8% | 30 | 48% |
+| Horizon 20 and more search, limit 48 | 90.5% | 32 | 93% |
+
+No run had a contact.
+
+**Reading:**
+- **The task allows about 100%:** with a perfect forecast and 48 steps every task is completed cleanly. The 1.5%
+  left are tasks that succeeded at 32 steps and failed at 48. The random draws for later batches change with the
+  limit, so these are the planner's noise.
+- **The 32-step limit caps the test at 86%:** 12.8% of tasks need more than 32 steps even with a perfect forecast
+  (a straight crossing takes 19 at full speed).
+- **The planner's cost is not aligned with success in time.** A tape costs its distance to the goal at the tape's
+  end plus the clearance penalty; nothing rewards arriving early.
+  - With a 20-step horizon the goal is within reach, so a slow tape costs as little as a fast one. The replanning
+    agent keeps putting arrival off (median 30 steps; 47.8%).
+  - At the usual 12-step horizon, a better search of that cost also does worse (79.7%), on a different set of tasks.
+- **What this means for the planning results so far:**
+  - At 32 steps, success swings by 6 points with the planner's search settings even under a perfect forecast. That
+    is larger than the differences between forecasters it has been asked to detect (+1 point for P79b, +0.8 for P83b,
+    over `slots_cv`).
+  - Most failures are timeouts, which depend on the planner's pace as much as on the forecast.
+  - The planning results stand as measured, but the test is a blunt instrument for the response.
+- **A fair ceiling for a learned model** is lower than truth's: a model has to infer each obstacle's kind from its
+  motion. The simulator averaged over kinds, as a planning forecaster, would measure it (not run).
+- **Proposed, awaiting your decision:** re-baseline the planning test before the next planning run. Use a 48-step
+  limit; consider a time term in the cost; add the kind-blind simulator as the fair ceiling; rerun truth, `cv`,
+  `slots_cv` and the best JEPA on the same tasks.
