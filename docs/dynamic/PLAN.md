@@ -5172,6 +5172,11 @@ default, on the same grounds as P73c: training length has paid on this measure (
 - Open loop at 8 steps no worse than the same-length run on the same moments: 1.76 px (P73a) or 1.03 (P73c). The
   robot's own slot is reported beside (P73a 0.65 px at 8 steps, P73c 0.51).
 
+**P79b, approved 24 November 08:40 (your choice):** P79a missed the +0.15 gate at 8 steps (+0.08), but beat P73a at the
+same length on every measure, and away from contact its response held to 12 steps (STATUS). P79 is repeated at
+30,000 steps against P73c, overriding the gate. About 1.5 hours. Bars as above, against P73c: +0.3 at 8 steps, above
+0 at 12, no worse than +0.25 at 4, open loop at most 1.03 px. The contact split is reported beside.
+
 **Not changed:** P77 (the mixture head) stays coded and not run. It targets the other part of the gap: the response
 size at short horizons, where the JEPA sits at the L1 median.
 
