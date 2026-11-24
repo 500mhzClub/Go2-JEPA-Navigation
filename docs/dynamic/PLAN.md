@@ -5136,6 +5136,45 @@ probabilities, so the loss cannot settle on the median "no response". For the mo
 **Proposed run:** on P73c's setting (12 frames), 8,000 steps first, then 30,000 if it moves. Bars as P73's (P67 at
 least +0.3; open loop no worse on the same moments). It costs about 3 times the compute a step (3 rollouts).
 
+### P79. The action reaches the world only through the head (set out 24 November 08:00, after P76 and P78; run at once under the iterate rule)
+
+**Capability tested:** obstacles' responses to the planner's tapes that hold over the planner's 12-step horizon.
+
+**Why (P78, STATUS):**
+- The JEPA's response explained peaks at 2-4 steps and falls with the horizon, to -0.35 at 12 steps for P76. The
+  kind-blind references rise instead (median +0.60, mean +0.55 at 12).
+- With the head zeroed, the predictor alone still responds to the tape, through its AdaLN action conditioning on every
+  slot: right at 1-2 steps, wrong beyond, and worse the longer it trains.
+- Cutting that path at inference, on the trained P76 with no retraining, takes 12 steps from -0.35 to +0.12 and 8
+  steps from -0.04 to +0.21.
+- Like the interaction networks' factorisation (Battaglia et al. 2016) and DWM's, the robot's influence then goes
+  through one function of where each obstacle is relative to the robot.
+
+**The change, one** (`action_blind`):
+- The predictor's AdaLN conditioning gets a zero action at every frame. It still sees the robot's slot: where the
+  robot is and has been, and so whether an obstacle reacted before.
+- The interaction head acts on the robot's own slot too. The robot's step from its action is learned, not given.
+- Everything else is P73's setting: 12 frames, the head, the robot's flag, the counterfactual term, L1, step-scaled
+  errors.
+- Unit tests: without the head the predictor ignores the action (a check that fails without P79); the head moves the
+  robot and obstacles, and nothing at no action.
+- GPU against CPU on a real batch: loss equal to 1e-6, gradients to 2e-6.
+
+**Run:** 8,000 steps (about 25 minutes), against P73a (P73's setting at 8,000 steps). If P67 at 8 steps reaches
++0.15 or more (P73a +0.02), it repeats at 30,000 steps against P73c, about 1.5 hours. That is over the 45-minute
+default, on the same grounds as P73c: training length has paid on this measure (P73a to P73c, +0.11 to +0.25).
+
+**Bars, set before:**
+- P67 at 8 steps at least +0.3. The kind-blind median reference is +0.54 there.
+- P67 at 12 steps above 0 (P76 -0.35, P73c -0.03).
+- P67 at 4 steps no worse than the same-length run: P73a's +0.11 at 8k, P73c's +0.25 at 30k. The 4-step median
+  reference is +0.27, so the old +0.3 bar there is above what L1 is expected to reach; P77 targets that part.
+- Open loop at 8 steps no worse than the same-length run on the same moments: 1.76 px (P73a) or 1.03 (P73c). The
+  robot's own slot is reported beside (P73a 0.65 px at 8 steps, P73c 0.51).
+
+**Not changed:** P77 (the mixture head) stays coded and not run. It targets the other part of the gap: the response
+size at short horizons, where the JEPA sits at the L1 median.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

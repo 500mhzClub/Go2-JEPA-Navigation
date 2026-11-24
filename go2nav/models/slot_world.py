@@ -72,6 +72,10 @@ class SlotWorldConfig:
                                   # probabilities from the slot's geometry and own steps. Trained winner-takes-all per slot
                                   # (`mixture_world_losses`), so L1 cannot settle on the median "no response"; forecasts
                                   # take the probability-weighted response (`world.mode` None), or one mode (an int)
+    action_blind: bool = False    # P79: with `interaction`, the predictor's AdaLN conditioning gets no action (a zero action
+                                  # at every frame), and the head acts on the robot's own slot too: the action reaches the
+                                  # world only through the head. P78: the predictor's own action path gave responses that
+                                  # are right at 1-2 steps and wrong beyond, the longer it trained (P76 -0.35 at 12 steps)
     interaction_memory: bool = False  # P73: the head also reads each slot's latent from the predictor, which has attended
                                   # over the whole history (with `history` 12, what the slot did when it last met the robot)
     step_scale: bool = False      # P72: position errors over the spread of one step's motion (about 1.2 px), not of
@@ -215,7 +219,8 @@ INTERACTION_FEATURES, REACH_PX, STEP_PX = 11, 12., 3.
 
 def interaction_response(world, states, actions, flag, latent=None):
     """P71: each slot's response to the robot's action, (B, T, K, 2) px: h(features with the action) - h(features with no
-    action), zero for the robot's own slot and wherever no slot is flagged as the robot. Features per slot: its position
+    action), zero for the robot's own slot (except with `action_blind`, P79) and wherever no slot is flagged as the
+    robot. Features per slot: its position
     relative to the robot over the reach (2) and its distance (1); its last step relative to the robot's (2); the
     robot's action (2); its own last two steps (4); steps over the robot's top speed."""
     size = world.config.size
@@ -233,7 +238,7 @@ def interaction_response(world, states, actions, flag, latent=None):
 
     def h(act):
         return world.response(torch.cat((base, act, own)+memory, -1))
-    gate = (1-me)*flag.any(-1).float()[:, None, None, None]
+    gate = (1 if world.config.action_blind else 1-me)*flag.any(-1).float()[:, None, None, None]
     modes = world.config.interaction_modes
     if not modes:
         return (h(a)-h(torch.zeros_like(a)))*gate
@@ -259,7 +264,8 @@ def predict_state(world, states, actions, extra=None, flag=None):
         x = torch.cat((x, extra), -1)
     if world.config.self_flag:                   # P63: (B, K), 1 for the slot on the robot, the same at every frame
         x = torch.cat((x, flag.float()[:, None, :, None].expand(*x.shape[:3], 1)), -1)
-    latent = world.predictor(world.state_in(x), world.action_encoder(actions))
+    blind = world.config.interaction and world.config.action_blind     # P79: the action only through the head
+    latent = world.predictor(world.state_in(x), world.action_encoder(torch.zeros_like(actions) if blind else actions))
     step = world.state_out(latent)
     if world.config.interaction:                 # P71: the response, in px (`relative` gives the position step in px)
         response = interaction_response(world, states, actions, flag,

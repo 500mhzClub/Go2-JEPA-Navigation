@@ -39,6 +39,37 @@ def test_rollout_runs_with_the_head():
     assert rollout_state(model(), states, torch.randn(2, 10, 2), 8, flag).shape == (2, 8, 4, 10)
 
 
+def blind(on=True):
+    torch.manual_seed(0)
+    config = SlotWorldConfig(slot_dim=8, slots=4, raw_slots=True, loss='l1', relative=True, position_fourier=True,
+                             self_flag=True, interaction=True, slot_identity=True, action_blind=on)
+    world = SlotWorldModel(config)
+    for block in world.predictor.layers:                   # open the AdaLN gates and the output, so an action path would show
+        torch.nn.init.normal_(block.adaLN_modulation[-1].weight)
+    torch.nn.init.normal_(world.state_out.weight)
+    return world
+
+
+def test_action_blind_predictor_ignores_the_action_without_the_head():
+    from go2nav.models.slot_world import predict_state
+    world = blind()
+    states, actions, flag = inputs()
+    a = predict_state(world, states, actions, flag=flag)
+    b = predict_state(world, states, -actions, flag=flag)
+    assert torch.allclose(a, b)                            # the head starts at zero: no action path at all
+    seeing = blind(False)                                  # the check can fail: without P79 the action shows
+    assert not torch.allclose(predict_state(seeing, states, actions, flag=flag), predict_state(seeing, states, -actions, flag=flag))
+
+
+def test_action_blind_head_moves_the_robot_too():
+    world = blind()
+    torch.nn.init.normal_(world.response[-1].weight)
+    states, actions, flag = inputs()
+    r = interaction_response(world, states, actions, flag)
+    assert r[:, :, 0].abs().max() > 0 and r[:, :, 1:].abs().max() > 0
+    assert interaction_response(world, states, torch.zeros_like(actions), flag).abs().max() == 0
+
+
 def mixture(modes=3):
     torch.manual_seed(0)
     config = SlotWorldConfig(slot_dim=8, slots=4, raw_slots=True, loss='l1', relative=True, position_fourier=True,

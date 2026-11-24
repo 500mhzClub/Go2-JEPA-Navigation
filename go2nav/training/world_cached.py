@@ -349,7 +349,7 @@ def score(cache_path, root, world_path, policy='interactive', name=None, first=2
     n, size, K = world.config.history, world.config.size, (1, 4, 8)
     obst, live, vis = labels['obstacle'], labels['active'], labels['visible']
     rows = {w: {k: [] for k in K} for w in ('model', 'model, actions zeroed', 'hold', 'velocity')}
-    split = []
+    split, robot_rows = [], {k: [] for k in K}       # P79: the robot's own slot against its true position, too
     for t0 in [t for t in range(2, v.shape[1]-8, 4) if t >= max(first, n-1)]:     # `first`: common moments
         acts = a[:, t0-n+1:t0+8]
         if world.config.robot_relative:              # P61: forecast in the ground frame, then back into the view
@@ -368,6 +368,11 @@ def score(cache_path, root, world_path, policy='interactive', name=None, first=2
             guess = {'model': rollout_state(world, hist, acts, 8, flag)[..., -2:]*size,
                      'model, actions zeroed': rollout_state(world, hist, torch.zeros_like(acts), 8, flag)[..., -2:]*size}
         guess = {k: x.cpu().numpy() for k, x in guess.items()}
+        if not world.config.robot_relative and flag is not None:
+            has, me = flag.any(-1).cpu().numpy(), flag.float().argmax(-1).cpu().numpy()
+            for k in K:
+                got = guess['model'][np.arange(len(me)), k-1, me]
+                robot_rows[k].append(np.linalg.norm(got-labels['agent'][:, t0+k], axis=-1)[has])
         p0, p1 = p[:, t0].cpu().numpy(), p[:, t0-1].cpu().numpy()
         used = m[:, t0].cpu().numpy() >= sb.IN_USE_PX
         for j in range(obst.shape[2]):
@@ -398,6 +403,9 @@ def score(cache_path, root, world_path, policy='interactive', name=None, first=2
     print(f'{name}: obstacles, median px at 1 / 4 / 8 steps (read directly)')
     for w in rows:
         print(f'  {w:22s} ' + ' / '.join(f'{result[w][str(k)]:.2f}' for k in K))
+    if robot_rows[1]:
+        result['robot'] = {str(k): float(np.median(np.concatenate(robot_rows[k]))) for k in K}
+        print(f'  {"robot (its own slot)":22s} ' + ' / '.join(f'{result["robot"][str(k)]:.2f}' for k in K))
     for g, r in result['by window at 8 steps'].items():
         print(f'  at 8 steps, {g:20s} ({r["share"]:.0%}): ' + ', '.join(f'{w} {r[w]:.2f}' for w in rows))
     Path(world_path).with_name(f'world_scores_{Path(cache_path).stem}.json').write_text(json.dumps(result, indent=1))

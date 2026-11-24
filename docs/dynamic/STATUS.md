@@ -6498,3 +6498,81 @@ P66's all-yielding tasks (1,000, limit 32, persistence 6, kinds hidden), with P7
 - **The headroom** (truth +10.7 over cv) **is still unexploited:** half the response (P67 +0.25) and a forecast a third
   of cv's error are not enough to make the planner go straight past yielding obstacles.
 - P76 (100,000 steps) runs now.
+
+## P76: 100,000 steps give the best forecast by far, not a better response (24 November, overnight)
+
+P73c's setting (12 frames, the head, the robot's flag, the counterfactual term, L1, step-scaled errors), trained
+100,000 steps instead of 30,000, scored on the moments from frame 11:
+
+| | P73c (30k) | **P76 (100k)** | cv | Bar |
+|---|---|---|---|---|
+| Open loop, obstacles at 1 / 4 / 8 steps | 0.39 / 0.59 / 1.03 | **0.37 / 0.51 / 0.81** | 3.40 at 8 | 1.03 or less: passes |
+| ... actions zeroed, at 8 | 1.00 | 0.83 | | |
+| ... agent within reach, with / without actions | 2.37 / 3.49 | **1.97 / 3.35** | 5.90 | |
+| P67 explained / slope at 4 steps | **+0.25 / 0.26** | +0.19 / 0.30 | 0 | +0.3: fails |
+| ... not yet met / met before | +0.30 / +0.06 | +0.23 / +0.07 | | |
+| P67 at 8 steps, explained / slope | +0.13 / 0.28 | -0.04 / 0.33 | | |
+
+- **The forecast keeps improving with training:** 0.81 px at 8 steps, a quarter of constant velocity's. Near the
+  agent the actions are worth 1.4 px (1.97 against 3.35). The trace of false response in P73c is gone (the actions
+  zeroed are now slightly worse, 0.83 against 0.81).
+- **The response to the planner's tapes does not:** it falls at 4 steps (+0.25 to +0.19) and turns negative at 8
+  (+0.13 to -0.04), though its size grows (slope 0.26 to 0.30). The responses are bigger and less often right.
+- **Fails the response bar,** so P75's planning test was not repeated, as set.
+- **The progress ledger:** P74b and P76 are two rungs without progress on P67 since P73c. Under the rule, a
+  reassessment from first principles before the next change: P78, below.
+
+## P78: where the response goes wrong. The predictor's own action path, beyond 2 steps (24 November)
+
+Diagnosis only (the simulator for scoring), on P67's moments and tapes (1,230 obstacle moments x 32 tapes, P66's
+all-yielding tasks). Scripts: `diagnosis/response_error_parts.py`, `response_by_step.py`, and `counterfactual_ceiling.py`
+with a new reference, the kind-blind median: the component-wise median over the three kinds' outcomes, which is
+roughly what L1 settles on when the kind is unknown.
+
+**1. No false responses remain where the truth is still.** In the 9% of moments where no tape moves the obstacle,
+the predicted response energy is 0.01 of the true total (both runs). P50's false responses are gone.
+
+**2. Where it does move, the response points the right way but is too small:** median cosine between predicted and
+true response +0.65 (P73c), +0.58 (P76) at 4 steps; median size 0.40 and 0.49 of the true; opposite in 3-6%.
+
+**3. At 4 steps P73c sits at the L1 median reference:**
+
+| At 4 steps | Explained | Slope |
+|---|---|---|
+| P73c | +0.25 | 0.26 |
+| P76 | +0.19 | 0.30 |
+| Kind-blind median (L1's target) | +0.27 | 0.28 |
+| Kind-blind mean (the ceiling used so far) | +0.50 | 0.39 |
+
+So P67's +0.3 bar at 4 steps was above what an L1 model is expected to reach without knowing the kind. The mean
+needs another loss or the mixture head (P77).
+
+**4. Along the horizon, the JEPA falls while the references rise** (explained, all moments):
+
+| Step | 1 | 2 | 4 | 6 | 8 | 10 | 12 |
+|---|---|---|---|---|---|---|---|
+| P73c | +0.20 | +0.26 | +0.25 | +0.19 | +0.13 | +0.06 | -0.03 |
+| P76 | +0.18 | +0.23 | +0.19 | +0.08 | -0.04 | -0.18 | -0.35 |
+| Kind-blind median | +0.19 | +0.18 | +0.27 | +0.45 | +0.54 | +0.58 | +0.60 |
+| Kind-blind mean | +0.47 | +0.44 | +0.50 | +0.57 | +0.58 | +0.57 | +0.55 |
+
+The planner's horizon is 12 steps. There P76's responses are worse than none. Not contacts: the moments where no
+tape touches the obstacle (78%) fall the same way (P76 +0.27 at 4, -0.45 at 12).
+
+**5. The cause: the action also reaches the obstacles through the predictor's AdaLN conditioning.**
+
+| P67 explained | 1 step | 4 | 8 | 12 |
+|---|---|---|---|---|
+| P76 as trained | +0.18 | +0.19 | -0.04 | -0.35 |
+| P76, the head's response zeroed (the predictor alone) | +0.11 | -0.00 | -0.25 | -0.46 |
+| **P76, the obstacles' predictor step from a pass with the actions zeroed, head on** | +0.09 | +0.21 | **+0.21** | **+0.12** |
+| P73c, the same cut | +0.08 | +0.23 | +0.22 | +0.12 |
+
+- The predictor conditions every slot on the action, not only the robot's. Alone it carries a response that is
+  right at 1-2 steps and wrong beyond, and more so the longer it trains (P73c's predictor alone: -0.14 at 12; P76's
+  -0.46).
+- Cutting that path at inference, with no retraining, removes the decay: the response stays positive to 12 steps.
+  The head alone is too small (slope 0.21 at 8, the median's 0.50), since in training the predictor took part of
+  the response.
+- **The next rung follows:** P79 trains the predictor without the action, so that the head carries the whole
+  response (PLAN). P77 stays for the short-horizon size.
