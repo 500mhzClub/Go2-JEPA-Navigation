@@ -6901,3 +6901,52 @@ against P79a (the same setting and length with the term off):
 - On the tapes without contact the response now holds to 12 steps (+0.39 at 8 to +0.35 at 12, by step). On the 22%
   of moments where some tape touches the obstacle it still decays (+0.15 at 4 to -0.13 at 12), and the slope on the
   touched tapes stays small (0.09 at 8).
+
+## P83b: the counterfactual term working, at 30,000 steps. The best response yet at 8 and 12 steps, short of the 8-step bar (24 November)
+
+P83a's setting at 30,000 steps (1 hour 32 minutes, 19:40 to 21:12), against P79b (the same length with the term off):
+
+| | P79b (30k, term off) | **P83b (30k, term on)** | P82 (100k, term off) | Bar |
+|---|---|---|---|---|
+| Open loop, obstacles at 1 / 4 / 8 steps | 0.39 / 0.57 / 0.94 | 0.39 / 0.56 / 0.93 | 0.37 / 0.50 / 0.77 | 0.94 or less: passes |
+| ... agent within reach, with / without actions | 2.26 / 3.44 | 2.20 / 3.35 | 2.02 / 3.40 | |
+| Robot's own slot at 1 / 4 / 8 | 0.50 / 0.50 / 0.53 | 0.49 / 0.50 / 0.53 | 0.49 / 0.48 / 0.50 | |
+| P67 at 4 steps, explained / slope | +0.31 / 0.25 | +0.33 / 0.25 | +0.35 / 0.33 | +0.31 or more: passes |
+| P67 at 8 steps | +0.22 / 0.28 | **+0.26 / 0.31** | +0.21 / 0.38 | +0.3: **fails** |
+| P67 at 12 steps | +0.07 / 0.32 | **+0.11 / 0.35** | -0.05 / 0.39 | above 0: passes |
+| Direction at 2 / 4 / 8 / 12 | 0.60 / 0.57 / 0.48 / 0.42 | **0.64 / 0.62 / 0.52 / 0.45** | 0.60 / 0.59 / 0.51 / 0.43 | |
+| Size at 2 / 4 / 8 / 12 | 0.33 / 0.43 / 0.59 / 0.76 | 0.29 / 0.40 / 0.60 / 0.77 | 0.43 / 0.55 / 0.73 / 0.91 | |
+| Untouched tapes at 4 / 8 / 12 | +0.34 / +0.29 / +0.12 | **+0.36 / +0.35 / +0.21** | +0.38 / +0.26 / -0.05 | |
+| Met before (kind seen), at 4 / 8 | +0.15 / +0.01 | +0.19 / +0.07 | +0.17 / -0.10 | |
+| Touched tapes: slope at 4 / 8 / 12 | 0.07 / 0.14 / 0.16 | 0.13 / 0.17 / 0.19 | 0.19 / 0.24 / 0.24 | |
+| Branch term in training, first / last 1,000 steps | 0.74 / 0.62 | 0.60 / 0.40 | | |
+
+**Along the horizon** (explained, all moments):
+
+| Step | 1 | 2 | 4 | 6 | 8 | 10 | 12 |
+|---|---|---|---|---|---|---|---|
+| P79b | +0.20 | +0.29 | +0.31 | +0.27 | +0.22 | +0.16 | +0.07 |
+| **P83b** | +0.18 | +0.28 | **+0.33** | **+0.31** | **+0.26** | **+0.20** | **+0.11** |
+
+**The response added at each step**, its direction at steps 1 / 2 / 4 / 8 / 12:
+
+| | 1 | 2 | 4 | 8 | 12 |
+|---|---|---|---|---|---|
+| P79b | 0.51 | 0.44 | 0.32 | 0.20 | 0.13 |
+| P82 | 0.54 | 0.46 | 0.36 | 0.25 | 0.15 |
+| **P83b** | 0.55 | 0.48 | 0.36 | 0.22 | 0.14 |
+| Kind-blind mean | 0.85 | 0.82 | 0.77 | 0.77 | 0.76 |
+
+**Reading:**
+- **Fails the 8-step bar** (+0.26 against +0.3), passes the other three.
+- **Progress on the ledger:** the best ever at 8 and 12 steps (+0.26 and +0.11, against P79b's +0.22 and +0.07) and on
+  the untouched tapes. P82 keeps the best forecast and the best response at 4 steps.
+- **The term's gain narrows with length:** the direction at 8 steps is 0.10 above the term-off run at 8,000 steps
+  (P83a against P79a), and 0.04 above at 30,000.
+- **What the term did not change is the decay along the rollout.** Every model aims its first step at about 0.55 and
+  its twelfth at about 0.14, while the response it adds grows. The term improved the first few steps. A check of
+  whether the model carries each predicted flee on as velocity (in the simulator a yielding obstacle's cruise is
+  unchanged by fleeing) was inconclusive. The model's step-to-step responses persist more than the truth's early on
+  (0.39 against 0.03 at step 2), but the kind-averaged reference persists too.
+- On the untouched tapes, the part a planner chooses among, the response at 8 steps is +0.35, over the bar's +0.3.
+  That split was defined after P79b; the bar stands as set.

@@ -5262,6 +5262,37 @@ with it (about 1 hour 40 minutes), as P76's plan set.
 - If P83b reaches +0.3 at 8 steps, P80's planning test repeats with it (about 1 hour 40 minutes).
 - Reported beside each: direction and size at 2 / 4 / 8 / 12 steps, the per-step direction, and the contact splits.
 
+### P84 and P85 (set out 24 November 21:20, after P83b, under the iterate rule)
+
+**P84: planning with P83b.**
+- **Capability tested:** whether the better response shows in planning (milestone M3).
+- **Why, outside P83's gate:** P83b misses the 8-step bar narrowly (+0.26), but it is the best response at 8 and 12
+  steps. On the untouched tapes (the ones a planner chooses among) it reaches +0.35 at 8 steps. P80 ran with P79b
+  (+0.22) on your choice, so this is a like-for-like test of the response's gain.
+- **What runs:** P80's test exactly (1,000 all-yielding tasks, limit 32, persistence 6, kinds hidden), about 1 hour 40
+  minutes, paired against `slots_cv` and P79b.
+- **Bar, M3's:** the JEPA above `slots_cv` with the paired 95% interval excluding 0. Contacts reported beside.
+
+**P85: the counterfactual term at three times the weight.**
+- **Capability tested:** the response's direction along the rollout.
+- **Why:**
+  - The direction still limits P83b (0.52 at 8 steps; +0.3 needs 0.55 at the best size).
+  - The term at weight 1 improved the first few steps but not the decay along the rollout (each step's aim, 0.55 at
+    step 1 to 0.14 at 12, as in every model).
+  - The term is the only part of the loss that sees the difference two tapes make. In training it was still falling
+    at 30,000 steps (0.46 at 15,000, 0.40 at 30,000).
+  - If three times the weight does not move the later steps' aim, the decay is not a matter of how much the loss asks
+    for it. That would point at the head's inputs or at the rollout itself.
+- **The change, one:** `branch_weight` 3 instead of 1; P83's setting otherwise. No code change since the GPU-against-
+  CPU check at 18:45.
+- **P85a: 8,000 steps (about 25 minutes), against P83a.** Bars: P67 at 8 steps above P83a's +0.18, with the direction
+  at 8 above its 0.43; open loop at 8 steps no worse than 1.39 px (P79a's; a heavier counterfactual term may cost the
+  forecast a little).
+- **P85b: 30,000 steps (about 1.5 hours), only if P85a passes, against P83b.** P82's bars: P67 at 8 steps at least
+  +0.3, at 12 above 0, at 4 no worse than +0.31; open loop at 8 steps no worse than 0.94 px.
+- If P85b reaches +0.3 at 8 steps, P80's planning test repeats with it.
+- **Order:** P84, then P85a, then P85b, one GPU process at a time; all done by about 01:30, or 03:10 with planning.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
