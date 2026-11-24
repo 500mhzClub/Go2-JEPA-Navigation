@@ -6873,3 +6873,31 @@ not training.
   tapes make from one history, against the observed difference.
 - The next rung is therefore P79's setting with the term working (P83 in PLAN), not a new mechanism. It awaits your
   decision under the ledger rule.
+
+## P83a: with the counterfactual term working, 8,000 steps beat P79a on every measure (24 November)
+
+You chose P83a, then P83b (19:14). P79's setting with `branch_robot` reading the moment, 8,000 steps (25 minutes),
+against P79a (the same setting and length with the term off):
+
+| | P79a (8k, term off) | **P83a (8k, term on)** | P79b (30k, term off) | Bar |
+|---|---|---|---|---|
+| Open loop, obstacles at 1 / 4 / 8 steps | 0.41 / 0.73 / 1.39 | **0.41 / 0.71 / 1.31** | 0.39 / 0.57 / 0.94 | 1.39 or less: passes |
+| ... agent within reach, with / without actions | 2.86 / 3.67 | 2.68 / 3.62 | 2.26 / 3.44 | |
+| Robot's own slot at 1 / 4 / 8 | 0.49 / 0.57 / 0.68 | 0.49 / 0.58 / 0.69 | 0.50 / 0.50 / 0.53 | |
+| P67 at 4 / 8 / 12 steps | +0.17 / +0.08 / -0.05 | **+0.24 / +0.18 / +0.05** | +0.31 / +0.22 / +0.07 | above +0.08 at 8: passes |
+| Direction at 2 / 4 / 8 / 12 | 0.47 / 0.42 / 0.33 / 0.30 | **0.56 / 0.53 / 0.43 / 0.39** | 0.60 / 0.57 / 0.48 / 0.42 | above 0.33 at 8: passes |
+| Size at 2 / 4 / 8 / 12 | 0.23 / 0.32 / 0.50 / 0.68 | 0.24 / 0.34 / 0.53 / 0.71 | 0.33 / 0.43 / 0.59 / 0.76 | |
+| Untouched tapes at 4 / 8 / 12 | +0.19 / +0.15 / +0.02 | +0.27 / +0.26 / **+0.14** | +0.34 / +0.29 / +0.12 | |
+| Branch term in training, first / last 1,000 steps | 0.74 / 0.76 | 0.60 / 0.45 | 0.74 / 0.62 | |
+
+**Reading:**
+- **Passes all three bars,** so P83b (30,000 steps, against P79b with P82's bars) started at 19:40, as set.
+- **The term now trains:** it falls from 0.60 to 0.45 over the run, where P79a's did not fall at all (0.74 to 0.76).
+  The values are not strictly comparable: the term now leaves out the robot's slot and the empty slots parked on it,
+  so its spread is the obstacles' alone.
+- **It works where the reassessment pointed: the direction.** At the same length and the same size, the direction
+  rises by about 0.1 at every horizon, and P67 at 8 steps goes from +0.08 to +0.18. At 8,000 steps it reaches most of
+  what P79b reached at 30,000; on the untouched tapes at 12 steps it is already above P79b.
+- On the tapes without contact the response now holds to 12 steps (+0.39 at 8 to +0.35 at 12, by step). On the 22%
+  of moments where some tape touches the obstacle it still decays (+0.15 at 4 to -0.13 at 12), and the slope on the
+  touched tapes stays small (0.09 at 8).
