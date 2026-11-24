@@ -5092,6 +5092,26 @@ step-scaled errors, 3 frames, 8,000 steps):
 - **P74b, learned slots** (P38h's slots cached on the new data, branches likewise). Bars: P67 at least +0.3 at 4 steps
   (P72b +0.18); open loop on the usual validation (interactive policy) 2.93 px or less. Then P66 if it passes.
 
+### P75 and P76 (approved 24 November 01:04, overnight)
+
+**P75, planning with P73c:** M3 on P66's all-yielding tasks.
+- **Why now, though P67 is short of +0.3:** P73c explains half the kind-blind ceiling (+0.25), and the paper needs the
+  best model's planning number.
+- **The run:** 1,000 tasks, limit 32, persistence 6, kinds hidden, against P66's `slots_cv` (76.5%).
+- **Bar, set before:** `jepa` - `slots_cv` in success without contact above 0, with the paired 95% interval
+  excluding 0.
+- **Also reported:** the share of truth - cv (+10.7) recovered, and the timeouts.
+
+**P76, P73c's setting at 100,000 steps** (a fresh run; resumable from checkpoints every 5,000 steps).
+- **Why longer than 45 minutes** (about 5.5 hours): training length has paid every time. On this measure, P73a to
+  P73c (8k to 30k) took the response from +0.11 to +0.25 and the forecast from 1.76 to 1.03 px. P62b (30k to 100k) cut
+  the egocentric error by 0.66 px.
+- **Bars:** P67 at least +0.3 at 4 steps; open loop at 8 steps no worse than P73c's 1.03 px on the same moments. If it
+  passes, P75's planning test is repeated with it.
+
+**Meanwhile, coded but not run:** the mixture response head. One response per hypothesised kind, with learned
+probabilities, so the loss cannot settle on the median "no response". For the morning.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
