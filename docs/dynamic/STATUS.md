@@ -7086,3 +7086,62 @@ the limit changes, to 48 steps. M3b's bar was set at about 01:20, before P83b's 
 also better than constant velocity (bounces, P49), so the gain is not yet attributable to the response. The ablation
 that would attribute it is P83b with the obstacles' response zeroed, at 48 steps (about 2.5 hours on the GPU). It is
 not run: the GPU is on P87.
+
+## P87a: the head on the robot's next position learns no response. It became an own-motion corrector (25 November)
+
+PLAN P87. The run is P83's recipe with `presence`, 8,000 steps, against P83a.
+
+| P87a | P87a | P83a | Bar |
+|---|---|---|---|
+| P67 explained at 4 / 8 / 12 | +0.01 / −0.01 / −0.02 | +0.24 / +0.18 / +0.05 | above +0.18 at 8 |
+| Each step's aim at 1 / 8 | −0.20 / 0.00 | 0.48 / 0.17 | above 0.17 at 8 |
+| Response size against the truth's, at 8 | 0.13 | 0.61 | |
+| Forecast at 8 (open loop) | 1.41 px | 1.31 px | 1.39 or less |
+| False responses at 8 (energy; RMS) | 0.000; 0.19 px | 0.000; 0.17 px | 0.01 or less |
+| Branch term, the last 1,000 steps | 0.498 | 0.451 | |
+
+**Fails,** on everything but false responses. It is not the failure the plan anticipated (the later steps' aim
+unchanged): the response is gone from step 1, where the old head was at its best.
+
+**What the head learned** (`diagnosis/presence_probe.py`, CPU; 2,000 branch moments of the training cache, the
+one-step prediction under each of four tapes' first actions, 6,900 obstacles):
+
+| Step 1 | P87a | P83a | P83b |
+|---|---|---|---|
+| Explained | −0.00 | +0.15 | +0.16 |
+| Aim | −0.08 | +0.40 | +0.41 |
+| Size | 0.01 | 0.33 | 0.35 |
+
+- **φ's output is almost all the same on every tape:** 0.83 px RMS that does not depend on the tape, against 0.007 px
+  that does.
+- **It is that size everywhere:** 0.66 px within 12 px of the robot's next position, 0.76 px beyond 24 px. Near the
+  robot it points somewhat away from it (cosine +0.37), so it has a coarse sense of where the robot is, but almost
+  none of the few pixels by which the tapes differ.
+- **Why, from the training signal:**
+  - Without the subtraction, φ's output is part of every obstacle's forecast, so the world loss trains it on all
+    the predictor's own-motion errors, everywhere.
+  - Those errors are large and present on every obstacle.
+  - The response is small, near the robot and on a minority of samples (9.9% of these moments are within 12 px).
+  - Under L1 every residual pushes alike, so φ became an own-motion corrector.
+  - The old form, h(a) − h(0), cancels anything the action does not change, so only action-linked errors trained it.
+- **So P87a does not test the review's causal reading.** The form can express the presence effect; the training did
+  not isolate it.
+
+## Reassessment: two rungs without progress since P83b (25 November)
+
+Under the progress ledger (two rungs without progress against the best ever, P83b): P85a, then P87a. Decided with
+you.
+
+**What stands:**
+- **P83b is the best response:** +0.33 / +0.26 / +0.11 at 4 / 8 / 12 steps.
+- **It passes M3b:** 0.57 steps faster than `slots_cv`, 40% of the fair headroom. The gain is not yet attributed to
+  the response.
+- **The review's reading of the late steps' aim** (the action's marginal effect, while obstacles react to position)
+  is still untested: P87a never learned a response to test it with.
+
+**What P87a adds:**
+- A head on the obstacle's state relative to the robot must be isolated from the obstacles' own motion.
+- Literature:
+  - Graph network simulators (Sanchez-Gonzalez et al. 2020) give interactions only within a connectivity radius.
+  - Molecular dynamics shifts the force at a cutoff (the shifted-force potential), so it is exactly zero at the
+    radius and beyond.
