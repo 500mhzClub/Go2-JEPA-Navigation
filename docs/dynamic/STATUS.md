@@ -7556,3 +7556,37 @@ The old tapes are a little better (10% on the robot at step 8). Through the slot
   own camera, so that particular slip would not arise there.
 - **The progress ledger:** unchanged. The best response is still P83b's and the best planning P86's. Brought to you
   by the rule.
+
+## P93b: the squared term lifts steps 4-6 and not step 8. The L1 hypothesis explains part of the decay, not its end (25 November)
+
+PLAN P93b (your choice after P93). P93a with `branch_loss=squared`, on the same exact-position caches. 18:53–19:17 on
+the R9700, alone (GPU against CPU on the squared term, worst relative gradient difference 1.6e-4).
+
+| Exact held-out planner tapes, steps 1 / 2 / 3 / 4 / 5 / 6 / 7 / 8 | Aim against the simulator | Size, mean px a step, 1 → 8 |
+|---|---|---|
+| The simulator | | 0.40 → 0.29 |
+| P93a (L1 term) | +0.44 / +0.41 / +0.31 / +0.19 / +0.21 / +0.20 / +0.21 / +0.18 | 0.05 → 0.28 |
+| **P93b (squared term)** | +0.38 / +0.42 / +0.34 / **+0.28** / +0.30 / +0.26 / +0.23 / **+0.19** | 0.15 → 0.29 |
+| P93b on its own training branches | +0.46 / +0.42 / +0.32 / +0.26 / +0.24 / +0.27 / +0.21 / +0.18 | 0.15 → 0.30 |
+
+| Other readings | P93a | P93b |
+|---|---|---|
+| Old tapes (gross), exact, aim at 1 / 4 / 8 | +0.71 / +0.75 / +0.64 | +0.74 / +0.77 / +0.61 |
+| Planner tapes, the slots' held-out branches, aim at 2 / 4 / 8 (P90a +0.36 / +0.22 / +0.16) | +0.33 / +0.14 / +0.15 | +0.37 / +0.24 / +0.12 |
+| Main loss, steps 4,000-8,000: one step / rollout | 0.199 / 0.596 | 0.224 / 0.723 |
+
+**By the rule set before the run: not held.** P93b reads +0.28 at step 4, over the +0.24 needed, but +0.19 at step 8,
+short of the +0.23 needed.
+
+**Reading:**
+- **The L1 loss explains part of the decay.** Squared, the response at step 1 is three times larger (0.15 against
+  0.05 px; the truth 0.40), and the aim at steps 4-6 rises by up to +0.09. It is not responding everywhere: its size at
+  step 8 equals the truth's.
+- **It does not explain the end.** By step 8 the aim is +0.19 against +0.18, on held-out and training moments alike.
+  By the rule, the rollout's form is the limit there.
+- **The squared term costs the forecast,** as P69's did: the main rollout loss is 0.72 against 0.60.
+- **The kind-blind ceiling is far higher.** P69's measurement on P67's tapes: the simulator with the kinds averaged
+  explains +0.58 at step 8. So hidden kinds are not what stops the model at step 8.
+- **Next, by the rule:** a first-principles and literature step on learning a threshold-like interaction over several
+  rollout steps, written up with a proposed rung for your approval. No run until then.
+- **The progress ledger:** unchanged. The best response is still P83b's and the best planning P86's.
