@@ -36,6 +36,8 @@ from go2nav.training.balls import to_pixels
 FAR = 1000.             # px: slots that are not obstacles are put out of every gap
 OBSTACLE_RESPONSE = True  # after P86, an ablation: False zeroes the JEPA head's response on obstacles (the robot's kept)
 PERSIST = 1             # P65: a slot counts while it was in use at any of the last PERSIST frames (1: this frame only)
+MEMORY_FRACTION = .3    # the process's VRAM cap; lower when the R9700 is shared
+CHUNK = 4096            # JEPA rollouts per forward pass; smaller to fit a lower cap (the result is per rollout)
 
 
 def hard_tasks(rng, n):
@@ -128,7 +130,8 @@ def min_gap(agent, obstacles):
     return np.linalg.norm(obstacles-agent[..., None, :], axis=-1).min((-1, -2))
 
 
-def jepa_forecaster(tracker, world_path, device, chunk=4096, state_box=None):
+def jepa_forecaster(tracker, world_path, device, chunk=None, state_box=None):
+    chunk = chunk or CHUNK
     from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, rollout_state, self_flag_of, slot_state
     st = torch.load(world_path, map_location='cpu', weights_only=False)
     model = SlotWorldModel(SlotWorldConfig(**st['config'])).to(device)
@@ -206,7 +209,7 @@ def marginal_forecaster(states):
 def run(name, episodes, out, slots=None, world_path=None, batch=100, limit=LIMIT, diagnose=False, invariant=False,
         kinds=None):
     device = torch.device('cuda')
-    torch.cuda.set_per_process_memory_fraction(.3)
+    torch.cuda.set_per_process_memory_fraction(MEMORY_FRACTION)
     rng = np.random.default_rng(SEED+50)
     results, record, hits = [], [], []
     for start in range(0, episodes, batch):
@@ -291,6 +294,7 @@ def run(name, episodes, out, slots=None, world_path=None, batch=100, limit=LIMIT
 
 
 def main():
+    global PERSIST, OBSTACLE_RESPONSE, MEMORY_FRACTION, CHUNK
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
     r = sub.add_parser('run')
@@ -306,10 +310,12 @@ def main():
     r.add_argument('--kinds', default=None, choices=('indifferent', 'yielding', 'pausing'), help='P66: every obstacle one kind')
     r.add_argument('--no-obstacle-response', action='store_true',
                    help='after P86, an ablation: the JEPA head moves the robot only, not the obstacles')
+    r.add_argument('--memory-fraction', type=float, default=MEMORY_FRACTION, help='the VRAM cap; lower when shared')
+    r.add_argument('--chunk', type=int, default=CHUNK, help='JEPA rollouts per forward pass')
     args = parser.parse_args()
-    global PERSIST, OBSTACLE_RESPONSE
     PERSIST = args.persist
     OBSTACLE_RESPONSE = not args.no_obstacle_response
+    MEMORY_FRACTION, CHUNK = args.memory_fraction, args.chunk
     run(args.forecaster, args.episodes, args.out, args.slots, args.world, limit=args.limit, diagnose=args.diagnose,
         invariant=args.invariant, kinds=args.kinds)
 

@@ -5422,6 +5422,28 @@ literature, written for you before anything more is built.
   - if not, it is the better own-motion forecast.
 - **Length:** about 2.5 hours, over the 45-minute default. It is the same 1,000-task, 48-step run as P86's JEPA and
   M3b need; it can't be shortened without changing the measure.
+- **As launched (25 November, about 11:55, after you gave the GPU back):**
+  - The R9700 is shared with `qwen-h3-video` (23.0 GB). So the run is capped at 0.15 of VRAM (5.1 GB; 82% in all)
+    with 2,048 rollouts per pass instead of 4,096 (`--memory-fraction`, `--chunk`; the defaults are unchanged).
+    Each rollout is computed on its own, so the chunk size doesn't change the result.
+  - It may take up to about 3 hours if the video service is busy at the same time. That is still the one run M3b
+    needs.
+  - **Checked before the run** (`ablation_device_check.py`, 256 training-cache moments x 4 tapes, 16 steps, chunks
+    of 1,024):
+    - GPU against CPU: at most 0.001 px apart with the response on or off. Peak 1.24 GiB.
+    - At step 1 the robot's slot is the same with the response on or off (0.000 px). The robot diverges only later,
+      through the obstacles it reacts to.
+  - **What zeroing removes** (obstacles within 16 px of the robot, the 4 cache tapes):
+
+    | Step | Common to all tapes | Dependent on the tape | Observed move |
+    |---|---|---|---|
+    | 1 | 0.16 px | 0.35 px | 1.52 px |
+    | 4 | 0.39 px | 0.65 px | 1.51 px |
+    | 8 | 0.46 px | 0.73 px | 1.75 px |
+
+    Only the tape-dependent part separates one plan from another. So if the ablation loses P83b's gain, part of the
+    loss may be a worse forecast common to every plan. A follow-up would replace the response with its mean over
+    the candidates, not zero it. That is not set out yet.
 
 **P89b, the gap (CPU and small GPU diagnostics, no training):** why each later step's aim falls to 0.22 by step 8 on
 P67 while P83b's own rollout keeps it on the training branches.
