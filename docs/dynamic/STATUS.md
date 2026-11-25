@@ -7686,3 +7686,37 @@ The per-step aim on P67's own tapes is 0.35 / 0.21 / 0.14 at steps 1 / 4 / 8, ag
 - **The recommended fix, run next by the iterate rule:** the one-step predictions include the head's first horizon
   step, so the one-step term trains it again, with nothing fed back into the rollout (P94c, PLAN).
 - **The progress ledger:** one failure on this path. The best response is still P83b's and the best planning P86's.
+
+## P94c: the one-step term training the head changes nothing. The training-signal reading is refuted (25 November)
+
+PLAN P94c (the iterate rule). P94a with the one-step term training the recurrence's first step (`horizon_first`).
+20:39–21:05 on the R9700, alone; GPU against float64 checked first. The full suite: 438 passed, 5 skipped.
+
+| Bars (against P90a) | P90a | P94a | **P94c** | Needed | |
+|---|---|---|---|---|---|
+| Fine aim at step 8, the slots' held-out planner tapes | +0.16 | +0.19 | **+0.18** | at least +0.26 | **fail** |
+| P67 explained at 8 steps | +0.22 | +0.13 | +0.12 | at least +0.18 | fail |
+| The branch tapes explained at 8 steps | +0.63 | +0.57 | +0.57 | at least +0.64 | fail |
+| Obstacles' open loop at 8 steps, median | 1.28 px | 1.38 px | 1.37 px | 1.31 or less | fail |
+| False responses at 8 steps, RMS | 0.14 px | 0.16 px | 0.17 px | 0.19 or less | pass |
+
+| Planner tapes, aim against the simulator, steps 1 / 2 / 4 / 6 / 8 | P90a | P94a | P94c |
+|---|---|---|---|
+| The slots' held-out branches | +0.28 / +0.36 / +0.22 / +0.23 / +0.16 | +0.18 / +0.26 / +0.18 / +0.22 / +0.19 | +0.19 / +0.28 / +0.21 / +0.23 / +0.18 |
+| Exact positions (diagnosis) | +0.30 / +0.37 / +0.23 / +0.24 / +0.18 | +0.19 / +0.26 / +0.18 / +0.23 / +0.22 | +0.20 / +0.27 / +0.20 / +0.24 / +0.22 |
+
+The training losses over steps 4,000 to 8,000 (one step / rollout): P90a 0.249 / 0.620, P94a 0.261 / 0.649, P94c
+0.256 / 0.651.
+
+**Reading:**
+- **The step-1 aim did not come back** (+0.19 against P90a's +0.28). So the one-step term's missing signal was not the
+  cause of P94a's low start. That reading is refuted.
+- **What still differs from P90a's head at step 1:**
+  - **What it reads:** P90a's head read the obstacle's last two observed steps and its step relative to the robot's,
+    which carry what it did recently near the robot (a clue to its kind). The new head reads only the predictor's
+    forecast of its next step.
+  - **How deep it is:** the old head is two hidden layers a step; the recurrence is one gated layer.
+- **The decay is gone.** Each model's aim is flat from step 2 to step 8, as the mechanism predicted. But its level is
+  P90a's late-step level, not its early one.
+- **The progress ledger:** two rungs without progress on the bars (P94a, P94c). The best response is still P83b's and
+  the best planning P86's. By the rule, a reassessment with you.
