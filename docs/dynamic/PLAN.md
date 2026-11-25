@@ -5519,6 +5519,57 @@ P67 while P83b's own rollout keeps it on the training branches.
   So the planner tapes mostly differ in when and where an obstacle reacts, not whether. That is P67's regime: its true
   response has a median of 1.0-1.3 px.
 
+### P89c. The ablation that splits P89a's reading: each obstacle's response replaced by its mean over the candidates (set out 25 November 14:40)
+
+**Why:** P89a (STATUS) shows that P83b's planning gain needs the response head. Without it, P83b is 1.17 steps slower
+[+0.70, +1.62] and worse than `slots_cv`. But zeroing removes two parts:
+- the part that differs between plans;
+- the part common to every plan (a better average forecast of obstacles near a moving robot).
+
+Only the first is the paper's claim: predicting how obstacles respond to *this* plan rather than another. P67 found
+that part poorly aimed at the planner's fine contrasts (aim 0.22 at step 8), so the common part may be doing the work.
+
+**The one change from P89a:** `slot_planning --mean-obstacle-response` in place of `--no-obstacle-response`.
+- At each rollout step, each obstacle's response is replaced by its mean over the task's 64 candidates in that CEM
+  round.
+- The robot's own step is kept per candidate.
+- Everything else is P86's M3b run: 1,000 all-yielding tasks, 48 steps, kinds hidden, P83b, the planner unchanged.
+
+**Read:** paired steps to the goal (tasks both clean) and clean success, against P83b (P86), against P89a (zeroed) and
+against `slots_cv`.
+
+**What it decides (set before the run):**
+- **P83b clearly faster than P89c** (the paired interval wholly below 0): the plan-dependent part buys speed. The gain
+  is the response to the plan.
+- **P89c level with P83b** (the interval includes 0) **and clearly faster than P89a**: the gain is the common part, not
+  the contrast between plans. That would agree with P67, and P90 would then be the step that has to make the contrast
+  count.
+- **Anything else** (for example both intervals include 0): reported as not separable at this size, with no rerun.
+
+**Length:** about 2.5 hours on the GPU, over the 45-minute default. It is the same 1,000-task, 48-step run as P86 and
+P89a; the measure can't be had from fewer tasks (P84's 32-step run couldn't tell).
+
+**Order:** after P90's GPU stage, which is running and decides the next model. Then the GPU stays one job at a time.
+Cap 0.3 and chunks of 4,096 (the defaults; 4,096 is 64 whole tasks), with the R9700 otherwise free.
+
+**Checked before the run:**
+- **Unit test** (`test_slot_world_interaction.py`): the robot's step is kept, each task's obstacles get the group
+  mean, and identical candidates give the full response.
+- **GPU against CPU** (`diagnosis/p89c_device_check.py`; P83b, 256 training-cache moments x 4 tapes, 16 steps, chunks
+  of 1,024): at most 0.0011 px apart in every mode; peak 1.24 GiB. The robot's slot is the same at step 1 in every
+  mode.
+- **The obstacles' spread across the 4 tapes** (mean distance from the tapes' mean):
+
+  | Step | Full response | Zeroed | Mean over the tapes |
+  |---|---|---|---|
+  | 1 | 0.26 px | 0.00 px | 0.00 px |
+  | 4 | 1.32 px | 0.14 px | 0.14 px |
+  | 8 | 2.62 px | 0.33 px | 0.36 px |
+  | 16 | 4.60 px | 0.87 px | 1.00 px |
+
+  So the mean setting removes the head's part of the spread, as zeroing does. What is left reaches the obstacles
+  through the core seeing the robot's slot.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

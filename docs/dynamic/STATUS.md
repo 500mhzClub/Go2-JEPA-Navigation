@@ -7318,4 +7318,43 @@ CPU; P67's tasks and moments, yielding):
   - The model's response is too smooth there. It was never shown two nearby plans from the same moment.
   - The counterfactual term is the one place it could be, and it has only seen gross contrasts.
 
-**Planning:** P89a, the ablation, has run since 11:55 beside `qwen-h3-video` (see PLAN P89, as launched).
+## P89a: with the obstacles' response switched off, P83b plans more slowly than `slots_cv`. Its gain needs the response (25 November)
+
+PLAN P89. M3b's run (1,000 all-yielding tasks, 48 steps, kinds hidden, the planner unchanged) with P83b and
+`--no-obstacle-response`: the head still moves the robot's slot, but no action reaches the obstacles. 11:55–14:23 on
+the GPU, beside `qwen-h3-video` until about 14:05 (cap 0.15, chunks of 2,048; checked against the CPU first).
+`runs/p50/p89_jepa_yielding48_p83b_noresponse.json`.
+
+| Forecaster | Clean success at 48 | Paired against `slots_cv` | Steps to the goal against `slots_cv`, paired (tasks both clean) | Contacts a task |
+|---|---|---|---|---|
+| JEPA, P83b (P86) | 94.9% | +0.2 [−1.5, +2.0] | −0.57 [−1.04, −0.10] (909) | 0.028 |
+| **JEPA, P83b, the obstacles' response off** | **95.2%** | **+0.5 [−1.4, +2.4]** | **+0.70 [+0.25, +1.16] (904)** | **0.017** |
+| `slots_cv` | 94.7% | | | 0.021 |
+
+**P83b against its own ablation** (911 tasks both clean):
+- **Steps:** −1.17 [−1.62, −0.70]. P83b is faster on 53% of these tasks and slower on 37%.
+- **Clean success:** −0.3 points [−2.1, +1.4] (McNemar 38/41, p = 0.82).
+- **Contacts a task:** 0.028 against 0.017, +0.011 [0.000, +0.023]. That is 65% more, with an interval that just
+  reaches 0.
+
+**Reading:**
+- **By the bar set before the run, the planning gain is the response.** P83b is clearly faster than its ablation: the
+  interval lies wholly below 0.
+- **Without the response, P83b is worse than constant velocity on the slots.** It is 0.70 steps slower, with an
+  interval wholly above 0. Its better forecast of the obstacles' own motion (bounces, P49) does not by itself buy
+  speed.
+- **The response trades contacts for speed.** With the response on, the planner expects a yielding obstacle to flee,
+  so it passes closer, and contacts rise. The interval only just reaches 0, so this is suggestive, not shown.
+- **Caveat (set in PLAN before the run):**
+  - Zeroing removes both parts of the response:
+    - the part that differs between plans (0.35–0.73 px at steps 1–8);
+    - the part common to all of them (0.16–0.46 px).
+  - Only the first separates one plan from another. Some of the lost speed may come from a worse forecast common to
+    every plan, which still moves each plan's cost.
+  - So this run shows that the gain needs the response head. It does not show that the gain comes from predicting how
+    obstacles respond to *this* plan rather than another.
+  - The test that splits the two parts replaces each obstacle's response with its mean over the candidates (P89c, set
+    out in PLAN).
+
+**Planning:** P90's GPU stage started at 14:24, when P89a ended. The video service was stopped at about 14:05, on your
+word.

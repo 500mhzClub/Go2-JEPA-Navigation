@@ -34,7 +34,8 @@ from go2nav.sim import reactive_balls as world
 from go2nav.training.balls import to_pixels
 
 FAR = 1000.             # px: slots that are not obstacles are put out of every gap
-OBSTACLE_RESPONSE = True  # after P86, an ablation: False zeroes the JEPA head's response on obstacles (the robot's kept)
+OBSTACLE_RESPONSE = True  # after P86, ablations: False zeroes the JEPA head's response on obstacles (the robot's kept);
+                          # P89c: 'mean' replaces it with its mean over the task's candidates (the part common to all plans)
 PERSIST = 1             # P65: a slot counts while it was in use at any of the last PERSIST frames (1: this frame only)
 MEMORY_FRACTION = .3    # the process's VRAM cap; lower when the R9700 is shared
 CHUNK = 4096            # JEPA rollouts per forward pass; smaller to fit a lower cap (the result is per rollout)
@@ -157,6 +158,9 @@ def jepa_forecaster(tracker, world_path, device, chunk=None, state_box=None):
         acts = torch.cat((past.repeat_interleave(c, 0), future), 1)
         out = []
         flag = None
+        if OBSTACLE_RESPONSE == 'mean':              # P89c: the mean over this task's candidates, so a chunk holds whole tasks
+            assert chunk % c == 0, (chunk, c)
+            model.response_group = c
         if model.config.self_flag:                   # P63: the slot on the robot's own known position
             agent = torch.as_tensor(history['agent'][:, -1], dtype=torch.float32, device=device)
             flag = self_flag_of(p[:, -1], m[:, -1], agent).repeat_interleave(c, 0)
@@ -308,13 +312,16 @@ def main():
     r.add_argument('--invariant', action='store_true', help='P64 D3, privileged: no action dependence where none is real')
     r.add_argument('--persist', type=int, default=1, help='P65: frames a slot keeps counting after its last in-use frame')
     r.add_argument('--kinds', default=None, choices=('indifferent', 'yielding', 'pausing'), help='P66: every obstacle one kind')
-    r.add_argument('--no-obstacle-response', action='store_true',
-                   help='after P86, an ablation: the JEPA head moves the robot only, not the obstacles')
+    ablate = r.add_mutually_exclusive_group()
+    ablate.add_argument('--no-obstacle-response', action='store_true',
+                        help='after P86, an ablation: the JEPA head moves the robot only, not the obstacles')
+    ablate.add_argument('--mean-obstacle-response', action='store_true',
+                        help="P89c, an ablation: each obstacle's response is its mean over the task's candidates")
     r.add_argument('--memory-fraction', type=float, default=MEMORY_FRACTION, help='the VRAM cap; lower when shared')
     r.add_argument('--chunk', type=int, default=CHUNK, help='JEPA rollouts per forward pass')
     args = parser.parse_args()
     PERSIST = args.persist
-    OBSTACLE_RESPONSE = not args.no_obstacle_response
+    OBSTACLE_RESPONSE = 'mean' if args.mean_obstacle_response else not args.no_obstacle_response
     MEMORY_FRACTION, CHUNK = args.memory_fraction, args.chunk
     run(args.forecaster, args.episodes, args.out, args.slots, args.world, limit=args.limit, diagnose=args.diagnose,
         invariant=args.invariant, kinds=args.kinds)

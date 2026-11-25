@@ -139,3 +139,26 @@ def test_ablation_zeroes_the_obstacles_response_and_keeps_the_robots():
     assert torch.allclose(full[:, :, 0], cut[:, :, 0])                                      # the robot as before
     assert not torch.allclose(full[:, :, 1:], cut[:, :, 1:])
     assert torch.allclose(cut[:, :, 1:], predict_state(world, states, -actions, flag=flag)[:, :, 1:])   # no action path left
+
+
+def test_mean_ablation_gives_each_task_one_obstacle_response_and_keeps_the_robots():
+    from go2nav.models.slot_world import predict_state
+    world = blind()
+    torch.nn.init.normal_(world.response[-1].weight)
+    states, _, flag = inputs()                                                              # 2 tasks
+    states, flag = states.repeat_interleave(3, 0), flag.repeat_interleave(3, 0)            # 3 candidates each
+    actions = torch.randn(6, 3, 2)
+    out = {}
+    for mode in (True, False, 'mean'):
+        world.obstacle_response, world.response_group = mode, 3
+        out[mode] = predict_state(world, states, actions, flag=flag)
+    assert torch.allclose(out['mean'][:, :, 0], out[True][:, :, 0])                         # the robot's per candidate
+    full, mean = (out[k][:, :, 1:]-out[False][:, :, 1:] for k in (True, 'mean'))            # the obstacles' response
+    assert not torch.allclose(full, full.unflatten(0, (2, 3))[:, :1].expand(-1, 3, -1, -1, -1).flatten(0, 1))
+    assert torch.allclose(mean, full.unflatten(0, (2, 3)).mean(1, keepdim=True).expand(-1, 3, -1, -1, -1).flatten(0, 1),
+                          atol=1e-6)
+    same = actions.unflatten(0, (2, 3))[:, :1].expand(-1, 3, -1, -1).flatten(0, 1)          # identical candidates
+    world.obstacle_response = 'mean'
+    cut = predict_state(world, states, same, flag=flag)
+    world.obstacle_response = True
+    assert torch.allclose(cut, predict_state(world, states, same, flag=flag), atol=1e-6)

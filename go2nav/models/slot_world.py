@@ -317,8 +317,15 @@ def predict_state(world, states, actions, extra=None, flag=None):
                                         latent if world.config.interaction_memory else None)
         if world.config.presence:                # P87: obstacles from the robot's next position, not its action
             response = presence_response(world, states, step[..., -2:], response, flag)
-        if not getattr(world, 'obstacle_response', True):   # after P86 (an ablation): the head's part on the robot only
+        ablation = getattr(world, 'obstacle_response', True)
+        if ablation is False:                    # after P86 (an ablation): the head's part on the robot only
             response = response*flag.float()[:, None, :, None]
+        elif ablation == 'mean':                 # P89c: each obstacle's response is its mean over a group of rows (the
+            g = world.response_group             # planner's candidates for one task), the robot's kept per row
+            assert response.shape[0] % g == 0, (response.shape, g)
+            mean = response.unflatten(0, (-1, g)).mean(1, keepdim=True).expand(-1, g, *response.shape[1:]).flatten(0, 1)
+            robot = flag.float()[:, None, :, None]
+            response = response*robot+mean*(1-robot)
         part = getattr(world, 'train_part', 'both')  # P71c: 'base' trains all but the head; 'head' trains the head alone
         if part == 'base':
             response = response.detach()
