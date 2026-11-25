@@ -7785,3 +7785,40 @@ baseline (no action, no robot) cancels in the contrast, so depth and inputs were
   something inside the world model's training, not measured.
 - **So the response is data-starved inside the world model.** The counterfactual term sees 16 moments and one pair of
   tapes a step: about a tenth of what the head can use.
+
+## P95a: P83b's head at ten times the budget fails the fine-contrast bar, passes every guard, and gives the best P67 response yet (25 November)
+
+PLAN P95 (your choice after the step back). P83b with only its response head training, for 3,500 steps. The
+counterfactual term ran over all 8 tapes of 64 moments a step, with the main losses on. 22:54–23:32 on the R9700,
+alone (cap 0.5; the head's gradients against float64 checked first, 6e-6). The full suite: 444 passed, 5 skipped.
+
+| Bars (against P83b, the starting point) | P83b | **P95a** | Needed | |
+|---|---|---|---|---|
+| Fine aim at step 8, the slots' held-out planner tapes | +0.16 | **+0.18** | at least +0.26 | **fail** |
+| P67 explained at 8 steps | +0.26 | **+0.33** | at least +0.24 | pass |
+| The branch tapes explained at 8 steps | +0.73 | +0.70 | at least +0.68 | pass |
+| Obstacles' open loop at 8 steps, median | 0.93 px | 0.93 px | 0.98 or less | pass |
+| False responses at 8 steps, RMS | 0.19 px | 0.18 px | 0.19 or less | pass |
+
+| Other readings | P83b | P95a |
+|---|---|---|
+| P67 explained at 4 steps | +0.33 | +0.35 |
+| P67's tapes, each step's aim at 1 / 2 / 4 / 6 / 8 / 10 / 12 | 0.55 / 0.48 / 0.36 / 0.27 / 0.22 / 0.17 / 0.14 | 0.56 / 0.50 / 0.43 / 0.34 / 0.27 / 0.20 / 0.15 |
+| Fine aim, the slots' held-out tapes, steps 1 / 2 / 4 / 6 / 7 / 8 | +0.33 / +0.36 / +0.27 / +0.29 / +0.23 / +0.16 | +0.42 / +0.42 / +0.31 / +0.32 / +0.27 / +0.18 |
+| Fine aim on exact positions, steps 1 / 4 / 8 | +0.35 / +0.27 / +0.17 | +0.47 / +0.33 / +0.20 |
+| Step-1 aim on all held-out moments (the offline fits: +0.54) | +0.36 | +0.44 |
+
+**Reading:**
+- **By the bar set before the run, P95a fails:** +0.18 at step 8 against +0.26.
+- **More data lifts the response, most at the first steps:** +0.09 at step 1, +0.02 to +0.06 at steps 2 to 7, and
+  +0.02 at step 8. That fits the mechanism (STATUS, "taken apart"): a better one-step reaction still decays through the
+  blend fed back.
+- **On P67's measure it is the best response yet.** It explains +0.33 at 8 steps against P83b's +0.26, above P67's
+  8-step bar of +0.3, which no model had passed. Each step's aim on P67's tapes rises by +0.05 to +0.07 from step 4 to
+  step 8. P67's tapes are the planner's own candidates on the planning tasks.
+- **Nothing else was lost:** the forecast, the gross contrasts and the false responses are all at P83b's level.
+- **A caveat on the capability bar's reading,** not a change to it: it is one step on one moment (224 obstacles), and
+  every model dips there (P83b +0.23 at step 7, +0.16 at step 8). P67's reading covers 1,230 moments.
+- **The progress ledger:** a new best on P67's 8-step measure (+0.33 against P83b's +0.26); the fine-contrast bar not
+  met.
+- **Next:** P95 planned the planning test only if this bar passed. Brought to you.
