@@ -5677,6 +5677,13 @@ size against the truth's.
 - **The L1 hypothesis holds** if P93b's aim on the exact held-out planner tapes rises at least +0.05 above P93a's at
   both steps 4 and 8 (P93a +0.19 and +0.18, so at least +0.24 and +0.23). Then the path is a mean-seeking term with
   targets that don't slip. Set out with you.
+  - **Added at 19:05, before the result** (your question about LeCun's argument): if it holds, the mean is evidence that
+    the outcome has a spread, not a recipe to adopt as it stands.
+  - A mean of "flees" and "stays" is a state that never occurs. The collision cost is not linear in that state, so the
+    planner needs the spread, not one point. That is LeCun's case for a latent variable in the JEPA's predictor.
+  - So the candidate next rung represents the spread: a latent variable, or a mixture. P81's mixture (24 November) ran
+    while the counterfactual term was mostly off (the bug found after P82). Its blend of modes was trained only by
+    that term, so its failure is confounded.
 - **The rollout's form is the limit** if not. Then a first-principles and literature step on how object world models
   learn a threshold-like interaction over several steps, written up with a proposed rung for your approval.
 - **Either way the size is reported.** A size at step 8 more than twice the truth's is read as responding everywhere,
