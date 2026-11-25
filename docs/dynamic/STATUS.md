@@ -7145,3 +7145,66 @@ you.
   - Graph network simulators (Sanchez-Gonzalez et al. 2020) give interactions only within a connectivity radius.
   - Molecular dynamics shifts the force at a cutoff (the shifted-force potential), so it is exactly zero at the
     radius and beyond.
+
+## P88a, and the review's causal reading tested on the data: refuted (25 November)
+
+**P88a** (PLAN P88: P87's head local, within 24 px of the robot's next position and shifted to zero at the edge;
+8,000 steps against P83a) **fails like P87a.**
+
+| | P88a | P87a | P83a | Bar |
+|---|---|---|---|---|
+| P67 explained at 4 / 8 / 12 | +0.01 / −0.02 / −0.03 | +0.01 / −0.01 / −0.02 | +0.24 / +0.18 / +0.05 | above +0.18 at 8 |
+| Each step's aim at 1 / 8 | −0.32 / −0.02 | −0.20 / 0.00 | 0.48 / 0.17 | above 0.17 at 8 |
+| Forecast at 8 | 1.41 px | 1.41 px | 1.31 px | 1.39 or less |
+| False responses (energy; RMS at 8) | 0.000; 0.17 px | 0.000; 0.19 px | 0.000; 0.17 px | 0.01 or less |
+
+Removing the offset did not make φ learn the response.
+
+**Four diagnostics** (CPU; the training cache's branch moments, the observed branches only, no labels):
+- **The robot's predicted next position is right** in P83a, P87a and P88a: across tapes it explains +0.94 (aim
+  +0.97). φ was given a robot that moves with the tape.
+- **φ's inputs carry the response when fitted directly** (`presence_fit.py`: a stand-alone network shaped like φ,
+  fitted to the observed difference between tapes at step 1, scored on held-out moments):
+
+  | Step 1, held out | Explained | Aim | Size |
+  |---|---|---|---|
+  | φ's inputs, L1 | +0.10 | +0.32 | 0.31 |
+  | φ's inputs, squared error | +0.11 | +0.33 | 0.35 |
+  | φ's inputs plus the action | +0.14 | +0.38 | 0.38 |
+  | P83a, inside the world model (presence_probe.py) | +0.15 | +0.40 | 0.33 |
+
+  So the world model's training failed to isolate the response for φ. L1 is not the cause.
+- **The review's claim, on observed states** (`presence_fit_steps.py`: each step's move from step 1 to 8, fitted
+  one step at a time on observed states, held out):
+
+  | Aim / explained of each step's move | 1 | 2 | 4 | 8 |
+  |---|---|---|---|---|
+  | The marginal-action form (P79/P83's h(a) − h(0)) | +0.32 / +0.10 | +0.35 / +0.12 | +0.40 / +0.16 | +0.42 / +0.18 |
+  | The presence form (P87/P88's φ) | +0.24 / +0.05 | +0.33 / +0.11 | +0.38 / +0.14 | +0.41 / +0.17 |
+
+  The marginal form does not decay at later steps, and the presence form is no better. **The review's section 3 is
+  refuted:** the head's form is not what limits the later steps.
+- **P83b, fed the observed states against its own rollout** (`teacher_vs_rollout.py`, 600 moments × 4 tapes):
+
+  | Each step's aim (size) | 1 | 2 | 4 | 8 |
+  |---|---|---|---|---|
+  | P83b, fed the observed states | +0.44 (0.35) | +0.37 (0.39) | +0.43 (0.49) | +0.49 (0.52) |
+  | P83b, its own rollout | +0.44 (0.35) | +0.33 (0.34) | +0.37 (0.41) | +0.37 (0.45) |
+  | P83a, its own rollout | +0.43 (0.32) | +0.31 (0.28) | +0.35 (0.36) | +0.33 (0.41) |
+
+  On the training distribution the rollout costs about 0.1 of aim by step 8, and the aim does not decay to 0.14.
+  On P67's test (all-yielding tasks, 32 tapes, the simulator's truth) P83b's per-step aim falls from 0.55 to 0.22 by
+  step 8.
+
+  Fed the observed states, part of the later steps' aim is the obstacles' own observed motion continuing (P88a,
+  with no response at step 1, reaches +0.41 at step 8 that way). So the fed-observed row is an upper reference, not
+  the head alone.
+
+**What this changes:**
+- The later steps' poor aim on P67 is not the head's causal form. The rollout explains only a small part of it.
+- The rest is a gap between the training branches and P67's test. Candidates, not yet measured:
+  - the tapes: the data policy's four, against P67's 32 random ones;
+  - the kinds: mixed, against all yielding;
+  - the truth: slots, against the simulator.
+- **Third failure in a row since P83b** (P85a, P87a, P88a). Under the iterate rule and the ledger: a step back,
+  decided with you.
