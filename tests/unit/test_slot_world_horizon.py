@@ -7,11 +7,11 @@ from go2nav.models.slot_world import (SlotWorldConfig, SlotWorldModel, horizon_r
 N, S, K, D = 3, 6, 4, 8
 
 
-def model(on=True, open_head=True):
+def model(on=True, open_head=True, past=False):
     torch.manual_seed(0)
     config = SlotWorldConfig(slot_dim=D, slots=K, raw_slots=True, loss='l1', relative=True, position_fourier=True,
                              self_flag=True, interaction=True, slot_identity=True, action_blind=True, history=N,
-                             horizon_response=on)
+                             horizon_response=on, horizon_history=past)
     world = SlotWorldModel(config)
     if open_head:                                          # off the zero start, so a response would show
         torch.nn.init.normal_(world.response[-1].weight, std=.1)
@@ -140,3 +140,43 @@ def test_the_one_step_term_sees_the_rollouts_first_step():
     plain = predict_state(world, states, acts, flag=flag)[:, -1]
     assert not torch.allclose(one[:, 1:3], plain[:, 1:3])  # the near obstacles respond in one step
     assert torch.equal(one[:, 0], plain[:, 0])              # the robot's slot is the same
+
+
+def moving(gap=5.):
+    """`scene` with each slot having moved over the history, so its last two steps are not zero."""
+    p, v, flag = scene(gap)
+    drift = torch.randn(2, 1, K, 2)
+    return p+drift*torch.arange(N).float()[None, :, None, None]-drift*(N-1), v, flag
+
+
+def test_with_history_a_plan_beyond_24_px_still_gives_exactly_no_response():
+    world = model(past=True)
+    p, v, flag = moving(gap=30.)
+    p[:, :, 3] = p[:, :, 3].clamp(max=63.)
+    acts = torch.zeros(2, N-1+S, 2)
+    states = slot_state(world, v, p)
+    rolled = rollout_state(world, states, acts, S, flag)
+    world.obstacle_response = False
+    assert torch.equal(rolled, rollout_state(world, states, acts, S, flag))
+
+
+def test_with_history_the_one_step_term_sees_the_rollouts_first_step():
+    world = model(past=True)
+    p, v, flag = moving()
+    states, acts = slot_state(world, v, p), torch.randn(2, N, 2)
+    one = predict_state(world, states, acts, flag=flag, horizon_first=True)[:, -1]
+    assert torch.allclose(one, rollout_state(world, states, acts, 1, flag)[:, 0], atol=1e-6)
+
+
+def test_the_history_changes_the_response():
+    world = model(past=True)
+    p, v, flag = moving()
+    still, _, _ = scene()
+    still[:, -1] = p[:, -1]                                  # the same moment, a history at rest
+    acts = torch.randn(2, N-1+S, 2)
+    a = rollout_state(world, slot_state(world, v, p), acts, S, flag)
+    b = rollout_state(world, slot_state(world, v, still), acts, S, flag)
+    world.obstacle_response = False
+    da = a-rollout_state(world, slot_state(world, v, p), acts, S, flag)
+    db = b-rollout_state(world, slot_state(world, v, still), acts, S, flag)
+    assert not torch.allclose(da[:, :, 1:3], db[:, :, 1:3])

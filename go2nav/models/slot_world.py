@@ -93,6 +93,9 @@ class SlotWorldConfig:
                                   # learns the expected outcome at each horizon (the end-averaged, kind-blind ceiling); a
                                   # stepped point forecast feeds back a blend of the outcomes (docs/REVIEW_2026-11-25.md)
     horizon_hidden: int = 96
+    horizon_history: bool = False  # P94d: with `horizon_response`, each horizon step also reads the obstacle's last two
+                                  # observed steps at the moment and its last step relative to the robot's (a clue to
+                                  # its kind, which P79's head read), the latter faded like the robot's other inputs
     interaction_memory: bool = False  # P73: the head also reads each slot's latent from the predictor, which has attended
                                   # over the whole history (with `history` 12, what the slot did when it last met the robot)
     step_scale: bool = False      # P72: position errors over the spread of one step's motion (about 1.2 px), not of
@@ -170,12 +173,14 @@ class SlotWorldModel(nn.Module):
                                               nn.Linear(h, 2))
                 nn.init.zeros_(self.presence[-1].weight)
                 nn.init.zeros_(self.presence[-1].bias)
+            if c.horizon_history and not c.horizon_response:
+                raise ValueError('horizon_history needs horizon_response')
             if c.presence_radius and not c.presence:
                 raise ValueError('presence_radius needs presence')
             if c.horizon_response:                                    # P94: the gated recurrence over the horizon
                 if not (c.action_blind and c.relative) or c.interaction_modes or c.presence:
                     raise ValueError('horizon_response needs action_blind and relative, without modes or presence')
-                f, hh = HORIZON_FEATURES, c.horizon_hidden
+                f, hh = HORIZON_FEATURES+(6 if c.horizon_history else 0), c.horizon_hidden
                 self.horizon_gates = nn.Linear(f+hh, 2*hh)
                 self.horizon_cand = nn.Linear(f+hh, hh)
                 self.horizon_out = nn.Linear(hh, 2)
@@ -265,18 +270,31 @@ def horizon_recurrence(world, x):
     return torch.stack(out, 1)
 
 
-def horizon_inputs(prev, robot, own, plan):
+def horizon_inputs(prev, robot, own, plan, past=None, rel_step=None):
     """P94: the recurrence's inputs (…, S, K, 7) with the robot, and the same with no robot. `prev` (…, S, K, 2) px is each
     obstacle before the step, `robot` (…, S, 1, 2) px the robot after it, `own` (…, S, K, 2) px the obstacle's own step
-    and `plan` (…, S, 2) the actions."""
+    and `plan` (…, S, 2) the actions. P94d (`horizon_history`): also `past` (…, S, K, 4) px, the obstacle's last two
+    observed steps (robot-independent: the same in both copies), and `rel_step` (…, S, K, 2) px, its last observed step
+    relative to the robot's (robot-dependent: faded with the rest, 0 in the no-robot copy), 13 values in all."""
     rel = prev-robot
     dist = rel.norm(dim=-1, keepdim=True)
     w = ((HORIZON_FAR_PX-dist)/(HORIZON_FAR_PX-HORIZON_NEAR_PX)).clamp(0, 1)
     a = plan.float()[..., None, :].expand(*rel.shape[:-1], 2)/STEP_PX
     own = own/STEP_PX
-    near = torch.cat((rel/REACH_PX*w, (dist*w+HORIZON_FAR_PX*(1-w))/REACH_PX, a*w, own), -1)
-    far = torch.cat((torch.zeros_like(rel), torch.full_like(dist, HORIZON_FAR_PX/REACH_PX), torch.zeros_like(a), own), -1)
-    return near, far
+    near = [rel/REACH_PX*w, (dist*w+HORIZON_FAR_PX*(1-w))/REACH_PX, a*w, own]
+    far = [torch.zeros_like(rel), torch.full_like(dist, HORIZON_FAR_PX/REACH_PX), torch.zeros_like(a), own]
+    if past is not None:
+        near += [past/STEP_PX, rel_step/STEP_PX*w]
+        far += [past/STEP_PX, torch.zeros_like(rel_step)]
+    return torch.cat(near, -1), torch.cat(far, -1)
+
+
+def horizon_past(world, states, me):
+    """P94d: each slot's last two observed steps (…, T, K, 4) px at every frame of `states`, and its last step relative to
+    the robot's (…, T, K, 2) px, detached."""
+    steps, _ = steps_px(world, states)
+    robot_step = (steps[..., :2]*me).sum(2, keepdim=True)
+    return steps.detach(), (steps[..., :2]-robot_step).detach()
 
 
 def horizon_first_response(world, states, step, response, actions, flag):
@@ -288,7 +306,8 @@ def horizon_first_response(world, states, step, response, actions, flag):
     me = flag.float()[:, None, :, None]                                                 # (B, 1, K, 1)
     pos, step = (states[..., -2:]*size).detach(), step.detach()
     robot = ((pos+step+response.detach())*me).sum(2, keepdim=True)                      # (B, T, 1, 2)
-    near, far = horizon_inputs(pos, robot, step, actions)
+    past = horizon_past(world, states, me) if world.config.horizon_history else (None, None)
+    near, far = horizon_inputs(pos, robot, step, actions, *past)
     b, t, k, f = near.shape
     run = lambda x: world.horizon_out(horizon_recurrence(world, x.reshape(b*t*k, 1, f))).reshape(b, t, k, 2)
     return (run(near)-run(far))*(1-me)*flag.any(-1).float()[:, None, None, None]
@@ -306,7 +325,11 @@ def horizon_response_of(world, history, rolled, plan, flag):
     me = flag.float()[:, None, :, None]                                                 # (B, 1, K, 1)
     pos = (rolled[..., -2:]*size).detach()                                              # (B, S, K, 2), after each step
     prev = torch.cat((history[:, -1:, :, -2:]*size, rolled[:, :-1, :, -2:]*size), 1).detach()
-    near, far = horizon_inputs(prev, (pos*me).sum(2, keepdim=True), pos-prev, plan)
+    past = (None, None)
+    if world.config.horizon_history:             # P94d: the last observed steps at the moment, at every horizon
+        steps, rel_step = horizon_past(world, history, me)
+        past = (steps[:, -1:].expand(-1, pos.shape[1], -1, -1), rel_step[:, -1:].expand(-1, pos.shape[1], -1, -1))
+    near, far = horizon_inputs(prev, (pos*me).sum(2, keepdim=True), pos-prev, plan, *past)
     b, s, k, f = near.shape
 
     def run(x):

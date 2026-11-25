@@ -5788,6 +5788,37 @@ step (`horizon_first`).
 
 **Length:** about 25 minutes on the GPU, then about 5 minutes of scoring.
 
+### P94d. After P94c: the per-horizon head reads the obstacle's recent history (25 November, launched 21:14; your choice at the reassessment)
+
+**Why** (STATUS, P94c): P94a and P94c removed the decay, with the aim flat from step 2 to step 8. But it sits at about
++0.2, below P90a's step-1 +0.28.
+- The one-step term's signal was ruled out by P94c.
+- **What P90a's head read and P94's does not:** the obstacle's last two observed steps, and its step relative to the
+  robot's. They carry what it did recently near the robot: fled, stopped or carried on, a clue to its hidden kind. The
+  per-horizon head reads only the predictor's forecast of the next step.
+
+**The one change from P94c** (`horizon_history`): at every horizon step the recurrence also reads two things.
+- **The obstacle's last two observed steps at the moment** (4 values, the same at every horizon). Robot-independent,
+  so they are the same in the no-robot copy and cancel there.
+- **Its last observed step relative to the robot's** (2 values). Robot-dependent, so it fades with the same 16-to-24 px
+  weight and is 0 in the no-robot copy. A plan beyond 24 px still gives exactly 0.
+- In the one-step term the same features come from each frame's own last two steps, so the one-step prediction still
+  equals the rollout's first step.
+
+**Before the run:**
+- **Unit tests:** a far plan gives exactly 0; the one-step prediction equals the rollout's first step, with the new
+  inputs; the history changes the response.
+- **GPU against the float64 reference** (`p94_device_check.py` with the new setting).
+
+**Bars:** P94a's, unchanged. The capability: the fine aim at step 8 at least +0.26. The guards: P67 at 8 steps at
+least +0.18; the branch tapes at least +0.64; the open loop no worse than 1.31 px; false responses no more than
+0.19 px. Also read: the aim at step 1 against P90a's +0.28.
+
+**If it fails:** it is the third failure on this path, so a step back, by the rule. The candidates then are route
+(B), held modes, or parking the fine contrasts.
+
+**Length:** about 25 minutes on the GPU, then about 5 minutes of scoring.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
