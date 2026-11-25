@@ -7356,5 +7356,65 @@ the GPU, beside `qwen-h3-video` until about 14:05 (cap 0.15, chunks of 2,048; ch
   - The test that splits the two parts replaces each obstacle's response with its mean over the candidates (P89c, set
     out in PLAN).
 
-**Planning:** P90's GPU stage started at 14:24, when P89a ended. The video service was stopped at about 14:05, on your
-word.
+## P90a: the term on the planner's kind of tape gains a little there, loses on the gross tapes, and fails its guard (25 November)
+
+PLAN P90. P83a's recipe, 8,000 steps; the counterfactual term's pairs drawn from 8 tapes a moment (the 4 old ones and
+the 4 planner tapes). 14:40–15:03 on the R9700, capped at 0.25, with nothing else on it.
+- **Checked first:** GPU against CPU on the 8-tape cache, worst relative gradient difference 1.4e-4 (pairs (4, 5) and
+  (1, 6)).
+- **P83a rescored on the GPU beside it:** +0.24 / +0.18 explained at 4 / 8 on P67, as before. On the branch tapes,
+  +0.57 / +0.69 (the CPU gave +0.71 at 8).
+
+| Bar (P67, 8 steps) | P83a (GPU) | P90a | Needed | |
+|---|---|---|---|---|
+| Explained, P67's own tapes | +0.18 | +0.22 | above +0.18 | pass |
+| Each step's aim at step 8, P67's own tapes | 0.17 | 0.18 | above 0.17 | pass |
+| Explained, the branch tapes (the gross skill kept) | +0.69 | **+0.63** | at least +0.64 | **fail** |
+| Obstacles open loop, median | 1.31 px | 1.28 px | 1.31 or less | pass |
+
+| Each step's aim at 1 / 2 / 4 / 6 / 8 / 10 / 12 | P83a | P90a |
+|---|---|---|
+| P67's own tapes | 0.48 / 0.42 / 0.28 / 0.19 / 0.17 / 0.14 / 0.13 | 0.51 / 0.47 / 0.32 / 0.20 / 0.18 / 0.14 / 0.12 |
+| The branch tapes | 0.71 / 0.76 / 0.71 / 0.67 / 0.65 / 0.57 / 0.54 | 0.71 / 0.76 / 0.70 / 0.65 / 0.62 / 0.53 / 0.51 |
+
+- **The gain on the planner's tapes is small and early:** +0.03 to +0.05 aim at steps 1-4, +0.01 by step 8.
+- **The response got smaller everywhere:** its size at step 8 is 0.53 against 0.61 on P67's tapes, and 0.77 against
+  0.82 on the branch tapes. That is what cost the guard.
+- **The term:** 0.63 over steps 1-1,000, then 0.49 from step 4,000 on, flat. (Not comparable with P83a's: the pairs
+  differ.)
+- **P90b and its planning test are not run,** by the bars.
+
+**Why, measured** (`diagnosis/p90_contrast_truth.py`, CPU; held-out validation branches, moment 0, 224 obstacles
+within 16 px of the robot). Each group's tapes are taken about the group's own mean, so the planner tapes measure the
+fine contrasts alone.
+
+| Planner tapes (the fine contrasts), step 1 → 8 | Aim against the simulator | Contrast, mean px a step |
+|---|---|---|
+| The simulator (the true contrast) | | 0.38 → 0.28 |
+| The slots, which are the term's targets | +0.53 → +0.16 | 0.49 → 1.11 |
+| P83a's rollout | +0.27 → +0.15 | 0.24 → 0.44 |
+| P90a's rollout | +0.28 → +0.16 | 0.19 → 0.38 |
+| P83b's rollout | +0.33 → +0.16 | 0.25 → 0.50 |
+| *For comparison: the old tapes (gross contrasts), P90a* | *+0.64 → +0.75* | |
+
+The targets against the truth, positions about the group's mean (both splits alike):
+
+| | Slope of the slots on the truth | Error at step 8 | True contrast at step 8 |
+|---|---|---|---|
+| Old tapes | 0.86-0.91 | 1.95 px | 5.12 px |
+| **Planner tapes** | **0.67-0.81** | **2.03 px** | **2.08 px** |
+
+**Reading:**
+- **The fine contrasts are at the slots' noise floor.** On the planner tapes the targets carry the true contrast at
+  about three quarters of its size, with an error as large as the contrast itself. On the gross tapes the error is
+  under half the contrast.
+- **No model predicts the fine contrasts better than its targets carry them,** and P90a no better than P83a. Training
+  on them for 8,000 steps added almost nothing, and shrank the response.
+- **What this does not separate:**
+  - the noise in the *targets*, which more tapes a moment would average out without labels;
+  - the noise in the *inputs*: slots too imprecise near the robot for any model to tell apart two plans that differ
+    by when the 12 px threshold is crossed.
+- **The test that separates them:** P91, P90a with the term's targets on matched obstacles taken from the simulator
+  (labels for diagnosis only; see PLAN).
+
+**Planning:** P89c, the ablation with the response replaced by its mean over the candidates, has run since 15:05.

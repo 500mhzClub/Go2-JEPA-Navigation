@@ -5570,6 +5570,39 @@ Cap 0.3 and chunks of 4,096 (the defaults; 4,096 is 64 whole tasks), with the R9
   So the mean setting removes the head's part of the spread, as zeroing does. What is left reaches the obstacles
   through the core seeing the robot's slot.
 
+### P91. After P90a: is it the targets' noise or the inputs'? The term's targets from the simulator, for diagnosis (set out 25 November 15:30)
+
+**Why:** P90a failed its guard, and gained almost nothing on the planner's tapes (STATUS P90a).
+- On the planner tapes the term's targets, the slots' tracked outcomes, are as noisy as the fine contrast is large.
+  They also carry it at about three quarters of its size.
+- Two causes fit, and they need different fixes:
+  - **the targets' noise:** more tapes a moment, or more moments, would average it out, with no labels;
+  - **the inputs' noise:** the slots may not place an obstacle precisely enough relative to the robot for any model to
+    resolve when the 12 px threshold is crossed. That fix is in the slots: their precision near the robot, where
+    training them with the world model's loss would come in.
+- This is P90a's first failure since the step back (P89), so by the iterate rule the next rung runs without waiting.
+  It is a diagnosis, because the right fix depends on its answer.
+
+**The one change from P90a:** in the branch cache, each obstacle slot matched to a simulator obstacle at the moment
+(within 2 px, not the robot's) takes that obstacle's simulated positions on every branch as its target, in place of
+the slot's tracked positions.
+- The inputs (the histories), the vectors, the masses, unmatched slots and the main loss are all unchanged.
+- **Labels for diagnosis only:** this model is never used in a recipe or for planning.
+
+**Read:** P90a's readings, plus `p90_contrast_truth.py` on the held-out branches (the planner group against the
+simulator). The validation cache keeps the slots' targets, so the held-out readings are the same measure as P90a's.
+
+**What it decides (set before the run):**
+- **The targets' noise is the limit** if the planner tapes' aim against the simulator rises clearly above P90a's:
+  at least +0.05 at steps 2, 4 and 8 (P90a: +0.36, +0.26, +0.21 on the held-out branches). Then the fix without labels
+  is more tapes a moment: P92, set out then.
+- **The inputs are the limit** if it does not, and above all if the gain shows on the training branches but not the
+  held-out ones. Then the fix is in the slots: a reassessment with you, with the joint-training question you raised
+  (25 November, about 15:15).
+
+**Length:** about 25 minutes on the GPU (P90a's run), after P89c, so the GPU stays one job at a time. A cache
+transform on the CPU first, about 2 minutes, with the GPU-against-CPU check on the new cache.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
