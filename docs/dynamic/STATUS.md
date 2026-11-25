@@ -7720,3 +7720,31 @@ The training losses over steps 4,000 to 8,000 (one step / rollout): P90a 0.249 /
   P90a's late-step level, not its early one.
 - **The progress ledger:** two rungs without progress on the bars (P94a, P94c). The best response is still P83b's and
   the best planning P86's. By the rule, a reassessment with you.
+
+## P94d: reading the obstacle's recent history changes nothing either. Three failures on the per-horizon path (25 November)
+
+PLAN P94d (your choice at the reassessment). P94c with the per-horizon head also reading the obstacle's last two
+observed steps and its step relative to the robot's (`horizon_history`). 21:14–21:40 on the R9700, alone; GPU against
+float64 checked first. The full suite: 441 passed, 5 skipped.
+
+| Bars (against P90a) | P90a | P94a | P94c | **P94d** | Needed |
+|---|---|---|---|---|---|
+| Fine aim at step 8, the slots' held-out planner tapes | +0.16 | +0.19 | +0.18 | **+0.19** | at least +0.26: fail |
+| P67 explained at 8 steps | +0.22 | +0.13 | +0.12 | +0.12 | at least +0.18: fail |
+| The branch tapes explained at 8 steps | +0.63 | +0.57 | +0.57 | +0.56 | at least +0.64: fail |
+| Obstacles' open loop at 8 steps, median | 1.28 px | 1.38 | 1.37 | 1.38 | 1.31 or less: fail |
+| False responses at 8 steps, RMS | 0.14 px | 0.16 | 0.17 | 0.17 | 0.19 or less: pass |
+| Fine aim at step 1, the slots' held-out tapes | +0.28 | +0.18 | +0.19 | +0.18 | (P90a's +0.28) |
+
+**Reading:**
+- **The three per-horizon models converge on the same numbers,** to 0.01 on almost every reading. Neither the
+  one-step signal (P94c) nor the obstacle's recent history (P94d) moves them. So what limits the per-horizon head is
+  common to all three:
+  - its depth (one gated layer a step, against P90a's two-layer head);
+  - or its use of the robot's predicted next position, where P90a's head read the action and the robot's position
+    before the move;
+  - or the form of its subtraction (no robot at all, where P90a's was the same geometry with no action).
+- **What P94 did show:** a response predicted per horizon does not decay over the rollout. Its aim is flat from step 2
+  to step 8, as the mechanism (STATUS, "taken apart") predicted.
+- **By the rule:** three failures in a row on this path, so a step back. Brought to you with the options.
+- **The progress ledger:** unchanged since P83b (the response) and P86 (planning).
