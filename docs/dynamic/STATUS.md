@@ -7748,3 +7748,40 @@ float64 checked first. The full suite: 441 passed, 5 skipped.
   to step 8, as the mechanism (STATUS, "taken apart") predicted.
 - **By the rule:** three failures in a row on this path, so a step back. Brought to you with the options.
 - **The progress ledger:** unchanged since P83b (the response) and P86 (planning).
+
+## The step back after P94d: the response heads are under-sampled, not mis-shaped (25 November, CPU)
+
+Your choice at the step back: the offline head check (`diagnosis/head_form_check.py`; the simulator for scoring
+only). Small heads were fitted outside the world model on the slots' training branches at step 1, the way the
+counterfactual term trains them (each tape's move minus the tapes' mean, L1 by the spread, weighted by mass). They were
+scored on the held-out branches as each step's aim against the simulator: all moments, 1,522 obstacles within 16 px.
+The robot's predicted next position and the obstacles' own predicted step came from P94d's model. At step 1 either
+baseline (no action, no robot) cancels in the contrast, so depth and inputs were switched.
+
+| Step-1 aim, planner tapes / old tapes | One gated layer (P94's) | Two layers (P79's) |
+|---|---|---|
+| P79's inputs (the robot before the move, the action, the last two steps) | +0.44 / +0.66 | +0.54 / +0.67 |
+| P94's inputs (the robot's predicted next position) | +0.51 / +0.70 | +0.58 / +0.72 |
+| P94's inputs with the true next position | +0.54 / +0.74 | |
+| P94d's inputs (with the recent history) | +0.50 / +0.70 | +0.58 / +0.70 |
+| *The world models themselves, scored the same way* | *P94d +0.23 / +0.57* | *P90a +0.31 / +0.62; P83b +0.36 / +0.66* |
+
+**The sampling, the same fits at the world model's budget and above** (two-layer heads):
+
+| Step-1 aim, planner tapes / old tapes | P79's inputs | P94d's inputs |
+|---|---|---|
+| The world model's budget: 8,000 steps of 48 rows (16 moments), one pair of tapes, lr 3e-4 | +0.37 / +0.62 | +0.47 / +0.68 |
+| ... all 8 tapes about their mean | +0.42 / +0.65 | +0.52 / +0.70 |
+| ... 1,024 rows a step, one pair | +0.51 / +0.68 | +0.56 / +0.70 |
+| ... 1,024 rows and all 8 tapes | +0.54 / +0.68 | +0.58 / +0.71 |
+
+**Reading:**
+- **No form limits the step-1 aim.** Every head reaches +0.44 to +0.58 when fitted directly, against +0.23 to +0.36
+  inside the world models. P94's inputs are if anything better than P79's, and depth adds about +0.05 to +0.1.
+- **For P79's head, the budget explains it.** Fitted with the counterfactual term's own budget, P79's form reaches
+  +0.37, which is P83b's +0.36 and close to P90a's +0.31. More moments a step add the most (+0.14), and all 8 tapes
+  a further +0.03 to +0.05. P83b's 30,000 steps beat P90a's 8,000 the same way.
+- **For P94's head, the budget explains only half** (+0.47 at the budget against +0.23 in the model). The rest is
+  something inside the world model's training, not measured.
+- **So the response is data-starved inside the world model.** The counterfactual term sees 16 moments and one pair of
+  tapes a step: about a tenth of what the head can use.
