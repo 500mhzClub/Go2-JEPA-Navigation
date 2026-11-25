@@ -7590,3 +7590,64 @@ short of the +0.23 needed.
 - **Next, by the rule:** a first-principles and literature step on learning a threshold-like interaction over several
   rollout steps, written up with a proposed rung for your approval. No run until then.
 - **The progress ledger:** unchanged. The best response is still P83b's and the best planning P86's.
+
+## The fine contrasts' decay taken apart: the rollout feeds back a blend of possible outcomes (25 November, CPU)
+
+First principles for the literature step after P93b. The simulator and labels for scoring only; nothing trained.
+
+**1. The model learned the one-step reaction; the rollout loses it** (`diagnosis/teacher_forced_contrast.py`;
+P93's exact held-out branches, 309 obstacles, planner tapes, aim against the simulator):
+
+| Steps 1 / 2 / 4 / 6 / 8 | Rolled out | Teacher forced (the true state put back each step) | Only the obstacles' positions put back | Only the robot's slot put back |
+|---|---|---|---|---|
+| P93a (L1, exact data) | +0.44 / +0.41 / +0.19 / +0.20 / +0.18 | +0.44 / +0.35 / +0.27 / +0.42 / +0.36 | +0.44 / +0.35 / +0.28 / +0.41 / +0.33 | +0.44 / +0.43 / +0.19 / +0.20 / +0.17 |
+| P93b (squared, exact data) | +0.38 / +0.42 / +0.28 / +0.26 / +0.19 | +0.38 / +0.52 / +0.43 / +0.60 / **+0.51** | +0.38 / +0.52 / +0.42 / +0.59 / +0.46 | +0.38 / +0.43 / +0.29 / +0.27 / +0.21 |
+| P90a (trained on the slots) | +0.30 / +0.37 / +0.23 / +0.24 / +0.18 | +0.30 / +0.47 / +0.38 / +0.52 / +0.44 | +0.30 / +0.50 / +0.41 / +0.53 / +0.41 | +0.30 / +0.38 / +0.25 / +0.24 / +0.21 |
+
+Forcing only the obstacles' 64-d vectors changes nothing (P93b +0.18 at step 8). So the loss is in the obstacles'
+rolled-out positions. Their error (P93b, obstacles within 16 px):
+
+| px at steps 1 / 2 / 4 / 8 | Shared by the tapes | Differing between the tapes | The true contrast between the tapes |
+|---|---|---|---|
+| Median | 0.59 / 1.24 / 1.87 / 3.12 | 0.26 / 0.50 / 0.94 / 1.35 | 0.21 / 0.54 / 1.01 / 1.49 |
+| RMS | 0.90 / 1.72 / 3.10 / 5.88 | 0.59 / 1.02 / 1.65 / 2.65 | 0.64 / 1.11 / 1.84 / 2.93 |
+
+**2. How much a state error costs, with exact physics** (`diagnosis/precision_ceiling.py`; 4,000 fresh hard-toy
+states with mixed kinds, P90's planner tapes, 2,228 obstacles within 16 px; the error is shared by the tapes, as a
+model's state estimate is):
+
+| Aim at steps 1 / 4 / 8 | Kind known | Kinds averaged (at the end) |
+|---|---|---|
+| Exact start | +1.00 / +1.00 / +1.00 | +0.79 / +0.68 / +0.67 |
+| Start 0.5 px off | +0.77 / +0.79 / +0.76 | +0.64 / +0.57 / +0.55 |
+| Start 1 px off | +0.53 / +0.60 / +0.59 | +0.43 / +0.45 / +0.45 |
+| A drift of 0.8 px a step (median error 2.6 px at step 8) | +1.00 / +0.65 / +0.50 | |
+| A drift of 1.5 px a step (median 4.9 px at step 8) | +1.00 / +0.37 / +0.26 | |
+
+A start error lowers the aim evenly over the steps; only an error that grows makes it decay.
+
+**3. The mechanism, on the simulator alone:** the three kinds stepped from one shared position, averaged, and the
+average fed back as the next step's position. That is a point forecast that blends the possible outcomes and rolls out
+on the blend.
+
+| Kinds averaged, aim at steps 1 / 2 / 4 / 6 / 8 | Exact start | Start 0.5 px off |
+|---|---|---|
+| At the end (three self-consistent futures, then averaged) | +0.79 / +0.73 / +0.68 / +0.67 / +0.67 | +0.64 / +0.61 / +0.57 / +0.55 / +0.55 |
+| **At every step, the blend fed back** | +0.79 / +0.68 / +0.50 / +0.45 / **+0.41** | +0.64 / +0.58 / +0.45 / +0.40 / +0.38 |
+
+**Reading:**
+- **The world model's one-step reaction to the planner's fine contrasts is near the kind-blind ceiling.** Teacher
+  forced, P93b reads +0.51 at step 8, against +0.55 for the kind-blind simulator with a 0.5 px start error. Even P90a,
+  trained on the slots, reads +0.44.
+- **The rollout loses it, through the obstacles' own rolled-out positions.** The robot's path and the slot vectors are
+  not the cause.
+- **The leading cause is that the rollout runs on a blend.** Near the robot an obstacle's next step has several
+  possible outcomes (flee, stop or carry on, by its hidden kind; inside the radius or not). A point forecast blends
+  them, and the next step's 12 px decision is then taken on a state that never occurs. With exact physics, that alone
+  takes the kind-blind ceiling from +0.67 to +0.41 at step 8. The model's own imperfections take it on to +0.19.
+- **This is LeCun's argument about predicting the average (your question), measured in this toy.** It also explains
+  P81: its mixture fed back the probability-weighted blend of its modes at every step, which is this failure, and it
+  ran with the counterfactual term mostly off.
+- **What fixes it in the literature:** roll out self-consistent futures (a latent drawn once and held), and plan on the
+  expected cost over them. Examples: PETS's trajectory sampling, Trajectron++'s plan-conditioned latent modes, SPT-Flow.
+  The write-up and a proposed rung: docs/REVIEW_2026-11-25.md, for your approval.
