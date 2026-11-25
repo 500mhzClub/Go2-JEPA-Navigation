@@ -5869,6 +5869,35 @@ contrasts, against P83b's +0.36 inside the world model.
   49 minutes, 4 over the 45-minute default. Left to run: restarting at 3,000 steps would cost more than it saves. The
   next run's length will be sized from this rate.
 - P83b's branch tapes, measured at the start: +0.73 explained at 8 steps, so that guard is at least +0.68.
+- In the event the run took 38 minutes (22:54–23:32): the rate improved after the first steps.
+
+### P95b. The planning test with P95a (25 November, launched 23:43; your decision after P95a)
+
+**Why:** P95a failed P95's own bar, the fine aim at step 8 (+0.18 against +0.26), so by the plan this test would not
+have run. You chose to run it on P67's reading:
+- P95a explains +0.33 of the response on P67's tapes at 8 steps, against P83b's +0.26. It is the first model above
+  P67's 8-step bar of +0.3.
+- P67's tapes are the planner's own candidates on the planning tasks.
+- Every guard passed: the forecast, the gross contrasts and the false responses are at P83b's level.
+- The deviation from the plan is recorded here.
+
+**The run:** M3b exactly as P86, P89a and P89c. 1,000 all-yielding tasks, 48 steps, kinds hidden, persistence 6,
+P49's slots, the planner unchanged. Only the world model changes, P83b to P95a.
+
+**Read:** paired steps to the goal (on the tasks both complete cleanly), clean success and contacts.
+- Against P83b (P86's run): **the bar, set before the run, is faster than P83b, with the interval wholly below 0.**
+- Against `slots_cv`: for the record against P86's +0.57.
+
+**What it decides:**
+- **Faster than P83b:** the larger counterfactual budget improves planning. That is the best planning result, and a
+  recipe change (train the head at the larger budget) for the paper and the Go2 line.
+- **Level with P83b:** the better P67 response does not show in planning at this size, as P84 found for P83b over
+  P79b.
+- **Slower:** reported as it stands.
+
+**Length:** about 2.5 hours on the GPU (P86's run), over the 45-minute default. It is the same 1,000-task test as
+before, and fewer tasks can't resolve the differences (P84). Unattended; the R9700 otherwise free; cap 0.3 and chunks
+of 4,096, as before.
 
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
