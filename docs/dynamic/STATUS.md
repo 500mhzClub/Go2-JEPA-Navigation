@@ -7497,3 +7497,62 @@ at steps 2, 3 and 5; at 2, 4 and 8 they are +0.36, +0.22 and +0.16. Either way P
   contrasts. Whether finer contrasts would buy more planning speed is not measured.
 - **The progress ledger:** the best response is still P83b's and the best planning P86's. Since then P87a, P88a and
   P90a failed; P89a, P89b, P89c and P91 were diagnoses. By the rule, this is a reassessment with you.
+
+## P93: with every position exact, the first two steps improve and the later ones do not. The decay is the world model's (25 November)
+
+PLAN P93 (your choice at the reassessment). P90a's run with every position the world model sees or is trained towards
+taken from the truth: the main cache snapped frame by frame, the branch caches by identity at the moment. Labels for
+diagnosis only. 18:23–18:47 on the R9700, alone (cap 0.25; GPU against CPU on the new branch cache, worst relative
+gradient difference 1.8e-4).
+- **The check passed:** the held-out snapped targets read +1.00 against the simulator at every step.
+- **The design was revised before the run** (see PLAN): a per-frame snap of the branches failed the check (+0.40 →
+  +0.14), because near the robot a slot often slips onto another disc.
+
+**How the slots track an obstacle near the robot** (held-out branches, the 224 obstacle slots P90's diagnosis reads):
+
+| Planner tapes, step | 1 | 4 | 8 | 16 |
+|---|---|---|---|---|
+| Within 4 px of its own obstacle | 100% | 92% | 83% | 75% |
+| Slipped onto the robot | 1% | 8% | 13% | 15% |
+| Slipped onto another obstacle | 0.3% | 2% | 4% | 9% |
+| Error, median / 95th centile | 0.93 / 2.5 px | 1.09 / 6.1 px | 1.25 / 13.9 px | 1.51 / 26.8 px |
+
+The old tapes are a little better (10% on the robot at step 8). Through the slots, two of the planner's tapes differ by
+2.65 px over 16 steps; in truth they differ by 0.88 px.
+
+**The 2 x 2, held-out planner tapes, aim against the simulator** (`p90_contrast_truth.py`, moment 0):
+
+| Steps 1 / 2 / 3 / 4 / 5 / 6 / 7 / 8 | On the slots' positions (224 obstacles) | On exact positions (309) |
+|---|---|---|
+| P90a (trained on the slots) | +0.28 / +0.36 / +0.26 / +0.22 / +0.21 / +0.23 / +0.18 / +0.16 | +0.30 / +0.37 / +0.30 / +0.23 / +0.25 / +0.24 / +0.22 / +0.18 |
+| P93a (trained on exact positions) | +0.27 / +0.33 / +0.18 / +0.14 / +0.16 / +0.20 / +0.17 / +0.15 | **+0.44 / +0.41 / +0.31 / +0.19 / +0.21 / +0.20 / +0.21 / +0.18** |
+| P93a on its own training branches (1,032) | | +0.50 / +0.39 / +0.26 / +0.19 / +0.18 / +0.24 / +0.17 / +0.18 |
+
+| On exact positions, steps 1 → 8 | The simulator | P90a | P93a |
+|---|---|---|---|
+| Planner tapes: the response's size, mean px a step | 0.40 → 0.29 | 0.18 → 0.36 | **0.05** → 0.28 |
+| Old tapes (gross): aim against the simulator | | +0.73 → +0.74 | +0.71 → +0.64 |
+| Old tapes: the response's size | 0.56 → 0.77 | 0.22 → 0.67 | 0.06 → 0.54 |
+
+**By the rule set before the run: partial.** Against the bar of +0.41 / +0.27 / +0.21 at steps 2 / 4 / 8, P93a reads
++0.41 / +0.19 / +0.18. It meets the bar at step 2 and fails it at steps 4 and 8.
+
+**Reading:**
+- **Exact positions help only the first steps.** At step 1 P93a aims at +0.44, against P90a's +0.28 on the slots and
+  +0.30 on exact positions. From step 4 on it is no better than P90a.
+- **The decay over the rollout is the world model's, not the slots'.** With exact inputs and exact targets, on the
+  moments it was trained on, the aim still falls from +0.50 at step 1 to +0.18 by step 8.
+- **The response is far too small at the first steps:** 0.05 px at step 1, against 0.40 in truth (P90a on the slots,
+  0.19). With exact targets, the observed difference is exactly 0 wherever no obstacle reacts. An L1 term then
+  predicts 0 for every case where a reaction is less likely than not.
+  - That would also explain the decay: the model's uncertainty about the 12 px threshold grows with each step, so more
+    cases fall below even odds.
+  - This is a hypothesis, not yet tested.
+  - P69's squared term (on the slots, 23 November) responded everywhere. That fits the slots' heavy-tailed slips,
+    which a squared error amplifies.
+- **On the gross contrasts, exact positions made P93a worse** (+0.64 at step 8, against P90a's +0.74). Not explained.
+- **For joint training:** by this measure, better slot positions would buy the first one or two steps of the fine
+  response, not the later ones. The slips onto the robot are a real slot failure. On the Go2 the robot is not in its
+  own camera, so that particular slip would not arise there.
+- **The progress ledger:** unchanged. The best response is still P83b's and the best planning P86's. Brought to you
+  by the rule.
