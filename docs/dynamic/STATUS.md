@@ -7056,3 +7056,33 @@ without the responses fed back, the head's responses summed on top):
   - feeding the responses back makes the later responses too large, but does not lose the aim.
 - What is not yet known: why each later step's response is poorly aimed.
 - **The planning test** is a blunt instrument at 32 steps (above), and its re-baseline awaits your decision.
+
+## P86: the planning test at 48 steps. P83b passes M3b, the first learned forecaster to pass a planning bar (25 November)
+
+PLAN P86 and M3b. P86 runs the same 1,000 all-yielding tasks as P66, with kinds hidden and the planner unchanged; only
+the limit changes, to 48 steps. M3b's bar was set at about 01:20, before P83b's result came in at 02:05.
+
+| Forecaster | Clean success at 48 | Paired against `slots_cv` | Steps to the goal against `slots_cv`, paired (tasks both clean) | Contacts a task |
+|---|---|---|---|---|
+| Truth | 98.5% | +3.8 [+2.3, +5.4] | −2.32 [−2.78, −1.86] (933) | 0 |
+| `marginal`, the kind-blind simulator (the fair ceiling) | 98.1% | +3.4 [+1.8, +5.1] | −1.43 [−1.88, −0.99] (931) | 0 |
+| `cv`, true positions | 96.3% | +1.6 [−0.2, +3.4] | −0.45 [−0.90, −0.01] (914) | 0 |
+| **JEPA, P83b** | **94.9%** | **+0.2 [−1.5, +2.0]** | **−0.57 [−1.04, −0.10] (909)** | 0.028 |
+| `slots_cv` (constant velocity on the slots) | 94.7% | | | 0.021 |
+
+**M3b: P83b passes.**
+- **Faster:** −0.57 steps a task, with the interval wholly below 0. It recovers 40% of the fair headroom.
+- **No less successful:** +0.2 points, an interval that reaches 0.
+- At 32 steps (P84) the same model was +0.8 [−2.8, +4.3] on success, which could not tell. The paired steps can.
+
+**Beside the bar:**
+- **Against the fair ceiling:** P83b is 0.71 steps slower [+0.27, +1.17] and 3.2 points less clean [−4.8, −1.6].
+- **Against `cv` on true positions:** level, −0.09 [−0.55, +0.35]. The JEPA on the slots makes up what the slots'
+  noise costs constant velocity, about half a step.
+- **Failures** (P83b against `slots_cv`): timeouts 32 against 41; tasks with a contact 19 against 14. Contacts a task
+  are 0.028 against 0.021, +33%, with an interval that includes 0 [−0.006, +0.021].
+
+**What it does not show:** which part of P83b buys the speed. Its open-loop forecast of the obstacles' own motion is
+also better than constant velocity (bounces, P49), so the gain is not yet attributable to the response. The ablation
+that would attribute it is P83b with the obstacles' response zeroed, at 48 steps (about 2.5 hours on the GPU). It is
+not run: the GPU is on P87.
