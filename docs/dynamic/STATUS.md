@@ -7452,4 +7452,48 @@ of 4,096; checked against the CPU first). `runs/p50/p89c_jepa_yielding48_p83b_me
 - **Contacts:** P89c sits between P83b and P89a (0.024 against 0.028 and 0.017). No difference is resolved; P89a's
   suggestion that the response trades contacts for speed stays a suggestion.
 
-**Next:** P91 (the counterfactual term's targets from the simulator, for diagnosis only) started training at 17:37.
+## P91: with the term's targets from the simulator, nothing changes. The targets' noise is not the limit (25 November)
+
+PLAN P91. P90a's run with one change: in the branch cache, each obstacle slot matched to a simulator obstacle at the
+moment (within 2 px, not the robot's) takes the simulator's positions on every branch as its target. 20,427 of 48,000
+slot-moments were matched; their targets moved by 1.76 px on average. Labels for diagnosis only. 17:37–18:01 on the
+R9700, alone (cap 0.25; GPU against CPU on the new cache, worst relative gradient difference 2.4e-4).
+- **Checked that the new targets reached the training:** the run's config names the new cache, and the device check's
+  observed differences changed (the planner pair 1.80 px against 2.65 on P90a's cache).
+- **The term's value:** 0.65 → 0.53 → 0.48 over steps 1–1,000, 1,000–4,000 and 4,000 on (P90a 0.65 → 0.54 → 0.48).
+
+**Planner tapes, aim against the simulator** (`p90_contrast_truth.py`; moment 0, obstacles within 16 px):
+
+| Steps 1 / 2 / 3 / 4 / 5 / 6 / 7 / 8 | P90a (the slots' targets) | P91a (the simulator's targets) |
+|---|---|---|
+| Held-out branches (224 obstacles) | +0.28 / +0.36 / +0.26 / +0.22 / +0.21 / +0.23 / +0.18 / +0.16 | +0.28 / +0.37 / +0.25 / +0.22 / +0.21 / +0.24 / +0.19 / +0.16 |
+| Training branches (724 obstacles) | +0.37 / +0.34 / +0.24 / +0.16 / +0.18 / +0.17 / +0.16 / +0.17 | +0.38 / +0.34 / +0.24 / +0.18 / +0.19 / +0.18 / +0.16 / +0.18 |
+| Contrast, mean px a step, held out (the simulator: 0.38 → 0.28) | 0.19 → 0.38 | 0.15 → 0.37 |
+
+| P90a's readings | P90a | P91a |
+|---|---|---|
+| Explained at 4 / 8, P67's own tapes | +0.18 / +0.22 | +0.19 / +0.20 |
+| Explained at 4 / 8, the branch tapes | +0.43 / +0.63 | +0.41 / +0.61 |
+| Each step's aim at 1 / 4 / 8, P67's own tapes | 0.51 / 0.32 / 0.18 | 0.49 / 0.29 / 0.17 |
+| Obstacles open loop at 8, median | 1.28 px | 1.27 px |
+| Old tapes (gross contrasts), aim against the simulator at 8, held out | +0.75 | +0.73 |
+
+**A slip in PLAN's bar:** it gave P90a's values "at steps 2, 4 and 8" as +0.36, +0.26 and +0.21. Those are its values
+at steps 2, 3 and 5; at 2, 4 and 8 they are +0.36, +0.22 and +0.16. Either way P91a gains at most +0.01, against the
++0.05 needed.
+
+**Reading:**
+- **The targets' noise is not the limit.** Given the simulator's outcomes in place of the slots', the model predicts
+  the fine contrasts no better. That holds even on the training branches, the moments it was trained on.
+- **So more tapes a moment (P92) would not help,** and it is not run.
+- **By the rule set before the run, the inputs are the limit:** the slots' state of the scene, from which the model
+  has to tell whether two nearby plans take the robot within the 12 px reaction radius. The model's contrast at
+  step 1 is well under the truth (0.15 against 0.38 px), which is what a model uncertain where the threshold lies
+  would predict.
+- **What P91 cannot separate:** the inputs from the model itself (the L1 loss, which shrinks a rare response towards
+  0, and the term's small share of the loss). A world model trained on the simulator's states as its inputs as well
+  would separate them.
+- **What it means for planning:** P89c shows the planning gain is already the response to the plan, without the fine
+  contrasts. Whether finer contrasts would buy more planning speed is not measured.
+- **The progress ledger:** the best response is still P83b's and the best planning P86's. Since then P87a, P88a and
+  P90a failed; P89a, P89b, P89c and P91 were diagnoses. By the rule, this is a reassessment with you.
