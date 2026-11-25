@@ -90,3 +90,50 @@ def test_presence_needs_the_action_blind_relative_setting():
     with pytest.raises(ValueError):
         SlotWorldModel(SlotWorldConfig(slot_dim=8, slots=4, raw_slots=True, relative=True, self_flag=True,
                                        interaction=True, presence=True))
+
+
+def local(radius=24.):
+    torch.manual_seed(0)
+    config = SlotWorldConfig(slot_dim=8, slots=4, raw_slots=True, loss='l1', relative=True, position_fourier=True,
+                             self_flag=True, interaction=True, slot_identity=True, action_blind=True, presence=True,
+                             presence_radius=radius)
+    w = SlotWorldModel(config)
+    torch.nn.init.normal_(w.presence[-1].weight)
+    return w
+
+
+def placed(*px):
+    """The robot (slot 0) standing at the centre and still obstacles px to its right (slots 1-3), every frame."""
+    states = torch.rand(1, 3, 4, 10)
+    xy = torch.tensor([[32., 32.]]+[[32.+d, 32.] for d in px])/64
+    states[..., -2:] = xy[None, None]
+    flag = torch.zeros(1, 4, dtype=torch.bool)
+    flag[:, 0] = True
+    return states, flag
+
+
+def test_p88_none_beyond_the_radius_and_none_at_its_edge():
+    w = local()
+    states, flag = placed(5., 23.999, 30.)
+    r = presence_response(w, states, torch.zeros(1, 3, 4, 2), torch.zeros(1, 3, 4, 2), flag)
+    assert r[:, :, 1].norm(dim=-1).min() > 0                                # standing beside it moves it
+    assert r[:, :, 2].abs().max() < 1e-3*r[:, :, 1].abs().max()              # continuous: zero at the edge
+    assert r[:, :, 3].abs().max() == 0                                       # beyond the radius: none
+    assert r[:, :, 0].abs().max() == 0                                       # the robot's own: its head's (zero here)
+
+
+def test_p88_cancels_an_offset_that_ignores_the_robot():
+    states, flag = placed(5., 12., 20.)
+    zeros = torch.zeros(1, 3, 4, 2)
+    for radius, offset in ((24., False), (0., True)):                       # P87a's phi could learn one; P88's cannot
+        w = local(radius)
+        with torch.no_grad():
+            w.presence[0].weight[:, :3] = 0                                  # phi blind to where the robot is
+        r = presence_response(w, states, zeros, zeros, flag)
+        assert (r[:, :, 1:].abs().max() > 0) == offset
+
+
+def test_p88_radius_needs_presence():
+    with pytest.raises(ValueError):
+        SlotWorldModel(SlotWorldConfig(slot_dim=8, slots=4, raw_slots=True, relative=True, self_flag=True,
+                                       interaction=True, action_blind=True, presence_radius=24.))

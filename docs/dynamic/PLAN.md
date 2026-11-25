@@ -5380,6 +5380,37 @@ literature, written for you before anything more is built.
   - the later steps' aim unchanged: the review's reading is wrong, a fourth failure in a row; step back again;
   - the aim better but false responses over the bar: φ must learn to be silent out of reach, the next rung.
 
+### P88. P87's head made local: within 24 px of the robot's next position, and zero at that edge (approved 25 November 05:45, your choice after the reassessment)
+
+**Why:** P87a's φ learned no response (STATUS, P87a).
+- Its output was 0.83 px RMS that is the same on every tape, against 0.007 px that depends on the robot.
+- Without a subtraction, the world loss trained it on all the predictor's own-motion errors, everywhere, and those
+  swamp the small, rare response.
+- The causal form (the obstacle reacting to where the robot will be) was never tested.
+
+**The change, one:** `presence_radius` 24 on P87's recipe. Within 24 px of the robot's next position the response is
+φ(rel) − φ(rel scaled to the edge, the same own steps); beyond, zero.
+- **An offset that ignores the robot cancels exactly.** The last bias gets no gradient, so φ cannot be an own-motion
+  corrector.
+- **The response is continuous,** zero at the edge.
+- **No response beyond the radius by construction,** P71's guarantee, back for distant obstacles.
+- **Standing beside an obstacle still moves it:** φ(near) − φ(edge) ≠ 0. That is the presence effect P79's head left
+  out.
+- **Literature:** graph network simulators' connectivity radius (Sanchez-Gonzalez et al. 2020); molecular dynamics'
+  shifted-force cutoff.
+- **The radius is a hand-set scale,** as REACH_PX is already. 24 px is twice the toy's reach, leaving room for the
+  robot's and the obstacle's steps and the slots' position noise.
+- **Code:** `models/slot_world.py`. Three new unit tests: none beyond the radius and continuous at its edge; an offset
+  that ignores the robot cancels (and P87's form could learn one); the setting is checked.
+- **GPU against CPU (`diagnosis/local_device_check.py`):** the branch term is equal (0.711738); φ's gradients agree
+  to 0.1–0.2%; the last bias's gradient is 0.
+
+**The rungs:** as P87's, the same bars.
+- **P88a:** 8,000 steps against P83a, about 25 minutes.
+- **P88b:** 30,000 steps against P83b, about 92 minutes, only if P88a passes. The same justification as P87b's.
+- **M3b with P88b** if it reaches +0.3 at 8 steps.
+- **Read beside:** `presence_probe.py`, the tape-dependent against the tape-mean part of φ at step 1.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

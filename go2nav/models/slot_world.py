@@ -81,6 +81,11 @@ class SlotWorldConfig:
                                   # distance, its own last two steps), not h(a) - h(0): obstacles react to where the robot
                                   # is (the toy's flee and push; Tang et al. 2022), not to the action. The robot's own slot
                                   # keeps P79's head; its next position is the predictor's step plus that head's, detached
+    presence_radius: float = 0.   # P88: with `presence`, phi only within this many px of the robot's next position, and
+                                  # shifted to zero at that edge: phi(rel) - phi(the same direction at the edge), 0 beyond
+                                  # (a graph network simulator's connectivity radius; molecular dynamics' shifted-force
+                                  # cutoff). P87a's phi, everywhere, became an own-motion corrector: an offset that cancels
+                                  # here, and no response at a distance by construction
     interaction_memory: bool = False  # P73: the head also reads each slot's latent from the predictor, which has attended
                                   # over the whole history (with `history` 12, what the slot did when it last met the robot)
     step_scale: bool = False      # P72: position errors over the spread of one step's motion (about 1.2 px), not of
@@ -158,6 +163,8 @@ class SlotWorldModel(nn.Module):
                                               nn.Linear(h, 2))
                 nn.init.zeros_(self.presence[-1].weight)
                 nn.init.zeros_(self.presence[-1].bias)
+            if c.presence_radius and not c.presence:
+                raise ValueError('presence_radius needs presence')
             if c.interaction_modes:                                   # P77: the modes' probabilities, uniform at first
                 self.mode_logits = nn.Sequential(nn.Linear(INTERACTION_FEATURES-2, h), nn.GELU(), nn.Linear(h, c.interaction_modes))
                 nn.init.zeros_(self.mode_logits[-1].weight)
@@ -236,13 +243,19 @@ def presence_response(world, states, step, response, flag):
     (the ego's state as an intervention, Tang et al. 2022), not something their errors move. Each other slot gets
     phi(its position relative to that next position over the reach (2), that distance (1), its own last two steps (4),
     steps over the robot's top speed), zero wherever no slot is flagged as the robot. No minus phi at rest: standing
-    beside an obstacle is a reason for it to move."""
+    beside an obstacle is a reason for it to move. P88 (`presence_radius` R px): phi(rel) - phi(rel scaled to the edge),
+    within R only, so an offset that does not depend on where the robot is cancels, and beyond R there is none."""
     pos = states[..., -2:]*world.config.size                                            # (B, T, K, 2)
     steps, _ = steps_px(world, states)                                                  # (B, T, K, 4)
     me = flag.float()[:, None, :, None]                                                 # (B, 1, K, 1)
     robot_next = ((pos+step+response)*me).sum(2, keepdim=True).detach()                 # (B, T, 1, 2)
     rel = (pos-robot_next)/REACH_PX
-    phi = world.presence(torch.cat((rel, rel.norm(dim=-1, keepdim=True), steps/STEP_PX), -1))
+    dist, own = rel.norm(dim=-1, keepdim=True), steps/STEP_PX
+    phi = world.presence(torch.cat((rel, dist, own), -1))
+    if world.config.presence_radius:             # P88: the shifted-force cutoff
+        edge = world.config.presence_radius/REACH_PX
+        at_edge = world.presence(torch.cat((rel*edge/dist.clamp_min(1e-6), torch.full_like(dist, edge), own), -1))
+        phi = (phi-at_edge)*(dist < edge).float()
     gate = (1-me)*flag.any(-1).float()[:, None, None, None]
     return response*me+phi*gate
 
