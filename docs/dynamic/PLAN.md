@@ -5318,6 +5318,68 @@ tasks and seeds, kinds hidden, the planner and its cost unchanged, persistence 6
 **Meanwhile (no runs):** the step-back review of the late steps' response, from first principles and the
 literature, written for you before anything more is built.
 
+**The planning measure from now on (M3b; approved 25 November 01:10, set before P83b's result came in):**
+- **The test:** P86's, at 48 steps: the same 1,000 all-yielding tasks, kinds hidden, the planner unchanged.
+- **The main reading:** steps to the goal, paired task by task, on the tasks both runs complete without contact
+  (`diagnosis/paired_steps.py`: the mean difference and its paired bootstrap 95% interval).
+- **The guard:** clean success at 48 steps, paired (`diagnosis/paired.py`).
+- **The bar, for a learned forecaster against `slots_cv` (constant velocity on the same slots):**
+  - faster: the steps' 95% interval wholly below 0; and
+  - no less successful: the clean-success difference's 95% interval reaches 0 or above.
+- **Reported beside:** the share of the fair headroom recovered. The fair headroom is `marginal` against `slots_cv`,
+  1.43 steps [1.88, 0.99] on 931 tasks.
+- **The other references, against `slots_cv`:**
+  - truth: −2.32 steps [−2.78, −1.86] on 933 tasks;
+  - `cv` on true positions: −0.45 [−0.90, −0.01] on 914, so the slots' own noise costs about half a step.
+
+### P87. The interaction head on the robot's next position (approved 25 November 01:10; docs/REVIEW_2026-11-24.md)
+
+**Why:** REVIEW_2026-11-24.md, section 3.
+- The toy's obstacles react to where the robot is, not to what it did.
+- P79's head gives only the action's marginal effect, h(a) − h(0). The presence part (fleeing from a robot already
+  near) is left to the predictor, which does not read the robot (`held_robot`: no change).
+- So each later step's response is aimed worse, in every model.
+
+**The change, one:** `presence` on P83's recipe (`--set world` adds `"presence": true`).
+- **The obstacles:** each one's response is φ(its position relative to the robot's predicted next position over the
+  reach, that distance, its own last two steps), with no minus φ at rest.
+- **The robot:** its own slot keeps P79's head.
+- **The robot's next position:** the predictor's step plus that head's, detached. It is an input to the obstacles'
+  reaction, as the ego's state is in interventional prediction (Tang et al. 2022); the obstacles' errors don't move
+  the robot's forecast.
+- **Code:** `models/slot_world.py` (`presence_response`).
+- **Unit tests:** seven, in `tests/unit/test_slot_world_presence.py`:
+  - φ starts at no response;
+  - the obstacles follow the robot's next position, not how it got there;
+  - standing beside an obstacle moves it;
+  - no response without the robot found;
+  - the obstacles' errors train φ and not the robot's head;
+  - predict and rollout use it;
+  - the setting is checked.
+- **GPU against CPU (`diagnosis/presence_device_check.py`):**
+  - the branch term is equal (0.711740);
+  - φ's gradients agree to 0.1–0.5%;
+  - the worst tensor is 4.8%, on gradients of about 1e-8. The CPU against itself, changing only the thread count,
+    differs by 0.8% median and 2.0% at worst on the same tensors: rounding, not a fault.
+
+**The rungs (bars from the review, section 6):**
+
+| Rung | Run | Against | Bars |
+|---|---|---|---|
+| P87a | 8,000 steps, about 25 minutes | P83a | P67 explained at 8 steps above +0.18; each step's aim (direction) at 8 above 0.17; forecast at 8 steps no worse than 1.39 px; false responses (below) |
+| P87b | 30,000 steps, only if P87a passes | P83b | P67 explained at 8 at least +0.3, at 12 above 0, at 4 at least +0.31; forecast no worse than 0.94 px; false responses (below) |
+
+- **False responses** (`diagnosis/false_response.py`, P78's reading): on the moments where no tape moves the obstacle
+  (9%), the predicted response energy at 8 steps is at most 0.01 of the true total, the level P78 called gone.
+  P83b's is 0.000; its RMS there is 0.19 px at 8 steps (P79b 0.36), reported beside. The review left this bar
+  unnumbered; this is its number, set before the run.
+- **P87b's length:** 30,000 steps take about 92 minutes, over the 45-minute default. The justification is P83b's: the
+  comparison is with P83b at the same length, and P79b and P83b showed 8,000 steps under-train the response.
+- **If P87b reaches +0.3:** M3b with P87b (about 2.5 hours on the GPU).
+- **What a failure would mean:**
+  - the later steps' aim unchanged: the review's reading is wrong, a fourth failure in a row; step back again;
+  - the aim better but false responses over the bar: φ must learn to be silent out of reach, the next rung.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

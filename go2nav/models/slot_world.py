@@ -76,6 +76,11 @@ class SlotWorldConfig:
                                   # at every frame), and the head acts on the robot's own slot too: the action reaches the
                                   # world only through the head. P78: the predictor's own action path gave responses that
                                   # are right at 1-2 steps and wrong beyond, the longer it trained (P76 -0.35 at 12 steps)
+    presence: bool = False        # P87: with `interaction`, `action_blind` and `relative`, an obstacle's response is
+                                  # phi(its position relative to the robot's predicted next position over the reach, that
+                                  # distance, its own last two steps), not h(a) - h(0): obstacles react to where the robot
+                                  # is (the toy's flee and push; Tang et al. 2022), not to the action. The robot's own slot
+                                  # keeps P79's head; its next position is the predictor's step plus that head's, detached
     interaction_memory: bool = False  # P73: the head also reads each slot's latent from the predictor, which has attended
                                   # over the whole history (with `history` 12, what the slot did when it last met the robot)
     step_scale: bool = False      # P72: position errors over the spread of one step's motion (about 1.2 px), not of
@@ -146,6 +151,13 @@ class SlotWorldModel(nn.Module):
                                           nn.GELU(), nn.Linear(h, h), nn.GELU(), nn.Linear(h, 2*max(1, c.interaction_modes)))
             nn.init.zeros_(self.response[-1].weight)
             nn.init.zeros_(self.response[-1].bias)
+            if c.presence:                                            # P87: the obstacles' response, starting at none
+                if not (c.action_blind and c.relative) or c.interaction_modes or c.interaction_memory:
+                    raise ValueError('presence needs action_blind and relative, without modes or memory')
+                self.presence = nn.Sequential(nn.Linear(PRESENCE_FEATURES, h), nn.GELU(), nn.Linear(h, h), nn.GELU(),
+                                              nn.Linear(h, 2))
+                nn.init.zeros_(self.presence[-1].weight)
+                nn.init.zeros_(self.presence[-1].bias)
             if c.interaction_modes:                                   # P77: the modes' probabilities, uniform at first
                 self.mode_logits = nn.Sequential(nn.Linear(INTERACTION_FEATURES-2, h), nn.GELU(), nn.Linear(h, c.interaction_modes))
                 nn.init.zeros_(self.mode_logits[-1].weight)
@@ -214,7 +226,25 @@ def self_flag_of(positions, masses, agent, px=3.):
     return torch.zeros_like(near).scatter_(-1, best, True) & near
 
 
-INTERACTION_FEATURES, REACH_PX, STEP_PX = 11, 12., 3.
+INTERACTION_FEATURES, PRESENCE_FEATURES, REACH_PX, STEP_PX = 11, 7, 12., 3.
+
+
+def presence_response(world, states, step, response, flag):
+    """P87: the response (B, T, K, 2) px with each obstacle's part from where the robot will be. `step` (B, T, K, 2) is
+    the predictor's position step in px and `response` P79's head's (`interaction_response`); the robot's slot keeps
+    that head's part, and its next position, pos + step + response, is detached: an input to the obstacles' reaction
+    (the ego's state as an intervention, Tang et al. 2022), not something their errors move. Each other slot gets
+    phi(its position relative to that next position over the reach (2), that distance (1), its own last two steps (4),
+    steps over the robot's top speed), zero wherever no slot is flagged as the robot. No minus phi at rest: standing
+    beside an obstacle is a reason for it to move."""
+    pos = states[..., -2:]*world.config.size                                            # (B, T, K, 2)
+    steps, _ = steps_px(world, states)                                                  # (B, T, K, 4)
+    me = flag.float()[:, None, :, None]                                                 # (B, 1, K, 1)
+    robot_next = ((pos+step+response)*me).sum(2, keepdim=True).detach()                 # (B, T, 1, 2)
+    rel = (pos-robot_next)/REACH_PX
+    phi = world.presence(torch.cat((rel, rel.norm(dim=-1, keepdim=True), steps/STEP_PX), -1))
+    gate = (1-me)*flag.any(-1).float()[:, None, None, None]
+    return response*me+phi*gate
 
 
 def interaction_response(world, states, actions, flag, latent=None):
@@ -272,6 +302,8 @@ def predict_state(world, states, actions, extra=None, flag=None):
     if world.config.interaction:                 # P71: the response, in px (`relative` gives the position step in px)
         response = interaction_response(world, states, actions, flag,
                                         latent if world.config.interaction_memory else None)
+        if world.config.presence:                # P87: obstacles from the robot's next position, not its action
+            response = presence_response(world, states, step[..., -2:], response, flag)
         part = getattr(world, 'train_part', 'both')  # P71c: 'base' trains all but the head; 'head' trains the head alone
         if part == 'base':
             response = response.detach()
