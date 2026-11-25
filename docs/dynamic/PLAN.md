@@ -5760,6 +5760,34 @@ of the squared term runs on the exact branch cache first (`KIND=squared p90_devi
   - The new head's gradients match to 2e-5.
   - A planner-sized rollout (4,096 rows, 12 steps) matches to 1.5e-5 px, peak 4.5 GiB.
 
+### P94c. After P94a: the one-step term trains the response's first step (25 November, 20:37; the iterate rule)
+
+**Why** (STATUS, P94a): P94a failed its bar (+0.19 at step 8 against +0.26) and three guards.
+- Its aim no longer decays over the rollout, as intended, but it starts much lower: +0.19 at step 1 against P90a's
+  +0.30.
+- In P94a the one-step predictions carry no obstacle response. So the one-step term, which in P90a trained the head at
+  all 12 frames of every window, no longer trains the response at all. Only the rollout and the counterfactual terms
+  do.
+- This is the first failure on this path, so by the iterate rule the recommended fix runs without waiting.
+
+**The one change from P94a:** in the one-step term only, each obstacle's prediction also gets the recurrence's first
+step (`horizon_first`).
+- Its inputs are exactly the rollout's first step at that frame: the obstacle against the robot's predicted next
+  position, the action, and the obstacle's own predicted step.
+- So the one-step term trains the first step at every frame. Nothing is fed back into any rollout.
+- **Unit test:** the one-step prediction with `horizon_first` equals the one-step rollout exactly. The robot's slot is
+  unchanged. Without the switch there is no obstacle response.
+- **GPU against CPU** (`p94_device_check.py`, now with the main world losses): the main losses' gradients match the
+  float64 reference to 3.4e-6 on the GPU (2.9e-6 for the CPU's float32). The branch-term readings are as P94a's.
+
+**Bars:** P94a's, unchanged.
+- The capability: the fine aim at step 8 on the slots' held-out planner tapes, at least +0.26.
+- The guards: P67 at 8 steps at least +0.18; the branch tapes at least +0.64; the open loop no worse than 1.31 px;
+  false responses no more than 0.19 px RMS at 8 steps.
+- Also read: the aim at step 1, which should return to P90a's (+0.28 on the slots' held-out tapes).
+
+**Length:** about 25 minutes on the GPU, then about 5 minutes of scoring.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

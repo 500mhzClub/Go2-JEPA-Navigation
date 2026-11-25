@@ -265,6 +265,35 @@ def horizon_recurrence(world, x):
     return torch.stack(out, 1)
 
 
+def horizon_inputs(prev, robot, own, plan):
+    """P94: the recurrence's inputs (…, S, K, 7) with the robot, and the same with no robot. `prev` (…, S, K, 2) px is each
+    obstacle before the step, `robot` (…, S, 1, 2) px the robot after it, `own` (…, S, K, 2) px the obstacle's own step
+    and `plan` (…, S, 2) the actions."""
+    rel = prev-robot
+    dist = rel.norm(dim=-1, keepdim=True)
+    w = ((HORIZON_FAR_PX-dist)/(HORIZON_FAR_PX-HORIZON_NEAR_PX)).clamp(0, 1)
+    a = plan.float()[..., None, :].expand(*rel.shape[:-1], 2)/STEP_PX
+    own = own/STEP_PX
+    near = torch.cat((rel/REACH_PX*w, (dist*w+HORIZON_FAR_PX*(1-w))/REACH_PX, a*w, own), -1)
+    far = torch.cat((torch.zeros_like(rel), torch.full_like(dist, HORIZON_FAR_PX/REACH_PX), torch.zeros_like(a), own), -1)
+    return near, far
+
+
+def horizon_first_response(world, states, step, response, actions, flag):
+    """P94c: the recurrence's first step at every frame of a window (B, T, K, 2) px, for the one-step term only: the
+    rollout's first-step inputs (each obstacle at t against the robot's predicted next position, its predictor step plus
+    its head's; the action at t; the obstacle's own predicted step), detached. The one-step term then trains the
+    response at all frames of every window, as it trained P79's head; nothing here is fed back into a rollout."""
+    size = world.config.size
+    me = flag.float()[:, None, :, None]                                                 # (B, 1, K, 1)
+    pos, step = (states[..., -2:]*size).detach(), step.detach()
+    robot = ((pos+step+response.detach())*me).sum(2, keepdim=True)                      # (B, T, 1, 2)
+    near, far = horizon_inputs(pos, robot, step, actions)
+    b, t, k, f = near.shape
+    run = lambda x: world.horizon_out(horizon_recurrence(world, x.reshape(b*t*k, 1, f))).reshape(b, t, k, 2)
+    return (run(near)-run(far))*(1-me)*flag.any(-1).float()[:, None, None, None]
+
+
 def horizon_response_of(world, history, rolled, plan, flag):
     """P94: each obstacle's response at every horizon (B, S, K, 2) px from the whole plan. `history` (B, N, K, D + 2) and
     `rolled` (B, S, K, D + 2) are the raw states before and after each step (the robot's slot rolled out by its head, the
@@ -277,14 +306,7 @@ def horizon_response_of(world, history, rolled, plan, flag):
     me = flag.float()[:, None, :, None]                                                 # (B, 1, K, 1)
     pos = (rolled[..., -2:]*size).detach()                                              # (B, S, K, 2), after each step
     prev = torch.cat((history[:, -1:, :, -2:]*size, rolled[:, :-1, :, -2:]*size), 1).detach()
-    robot = (pos*me).sum(2, keepdim=True)                                               # (B, S, 1, 2)
-    rel = prev-robot
-    dist = rel.norm(dim=-1, keepdim=True)
-    w = ((HORIZON_FAR_PX-dist)/(HORIZON_FAR_PX-HORIZON_NEAR_PX)).clamp(0, 1)
-    a = plan.float()[:, :, None].expand(-1, -1, pos.shape[2], -1)/STEP_PX
-    own = (pos-prev)/STEP_PX
-    near = torch.cat((rel/REACH_PX*w, (dist*w+HORIZON_FAR_PX*(1-w))/REACH_PX, a*w, own), -1)
-    far = torch.cat((torch.zeros_like(rel), torch.full_like(dist, HORIZON_FAR_PX/REACH_PX), torch.zeros_like(a), own), -1)
+    near, far = horizon_inputs(prev, (pos*me).sum(2, keepdim=True), pos-prev, plan)
     b, s, k, f = near.shape
 
     def run(x):
@@ -361,9 +383,10 @@ def interaction_response(world, states, actions, flag, latent=None):
     return r[..., mode, :]
 
 
-def predict_state(world, states, actions, extra=None, flag=None):
+def predict_state(world, states, actions, extra=None, flag=None, horizon_first=False):
     """Raw slot states (B, T, K, D + 2) and actions (B, T, 2) to the next states at every position, residual. With
-    `relative` (P42) the inputs add the last two steps in px and the position step comes out in px."""
+    `relative` (P42) the inputs add the last two steps in px and the position step comes out in px. `horizon_first`
+    (P94c, the one-step term only): with `horizon_response`, the obstacles also get the recurrence's first step."""
     x = states
     if world.config.relative:
         x = torch.cat((states, *steps_px(world, states, actions)), -1)
@@ -384,6 +407,8 @@ def predict_state(world, states, actions, extra=None, flag=None):
             response = presence_response(world, states, step[..., -2:], response, flag)
         if world.config.horizon_response:        # P94: the obstacles' response comes per horizon, in the rollout
             response = response*flag.float()[:, None, :, None]
+            if horizon_first:                    # P94c: the one-step term trains the recurrence's first step
+                response = response+horizon_first_response(world, states, step[..., -2:], response, actions, flag)
         ablation = getattr(world, 'obstacle_response', True)
         if ablation is False:                    # after P86 (an ablation): the head's part on the robot only
             response = response*flag.float()[:, None, :, None]
@@ -444,7 +469,7 @@ def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag
                 + (a[..., d:]-b[..., d:]).square().mean(-1)/spread_p
         return (e*m).sum()/(m.sum()+1e-8)
 
-    pred = predict_state(world, s[:, :n], actions[:, :n], flag=flag)
+    pred = predict_state(world, s[:, :n], actions[:, :n], flag=flag, horizon_first=True)   # P94c: no-op unless horizon_response
     rolled = rollout_state(world, s[:, :n], actions, rollout_steps, flag=flag)
     terms = dict(pred=error(pred, target[:, 1:n+1], w[:, 1:n+1]),
                  rollout=error(rolled, target[:, n:n+rollout_steps], w[:, n:n+rollout_steps]))

@@ -127,3 +127,16 @@ def test_needs_the_action_blind_setting():
     with pytest.raises(ValueError):
         SlotWorldModel(SlotWorldConfig(slot_dim=D, slots=K, raw_slots=True, relative=True, self_flag=True, interaction=True,
                                        horizon_response=True))
+
+
+def test_the_one_step_term_sees_the_rollouts_first_step():
+    """P94c: with `horizon_first` the one-step prediction carries the recurrence's first step, exactly the rollout's."""
+    world = model()
+    p, v, flag = scene()
+    states, acts = slot_state(world, v, p), torch.randn(2, N, 2)
+    one = predict_state(world, states, acts, flag=flag, horizon_first=True)[:, -1]
+    roll = rollout_state(world, states, acts, 1, flag)[:, 0]
+    assert torch.allclose(one, roll, atol=1e-6)
+    plain = predict_state(world, states, acts, flag=flag)[:, -1]
+    assert not torch.allclose(one[:, 1:3], plain[:, 1:3])  # the near obstacles respond in one step
+    assert torch.equal(one[:, 0], plain[:, 0])              # the robot's slot is the same

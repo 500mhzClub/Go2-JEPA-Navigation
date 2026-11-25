@@ -7651,3 +7651,38 @@ on the blend.
 - **What fixes it in the literature:** roll out self-consistent futures (a latent drawn once and held), and plan on the
   expected cost over them. Examples: PETS's trajectory sampling, Trajectron++'s plan-conditioned latent modes, SPT-Flow.
   The write-up and a proposed rung: docs/REVIEW_2026-11-25.md, for your approval.
+
+## P94a: the response predicted per horizon fails its bar and three guards. The one-step term no longer trains it (25 November)
+
+PLAN P94 (approved about 20:00). P90a's run with `horizon_response`: the obstacles' response predicted at each horizon
+from the whole plan and never fed back. 20:06–20:32 on the R9700, alone (GPU against CPU against a float64 reference
+first: passed).
+
+| Bars (P94a against P90a) | P90a | **P94a** | Needed | |
+|---|---|---|---|---|
+| Fine aim at step 8, the slots' held-out planner tapes | +0.16 | **+0.19** | at least +0.26 | **fail** |
+| P67 explained at 8 steps | +0.22 | +0.13 | at least +0.18 | fail |
+| The branch tapes explained at 8 steps | +0.63 | +0.57 | at least +0.64 | fail |
+| Obstacles' open loop at 8 steps, median | 1.28 px | 1.38 px | 1.31 or less | fail |
+| False responses at 8 steps, RMS | 0.14 px | 0.16 px | 0.19 or less (P83b) | pass |
+
+| Planner tapes, aim against the simulator, steps 1 / 2 / 4 / 6 / 8 | P90a | P94a |
+|---|---|---|
+| The slots' held-out branches | +0.28 / +0.36 / +0.22 / +0.23 / +0.16 | +0.18 / +0.26 / +0.18 / +0.22 / +0.19 |
+| Exact positions (diagnosis) | +0.30 / +0.37 / +0.23 / +0.24 / +0.18 | +0.19 / +0.26 / +0.18 / +0.23 / +0.22 |
+| Size, exact, px a step at 1 → 8 (truth 0.40 → 0.29) | 0.18 → 0.36 | 0.13 → 0.44 |
+
+The per-step aim on P67's own tapes is 0.35 / 0.21 / 0.14 at steps 1 / 4 / 8, against P90a's 0.51 / 0.32 / 0.18.
+
+**Reading:**
+- **The decay is flatter, as intended,** but from a lower start. The aim no longer falls between steps 1 and 8 (+0.19
+  → +0.22 on exact positions), and at step 8 it is a little above P90a's.
+- **The response at the first steps is much weaker:** +0.19 at step 1 against P90a's +0.30. On P67's tapes the
+  first-step aim is 0.35 against 0.51.
+- **The likely cause is the training signal, not the form.** In P90a the head's response was trained by the one-step
+  term at all 12 frames of every window, as well as by the rollout and the counterfactual terms. In P94a the one-step
+  predictions carry no obstacle response, so only the two rollout terms train it. The training losses agree: one step
+  0.261 against 0.249, the rollout 0.649 against 0.620, over steps 4,000 to 8,000.
+- **The recommended fix, run next by the iterate rule:** the one-step predictions include the head's first horizon
+  step, so the one-step term trains it again, with nothing fed back into the rollout (P94c, PLAN).
+- **The progress ledger:** one failure on this path. The best response is still P83b's and the best planning P86's.
