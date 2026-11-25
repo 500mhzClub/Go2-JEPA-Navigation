@@ -7417,4 +7417,39 @@ The targets against the truth, positions about the group's mean (both splits ali
 - **The test that separates them:** P91, P90a with the term's targets on matched obstacles taken from the simulator
   (labels for diagnosis only; see PLAN).
 
-**Planning:** P89c, the ablation with the response replaced by its mean over the candidates, has run since 15:05.
+## P89c: with each obstacle's response replaced by its mean over the candidates, P83b loses all of its gain. The gain is the response to the plan (25 November)
+
+PLAN P89c. M3b's run (1,000 all-yielding tasks, 48 steps, kinds hidden, the planner unchanged) with P83b and
+`--mean-obstacle-response`. At each rollout step, each obstacle's response is its mean over the task's 64 candidates
+in that CEM round, and the robot's own step is kept per candidate. 15:05–17:37 on the R9700, alone (cap 0.3, chunks
+of 4,096; checked against the CPU first). `runs/p50/p89c_jepa_yielding48_p83b_meanresponse.json`.
+
+| Forecaster | Clean success at 48 | Contacts a task |
+|---|---|---|
+| JEPA, P83b, the full response (P86) | 94.9% | 0.028 |
+| **JEPA, P83b, each obstacle's response its mean over the candidates** | **95.0%** | **0.024** |
+| JEPA, P83b, the obstacles' response off (P89a) | 95.2% | 0.017 |
+| `slots_cv` | 94.7% | 0.021 |
+
+| P89c paired against | Steps to the goal, P89c minus the other (tasks both clean) | Faster / slower on | Clean success | Contacts |
+|---|---|---|---|---|
+| P83b, the full response | **+1.06 [+0.59, +1.54]** (913) | 37% / 52% | +0.1 [−1.6, +1.8] | −0.004 [−0.016, +0.008] |
+| P83b, the response off (P89a) | −0.21 [−0.67, +0.26] (914) | 47% / 44% | −0.2 [−1.9, +1.5] | +0.007 [−0.007, +0.022] |
+| `slots_cv` | +0.60 [+0.16, +1.04] (906) | 42% / 48% | +0.3 [−1.5, +2.1] | +0.003 [−0.013, +0.020] |
+
+**Reading:**
+- **By the bar set before the run, the gain is the response to the plan.** P83b is clearly faster than P89c: P89c is
+  1.06 steps slower, with an interval wholly above 0.
+- **The part common to every plan buys nothing.** P89c is level with P89a, which removes the response altogether
+  (−0.21, with an interval across 0). Like P89a, it is slower than constant velocity on the slots.
+- **So P86's gain (−0.57 against `slots_cv`) is all in the contrast between plans.** It is the first evidence on
+  learned slots for the paper's central claim (PAPER C3): a forecast of how obstacles respond to *this* plan rather
+  than another makes the planner faster.
+- **This does not contradict P67 or P90a.** Those measure the *fine* contrasts, between plans that differ only by small
+  jitter, where the response is poorly aimed (0.17–0.22 at step 8). The 64 candidates of a CEM round, above all the
+  first, differ grossly, and on gross contrasts the response is well aimed (+0.69 at step 8 on the branch tapes).
+  Which contrasts the gain comes from is not measured here.
+- **Contacts:** P89c sits between P83b and P89a (0.024 against 0.028 and 0.017). No difference is resolved; P89a's
+  suggestion that the response trades contacts for speed stays a suggestion.
+
+**Next:** P91 (the counterfactual term's targets from the simulator, for diagnosis only) started training at 17:37.
