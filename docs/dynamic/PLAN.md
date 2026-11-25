@@ -5452,7 +5452,7 @@ P67 while P83b's own rollout keeps it on the training branches.
   scoring the training branches differently (`gap_truth.py`).
 - A fix is proposed only with the cause measured.
 
-### P90. The counterfactual term on the planner's kind of tape (set out 25 November 12:40; awaiting your approval)
+### P90. The counterfactual term on the planner's kind of tape (set out 25 November 12:40; approved 12:44, your choice: approve P90)
 
 **Why (STATUS P89b, parts 4 and 5):**
 - On P67's own moments, P83b's response to the training branches' 4 gross tapes is well aimed at every step (+0.68 at
@@ -5492,14 +5492,32 @@ P67 while P83b's own rollout keeps it on the training branches.
 | P90a: 8,000 steps | GPU | about 25-40 min |
 | P67 on its own tapes and on the branch tapes | CPU | about 15 min |
 
-**Bars for P90a, against P83a (set before):**
+**Bars for P90a, against P83a (set before; P83a's P67 run on the GPU, 24 November):**
 - **P67 on its own tapes:**
   - explained at 8 steps above P83a's +0.18;
-  - each step's aim at step 8 above P83a's (measured in P89b part 6, before the run).
-- **The gross skill kept:** P67 on the branch tapes at 8 steps no worse than P83a's by more than 0.05 (P83a: +0.71
-  explained, aim 0.66).
+  - each step's aim at step 8 above P83a's 0.17 (CPU, P89b part 6: 0.15).
+- **The gross skill kept:** P67 on the branch tapes at 8 steps no worse than P83a's by more than 0.05. P83a is rerun
+  on the GPU beside it (CPU: +0.71 explained, aim 0.66).
 - **Open loop:** obstacles at 8 steps no worse than P83a's 1.31 px.
-- **If P90a passes:** P90b at 30,000 steps against P83b (about 1.5 hours, justified as P83b was), then M3b.
+- **If P90a passes: P90b,** 30,000 steps against P83b (about 1.5 hours, justified as P83b was). Its bars:
+  - P67 explained at 8 steps above P83b's +0.26, and each step's aim at 8 above its 0.22;
+  - the branch tapes no worse than P83b's by more than 0.05;
+  - open loop at 8 steps no worse than P83b's 0.93 px by more than 0.05.
+- **If P90b passes:** M3b, about 2.5 hours (the one run the measure needs, as P86), paired against P83b and against
+  `slots_cv`.
+
+**Done before the GPU stage (12:55):**
+- **The redraw:** 2,200 episodes in one minute. The episodes and the 4 old tapes match the stored data exactly.
+- **Unit tests** (`tests/unit/test_cem_branches.py`): 5 pass; the whole suite 428 passed, 5 skipped.
+- **The new tapes' contrasts, against the old ones'** (training split):
+
+  | Tapes | Obstacles that react under some tape | ... under some, not all | Spread across tapes at step 8 |
+  |---|---|---|---|
+  | The 4 old | 50% | 37% | 2.30 px |
+  | The 4 planner tapes | 41% | 9% | 0.95 px |
+
+  So the planner tapes mostly differ in when and where an obstacle reacts, not whether. That is P67's regime: its true
+  response has a median of 1.0-1.3 px.
 
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
