@@ -317,6 +317,8 @@ def predict_state(world, states, actions, extra=None, flag=None):
                                         latent if world.config.interaction_memory else None)
         if world.config.presence:                # P87: obstacles from the robot's next position, not its action
             response = presence_response(world, states, step[..., -2:], response, flag)
+        if not getattr(world, 'obstacle_response', True):   # after P86 (an ablation): the head's part on the robot only
+            response = response*flag.float()[:, None, :, None]
         part = getattr(world, 'train_part', 'both')  # P71c: 'base' trains all but the head; 'head' trains the head alone
         if part == 'base':
             response = response.detach()

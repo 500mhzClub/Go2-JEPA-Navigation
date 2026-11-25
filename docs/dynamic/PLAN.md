@@ -5411,6 +5411,25 @@ literature, written for you before anything more is built.
 - **M3b with P88b** if it reaches +0.3 at 8 steps.
 - **Read beside:** `presence_probe.py`, the tape-dependent against the tape-mean part of φ at step 1.
 
+### P89. After the step back: where P83b's gain comes from, and the training-to-test gap (approved 25 November 09:15, your choice: measure the gap + the ablation)
+
+**P89a, the attribution ablation (GPU):** M3b with P83b, the obstacles' response switched off (`slot_planning
+--no-obstacle-response`: the head moves the robot's slot only, so no action reaches the obstacles; unit test).
+- **Read:** paired steps to the goal and clean success against P83b and against `slots_cv`.
+- **What it decides:**
+  - if P83b is clearly faster than its ablation (the paired interval wholly below 0), the planning gain is the
+    response;
+  - if not, it is the better own-motion forecast.
+- **Length:** about 2.5 hours, over the 45-minute default. It is the same 1,000-task, 48-step run as P86's JEPA and
+  M3b need; it can't be shortened without changing the measure.
+
+**P89b, the gap (CPU and small GPU diagnostics, no training):** why each later step's aim falls to 0.22 by step 8 on
+P67 while P83b's own rollout keeps it on the training branches.
+- Candidates: the tapes, the kinds, the truth, the selection, the history, and the tapes' speed.
+- Each is measured by changing P67's protocol one at a time (`counterfactual_ceiling.py`: KINDS, TAPES, SLOTS) or by
+  scoring the training branches differently (`gap_truth.py`).
+- A fix is proposed only with the cause measured.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

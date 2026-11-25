@@ -126,3 +126,16 @@ def test_mixture_losses_train_the_modes_and_their_probabilities():
     assert world.response[-1].weight.grad.abs().sum() > 0
     assert world.mode_logits[-1].weight.grad.abs().sum() > 0
     assert getattr(world, 'mode', None) is None                                              # left as forecasts use it
+
+
+def test_ablation_zeroes_the_obstacles_response_and_keeps_the_robots():
+    from go2nav.models.slot_world import predict_state
+    world = blind()
+    torch.nn.init.normal_(world.response[-1].weight)
+    states, actions, flag = inputs()
+    full = predict_state(world, states, actions, flag=flag)
+    world.obstacle_response = False
+    cut = predict_state(world, states, actions, flag=flag)
+    assert torch.allclose(full[:, :, 0], cut[:, :, 0])                                      # the robot as before
+    assert not torch.allclose(full[:, :, 1:], cut[:, :, 1:])
+    assert torch.allclose(cut[:, :, 1:], predict_state(world, states, -actions, flag=flag)[:, :, 1:])   # no action path left

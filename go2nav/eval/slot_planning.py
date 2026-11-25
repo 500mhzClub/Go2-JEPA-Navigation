@@ -34,6 +34,7 @@ from go2nav.sim import reactive_balls as world
 from go2nav.training.balls import to_pixels
 
 FAR = 1000.             # px: slots that are not obstacles are put out of every gap
+OBSTACLE_RESPONSE = True  # after P86, an ablation: False zeroes the JEPA head's response on obstacles (the robot's kept)
 PERSIST = 1             # P65: a slot counts while it was in use at any of the last PERSIST frames (1: this frame only)
 
 
@@ -133,6 +134,7 @@ def jepa_forecaster(tracker, world_path, device, chunk=4096, state_box=None):
     model = SlotWorldModel(SlotWorldConfig(**st['config'])).to(device)
     model.load_state_dict(st['model'])
     model.eval()
+    model.obstacle_response = OBSTACLE_RESPONSE
     n_hist = model.config.history
 
     @torch.no_grad()
@@ -280,6 +282,7 @@ def run(name, episodes, out, slots=None, world_path=None, batch=100, limit=LIMIT
         print(json.dumps(diag), flush=True)
     summary = dict(forecaster=name, slots=slots, world=world_path, limit=limit, episodes=len(results),
                    diagnose=diag if diagnose else None, invariant=invariant, persist=PERSIST, kinds=kinds,
+                   obstacle_response=OBSTACLE_RESPONSE,
                    success=float(np.mean([r['reached'] > 0 for r in results])),
                    clean_success=float(np.mean([r['reached'] > 0 and r['contacts'] == 0 for r in results])),
                    contacts=float(np.mean([r['contacts'] for r in results])))
@@ -301,9 +304,12 @@ def main():
     r.add_argument('--invariant', action='store_true', help='P64 D3, privileged: no action dependence where none is real')
     r.add_argument('--persist', type=int, default=1, help='P65: frames a slot keeps counting after its last in-use frame')
     r.add_argument('--kinds', default=None, choices=('indifferent', 'yielding', 'pausing'), help='P66: every obstacle one kind')
+    r.add_argument('--no-obstacle-response', action='store_true',
+                   help='after P86, an ablation: the JEPA head moves the robot only, not the obstacles')
     args = parser.parse_args()
-    global PERSIST
+    global PERSIST, OBSTACLE_RESPONSE
     PERSIST = args.persist
+    OBSTACLE_RESPONSE = not args.no_obstacle_response
     run(args.forecaster, args.episodes, args.out, args.slots, args.world, limit=args.limit, diagnose=args.diagnose,
         invariant=args.invariant, kinds=args.kinds)
 
