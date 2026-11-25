@@ -5652,6 +5652,39 @@ check that the snap worked.
 **Length:** about 25 minutes on the GPU (P90a's run) and a few minutes of CPU for the caches and the 2 x 2. The GPU is
 otherwise free. The GPU-against-CPU check runs on the new branch cache first.
 
+### P93b. The L1 hypothesis: P93 with the counterfactual term squared (set out 25 November 18:50; your choice after P93)
+
+**Why:** P93 (STATUS) found that the decay of the fine response over the rollout is the world model's. With exact
+inputs and targets, even on its own training moments, the aim falls from +0.50 at step 1 to +0.18 by step 8. Its
+response at step 1 is 0.05 px against 0.40 in truth.
+- **The hypothesis:** an L1 term learns the median outcome. For a case where the obstacle reacts with probability
+  below one half, the median of the observed difference is 0, so the model predicts no reaction. The model's
+  uncertainty about the 12 px threshold grows with each rollout step, so more cases fall below even odds, and the
+  aim decays.
+- **A squared term** learns the mean (the probability times the reaction), so it should keep a graded response where
+  L1 gives none.
+- **P69's squared term** (23 November, on the slots) responded everywhere, which fits the slots' slips (STATUS P93).
+  On exact data there are none, so this tests the loss's form alone.
+
+**The one change from P93a:** `branch_loss=squared` (the term's error squared, scaled by the observed difference's
+variance). Everything else is P93a's: the exact-position caches, the recipe and the length. Labels for diagnosis only.
+
+**Read:** `p90_contrast_truth.py` on the exact held-out branches (P93a and P93b), on P93b's own training branches, and
+on the slots' held-out branches. The planner tapes' aim against the simulator at steps 4 and 8, and the response's
+size against the truth's.
+
+**What it decides (set before the run):**
+- **The L1 hypothesis holds** if P93b's aim on the exact held-out planner tapes rises at least +0.05 above P93a's at
+  both steps 4 and 8 (P93a +0.19 and +0.18, so at least +0.24 and +0.23). Then the path is a mean-seeking term with
+  targets that don't slip. Set out with you.
+- **The rollout's form is the limit** if not. Then a first-principles and literature step on how object world models
+  learn a threshold-like interaction over several steps, written up with a proposed rung for your approval.
+- **Either way the size is reported.** A size at step 8 more than twice the truth's is read as responding everywhere,
+  as P69 did.
+
+**Length:** about 25 minutes on the GPU and a few minutes of CPU, with the GPU otherwise free. The GPU-against-CPU check
+of the squared term runs on the exact branch cache first (`KIND=squared p90_device_check.py`).
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
