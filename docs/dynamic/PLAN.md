@@ -5603,6 +5603,55 @@ simulator). The validation cache keeps the slots' targets, so the held-out readi
 **Length:** about 25 minutes on the GPU (P90a's run), after P89c, so the GPU stays one job at a time. A cache
 transform on the CPU first, about 2 minutes, with the GPU-against-CPU check on the new cache.
 
+### P93. After P91: the slots' positions or the world model? P90a with the slots' positions exact (set out 25 November 18:15; your choice at the reassessment)
+
+**Why:** P91 (STATUS) rules out the targets' noise. Given the simulator's outcomes as targets, the model predicts the
+planner's fine contrasts no better, even on the moments it was trained on. Two causes are left, and they need
+different fixes:
+- **the slots' positions:** too imprecise near the robot to tell whether a plan crosses the 12 px reaction radius.
+  The fix is in the slots (their precision; joint training with the world model's loss).
+- **the world model itself:** the L1 loss, which shrinks a rare response towards 0, or the term's small share of the
+  loss. The fix is in the world model; joint training would not help here.
+
+(P92, more tapes a moment, was set out conditionally under P91 and is not run, so this is P93.)
+
+**The one change from P90a:** every position the world model sees or is trained towards is taken from the truth
+(`diagnosis/p93_sim_positions.py`).
+- **The main cache** (inputs and targets): in each frame, each slot within 4 px of a simulator object (an obstacle or
+  the robot) takes that object's true position. 98.7% of slot-frames are snapped, by a mean 1.35 px.
+- **The branch caches** (training and held out): each slot within 4 px of an object at the moment takes that object's
+  true positions through the whole history and on every branch and step. That is P91's targets plus exact inputs.
+  98.9% of slots are matched.
+- The vectors, the masses, the slots' detection, the recipe and the length are unchanged.
+- **Labels for diagnosis only:** this model is never used in a recipe or for planning.
+
+**Revised before the run (18:22):** the first design snapped the branch caches frame by frame too. It failed the check
+below: the planner tapes' targets read only +0.40 → +0.14 against the simulator. Near the robot, a slot often slips
+onto another disc, so a per-frame snap copies the wrong object exactly. On the held-out planner tapes at step 8, a
+slot is within 4 px of its own obstacle 83% of the time, on the robot 13% and on another obstacle 4%. The median
+error is 1.25 px, but the 95th centile is 13.9 px. Taken by identity at the moment, the targets read +1.00 at every
+step.
+
+**Measured before the run:** P90a (trained on the slots) on the exact held-out inputs reads +0.37 / +0.23 / +0.18 at
+steps 2 / 4 / 8, against +0.36 / +0.22 / +0.16 on the slots' own. Exact inputs alone, for a model trained on the
+slots, give at most +0.02.
+
+**Read:** `p90_contrast_truth.py` on the held-out branches, as a 2 x 2: P90a and P93a, each on the slots' positions and
+on the exact ones. The planner tapes' aim against the simulator at steps 2, 4 and 8. Also P93a on its own training
+branches, to see whether it fits them. The snapped cache's targets against the simulator must read about +1.0, as a
+check that the snap worked.
+
+**What it decides (set before the run):**
+- **The slots' positions are the limit** if P93a, on the exact positions, rises at least +0.05 above P90a on the
+  slots' positions (+0.36, +0.22, +0.16 at steps 2, 4 and 8 on the held-out planner tapes) at all three steps. Then
+  the next rung is in the slots: joint training or their precision near the robot, set out with you.
+- **The world model is the limit** if it does not. Then the next rung is in the world model (how its loss treats a
+  rare response, and the term's share), set out with the result and brought to you.
+- **Partial** (a rise at some steps only): reported as it stands, and brought to you.
+
+**Length:** about 25 minutes on the GPU (P90a's run) and a few minutes of CPU for the caches and the 2 x 2. The GPU is
+otherwise free. The GPU-against-CPU check runs on the new branch cache first.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
