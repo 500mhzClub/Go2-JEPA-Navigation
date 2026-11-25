@@ -5692,6 +5692,74 @@ size against the truth's.
 **Length:** about 25 minutes on the GPU and a few minutes of CPU, with the GPU otherwise free. The GPU-against-CPU check
 of the squared term runs on the exact branch cache first (`KIND=squared p90_device_check.py`).
 
+### P94. The response to the robot predicted at each horizon from the whole plan, not stepped forward (approved 25 November, about 20:00)
+
+**Capability tested:** obstacles' responses to the planner's nearby candidates that hold over the planner's horizon
+(the fine contrasts at step 8).
+
+**Why** (docs/REVIEW_2026-11-25.md; STATUS, "The fine contrasts' decay taken apart"):
+- Teacher forced, the world model's fine-contrast aim holds to step 8 (P93b +0.51, P90a +0.44).
+- Rolled out, it falls to +0.19, through the obstacles' rolled-out positions.
+- The rollout feeds back a blend of an obstacle's possible outcomes, so later reactions are decided on positions that
+  never occur. With exact physics, that alone takes the kind-blind aim at step 8 from +0.67 to +0.41.
+- The expected outcome at each horizon, given the plan, is the end-averaged forecast. That is the kind-blind ceiling,
+  and the planning test's fair ceiling. A point loss on a response predicted directly at each horizon learns exactly
+  that, with no blend fed back.
+
+**The one change from P90a** (`horizon_response`, with `interaction`, `action_blind` and `relative`):
+- **The rollout:** the robot's slot keeps P79's head, and the obstacles roll out under the action-blind predictor
+  alone, with no response fed back.
+- **The response at horizon k:** each obstacle's displacement D_k, added to its rolled-out position and not fed back.
+  - D_k = sum over j ≤ k of y_j(plan) − y_j(no robot). y is a small gated recurrence over the horizon's steps, so D_k
+    reads only plan steps 1..k.
+  - Each step j's input is the obstacle's position before step j relative to the robot's after it (the toy's order:
+    the robot moves, then the obstacles react), its distance, the robot's action and the obstacle's own rolled-out
+    step.
+  - Steps beyond 24 px read as "no robot" (zero relative position, distance 24, no action). So a plan that never
+    comes within 24 px gives exactly 0, P71's guarantee against false responses, and any correction that does not
+    depend on the robot cancels.
+  - The last layer starts at zero, so the model starts as P90a's without the obstacles' response.
+- **One-step predictions** (the `pred` term) carry no obstacle response. The response is trained by the rollout term
+  and the counterfactual term on paired tapes, which both run through the rollout.
+- Everything else is P90a's: the slots, the 8-tape branches, `branch_self=false`, the L1 term and 8,000 steps. No
+  labels.
+
+**Before the run:**
+- **Unit tests:** D is exactly 0 for a plan beyond 24 px and at the start; D_k does not change when plan steps after k
+  do; the robot's slot is untouched; no flagged robot gives no response; the one-step prediction carries no obstacle
+  response; gradients reach the recurrence; the planner's ablations (`--no-obstacle-response`, the mean) apply to D.
+- **GPU against CPU** on the branch term (`p90_device_check.py`) and on a planner-sized rollout.
+
+**P94a bars** (8,000 steps, against P90a, on the slots):
+- **The capability:** each step's aim on the fine contrasts at step 8, on the slots' held-out planner tapes against
+  the simulator (`p90_contrast_truth.py`), at least +0.26. P90a and P83b both read +0.16.
+- **The guards:**
+  - P67 at 8 steps explained at least +0.18 (P83a);
+  - the branch tapes explained at 8 steps at least +0.64 (P90a's guard);
+  - the obstacles' open loop at 8 steps no worse than 1.31 px (median);
+  - false responses at 8 steps no more than P83b's 0.19 px RMS (`false_response.py`).
+- **Diagnosis only:** the same aim on exact positions (P93's cache), against P90a's +0.18.
+- **If it passes:** P94b at 30,000 steps against P83b, then M3b's planning test paired against P83b. The bar there:
+  faster, with the interval below 0.
+- **If it fails:** by the iterate rule the recommended fix runs next. Three failures in a row bring a step back.
+
+**Length:** about 25 minutes on the GPU (one rollout a step, as P90a), the R9700 otherwise free, then about
+10 minutes of scoring.
+
+**As built (20:05):**
+- **The robot-dependent inputs fade** linearly from full weight at 16 px to none at 24 px, rather than switching off at
+  24, so D is continuous and still exactly 0 beyond 24 px.
+- **The recurrence** is written out in Linear layers (no fused RNN kernel), with a hidden width of 96.
+- **Unit tests:** `tests/unit/test_slot_world_horizon.py`, 8 tests. The full suite passes: 437 passed, 5 skipped.
+- **GPU against CPU** (`diagnosis/p94_device_check.py`): with the response outside the fed-back rollout, the
+  predictor's gradient from the branch term is a difference of two nearly equal rollouts. P90's relative check then
+  reads about 0.5 on every device, from float32 cancellation.
+  - So each device's float32 gradient was compared with a float64 CPU reference.
+  - The GPU is closer to it than the CPU's float32 is (worst 0.43 against 0.96), and no tensor fails the rule (within
+    10 times the CPU's error, plus 1e-3 of the norm).
+  - The new head's gradients match to 2e-5.
+  - A planner-sized rollout (4,096 rows, 12 steps) matches to 1.5e-5 px, peak 4.5 GiB.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

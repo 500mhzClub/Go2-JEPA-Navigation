@@ -86,6 +86,13 @@ class SlotWorldConfig:
                                   # (a graph network simulator's connectivity radius; molecular dynamics' shifted-force
                                   # cutoff). P87a's phi, everywhere, became an own-motion corrector: an offset that cancels
                                   # here, and no response at a distance by construction
+    horizon_response: bool = False  # P94: with `interaction`, `action_blind` and `relative`, the obstacles' response is not
+                                  # stepped forward. They roll out under the predictor alone (the robot's slot keeps P79's
+                                  # head), and each gets D_k = sum_{j<=k} y_j(plan) - y_j(no robot) at horizon k, added to
+                                  # its rolled-out position and never fed back (`horizon_response_of`). A point loss on it
+                                  # learns the expected outcome at each horizon (the end-averaged, kind-blind ceiling); a
+                                  # stepped point forecast feeds back a blend of the outcomes (docs/REVIEW_2026-11-25.md)
+    horizon_hidden: int = 96
     interaction_memory: bool = False  # P73: the head also reads each slot's latent from the predictor, which has attended
                                   # over the whole history (with `history` 12, what the slot did when it last met the robot)
     step_scale: bool = False      # P72: position errors over the spread of one step's motion (about 1.2 px), not of
@@ -165,6 +172,15 @@ class SlotWorldModel(nn.Module):
                 nn.init.zeros_(self.presence[-1].bias)
             if c.presence_radius and not c.presence:
                 raise ValueError('presence_radius needs presence')
+            if c.horizon_response:                                    # P94: the gated recurrence over the horizon
+                if not (c.action_blind and c.relative) or c.interaction_modes or c.presence:
+                    raise ValueError('horizon_response needs action_blind and relative, without modes or presence')
+                f, hh = HORIZON_FEATURES, c.horizon_hidden
+                self.horizon_gates = nn.Linear(f+hh, 2*hh)
+                self.horizon_cand = nn.Linear(f+hh, hh)
+                self.horizon_out = nn.Linear(hh, 2)
+                nn.init.zeros_(self.horizon_out.weight)               # starts with no obstacle response
+                nn.init.zeros_(self.horizon_out.bias)
             if c.interaction_modes:                                   # P77: the modes' probabilities, uniform at first
                 self.mode_logits = nn.Sequential(nn.Linear(INTERACTION_FEATURES-2, h), nn.GELU(), nn.Linear(h, c.interaction_modes))
                 nn.init.zeros_(self.mode_logits[-1].weight)
@@ -234,6 +250,55 @@ def self_flag_of(positions, masses, agent, px=3.):
 
 
 INTERACTION_FEATURES, PRESENCE_FEATURES, REACH_PX, STEP_PX = 11, 7, 12., 3.
+HORIZON_FEATURES, HORIZON_NEAR_PX, HORIZON_FAR_PX = 7, 16., 24.   # P94: full weight within 16 px, none beyond 24
+
+
+def horizon_recurrence(world, x):
+    """P94: a gated recurrent unit written out in Linear layers (no fused RNN kernel on this ROCm build), (N, S, F) to
+    (N, S, H); step j sees inputs 1..j only."""
+    h = x.new_zeros(x.shape[0], world.config.horizon_hidden)
+    out = []
+    for j in range(x.shape[1]):
+        z, r = torch.sigmoid(world.horizon_gates(torch.cat((x[:, j], h), -1))).chunk(2, -1)
+        h = (1-z)*h+z*torch.tanh(world.horizon_cand(torch.cat((x[:, j], r*h), -1)))
+        out.append(h)
+    return torch.stack(out, 1)
+
+
+def horizon_response_of(world, history, rolled, plan, flag):
+    """P94: each obstacle's response at every horizon (B, S, K, 2) px from the whole plan. `history` (B, N, K, D + 2) and
+    `rolled` (B, S, K, D + 2) are the raw states before and after each step (the robot's slot rolled out by its head, the
+    obstacles by the predictor alone), `plan` (B, S, 2) the actions. Step j's input: the obstacle's position before step j
+    relative to the robot's after it (the toy's order: the robot moves, then the obstacles react) over the reach, that
+    distance, the action, and the obstacle's own rolled-out step. The robot's part fades from full weight at 16 px to none
+    at 24, where the input is exactly the no-robot one, so a plan that never comes within 24 px gives exactly 0, and so
+    does any correction that does not depend on the robot. Inputs are detached: D trains only its own weights."""
+    size = world.config.size
+    me = flag.float()[:, None, :, None]                                                 # (B, 1, K, 1)
+    pos = (rolled[..., -2:]*size).detach()                                              # (B, S, K, 2), after each step
+    prev = torch.cat((history[:, -1:, :, -2:]*size, rolled[:, :-1, :, -2:]*size), 1).detach()
+    robot = (pos*me).sum(2, keepdim=True)                                               # (B, S, 1, 2)
+    rel = prev-robot
+    dist = rel.norm(dim=-1, keepdim=True)
+    w = ((HORIZON_FAR_PX-dist)/(HORIZON_FAR_PX-HORIZON_NEAR_PX)).clamp(0, 1)
+    a = plan.float()[:, :, None].expand(-1, -1, pos.shape[2], -1)/STEP_PX
+    own = (pos-prev)/STEP_PX
+    near = torch.cat((rel/REACH_PX*w, (dist*w+HORIZON_FAR_PX*(1-w))/REACH_PX, a*w, own), -1)
+    far = torch.cat((torch.zeros_like(rel), torch.full_like(dist, HORIZON_FAR_PX/REACH_PX), torch.zeros_like(a), own), -1)
+    b, s, k, f = near.shape
+
+    def run(x):
+        y = world.horizon_out(horizon_recurrence(world, x.permute(0, 2, 1, 3).reshape(b*k, s, f)))
+        return y.reshape(b, k, s, 2).permute(0, 2, 1, 3)
+    d = (run(near)-run(far)).cumsum(1)*(1-me)*flag.any(-1).float()[:, None, None, None]
+    ablation = getattr(world, 'obstacle_response', True)
+    if ablation is False:                        # after P86's ablation: no obstacle response
+        d = d*0
+    elif ablation == 'mean':                     # P89c: each obstacle's response its mean over the task's candidates
+        g = world.response_group
+        assert d.shape[0] % g == 0, (d.shape, g)
+        d = d.unflatten(0, (-1, g)).mean(1, keepdim=True).expand(-1, g, *d.shape[1:]).flatten(0, 1)
+    return d
 
 
 def presence_response(world, states, step, response, flag):
@@ -317,6 +382,8 @@ def predict_state(world, states, actions, extra=None, flag=None):
                                         latent if world.config.interaction_memory else None)
         if world.config.presence:                # P87: obstacles from the robot's next position, not its action
             response = presence_response(world, states, step[..., -2:], response, flag)
+        if world.config.horizon_response:        # P94: the obstacles' response comes per horizon, in the rollout
+            response = response*flag.float()[:, None, :, None]
         ablation = getattr(world, 'obstacle_response', True)
         if ablation is False:                    # after P86 (an ablation): the head's part on the robot only
             response = response*flag.float()[:, None, :, None]
@@ -345,7 +412,13 @@ def rollout_state(world, states, actions, steps, flag=None):
         nxt = predict_state(world, sequence[:, -n:], actions[:, k:k+n], flag=flag)[:, -1:]
         predicted.append(nxt)
         sequence = torch.cat((sequence, nxt), dim=1)
-    return torch.cat(predicted, dim=1)
+    rolled = torch.cat(predicted, dim=1)
+    if world.config.horizon_response and flag is not None:   # P94: added per horizon, never fed back
+        plan = actions[:, n-1:n-1+steps]
+        assert plan.shape[1] == steps, (actions.shape, n, steps)
+        d = horizon_response_of(world, states, rolled, plan, flag)
+        rolled = torch.cat((rolled[..., :-2], rolled[..., -2:]+d/world.config.size), -1)
+    return rolled
 
 
 def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag=None, loss=None):
