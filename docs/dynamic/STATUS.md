@@ -7208,3 +7208,63 @@ Removing the offset did not make φ learn the response.
   - the truth: slots, against the simulator.
 - **Third failure in a row since P83b** (P85a, P87a, P88a). Under the iterate rule and the ledger: a step back,
   decided with you.
+
+## P89b: the gap between the training branches and P67, measured (25 November)
+
+PLAN P89. Diagnostics only, no training. Two scripts: `counterfactual_ceiling.py` with P67's protocol changed one
+setting at a time (KINDS, TAPES, SLOTS, DEVICE); `gap_truth.py` scoring P83b's own 8-step rollout on the branch
+caches against the simulator's obstacles.
+
+**1. On the branch caches, scored against the simulator, P83b's response is well aimed at every step**, with no
+decay. The validation branches are held out.
+
+| P83b's rollout, each step's aim at 1 / 2 / 4 / 8 | Against the slots | Against the simulator |
+|---|---|---|
+| Training branches, all (2,172 obstacles) | +0.48 / +0.21 / +0.22 / +0.23 | +0.67 / +0.74 / +0.77 / +0.74 |
+| Training branches, within 16 px | +0.57 / +0.44 / +0.36 / +0.32 | +0.68 / +0.77 / +0.80 / +0.77 |
+| **Validation branches, all (763, held out)** | +0.32 / +0.24 / +0.19 / +0.20 | **+0.70 / +0.77 / +0.77 / +0.75** |
+| Validation branches, within 16 px | +0.60 / +0.58 / +0.45 / +0.34 | +0.72 / +0.79 / +0.81 / +0.78 |
+| Control: P83b with the obstacles' response off | | +0.00 / +0.15 / −0.10 / −0.16 |
+| Control: P88a (no response on P67) | | +0.14 / +0.35 / +0.32 / +0.28 |
+
+- **The slots disagree with the simulator per step** (aim 0.24–0.37 on all obstacles), so slot noise depressed the
+  earlier slot-scored readings (P88a's diagnostics).
+- **P83a scores almost the same as P83b** on the validation branches.
+- **Head-on, fast approaches** (some tape drives at the obstacle at 2.5 px or more; 641 of the 744 near obstacles)
+  score +0.78 at step 8.
+- **So the response generalises to held-out moments of the data's own kind.**
+
+**2. On P67 (P66's planning tasks), the decay survives every protocol change tried** (P83b, P67's measure; each
+step's aim at 1 / 2 / 4 / 6 / 8 / 12):
+
+| P67 variant | Each step's aim | Explained at 4 / 8 |
+|---|---|---|
+| As scored (yielding, P67's tapes: an independent draw each step, near the 3 px limit) | 0.55 / 0.48 / 0.36 / 0.27 / 0.22 / 0.14 | +0.33 / +0.26 |
+| Smooth tapes (one offset per tape, 0.3 px jitter) | 0.55 / 0.59 / 0.49 / 0.29 / 0.20 / 0.13 | +0.42 / +0.27 |
+| Smooth and at the data's speed (1.9 px) | 0.58 / 0.62 / 0.50 / 0.30 / 0.21 / 0.12 | +0.43 / +0.33 |
+| Mixed kinds | 0.28 / 0.34 / 0.34 / 0.27 / 0.22 / 0.13 | +0.17 / +0.01 |
+| Mixed kinds, smooth tapes | 0.28 / 0.44 / 0.41 / 0.25 / 0.15 / 0.09 | +0.25 / −0.19 |
+| Only moments with a full 12-frame history (856) | 0.55 / 0.46 / 0.33 / 0.24 / 0.20 / 0.15 | |
+| Only padded histories (374) | 0.56 / 0.52 / 0.41 / 0.32 / 0.26 / 0.13 | |
+| 4 tapes of the 32 (three draws) | 0.55 / 0.46–0.49 / 0.34–0.38 / 0.24–0.28 / 0.21 / 0.14–0.15 | |
+
+- **Ruled out as the cause:**
+  - the tapes' jitter, speed and number;
+  - the kinds;
+  - the history padding;
+  - the slot model (P67's tracker and the branch caches use the same weights: all 83 tensors are equal, only the
+    stored config differs);
+  - overfitting (the held-out branches score like the training ones);
+  - the head-on regime.
+- **Smoother, slower tapes raise P67's total** (+0.33 at 8 steps). That is not a pass: the bar was set on P67's own
+  tapes, which are also what the planner samples.
+- **The kind-blind simulator holds its aim at about 0.77 on every variant.**
+
+**3. What is left:** the late decay is specific to P66's planning tasks. Candidates, not yet measured:
+- **the layout:** the robot starts at the left edge with a goal at the right, and all three obstacles sit in a band
+  across its path;
+- **the tracker's slots on these tasks:** carried from a fresh start at the task's first frame, with persistence 6;
+- **the history's policy:** the CEM planner over `slots_cv`, against the data's interactive policy.
+
+**Planning:** P89a, the ablation, is queued behind your image service. The two together exceed the VRAM cap; it was
+stopped once at 09:29 for that reason.
