@@ -37,6 +37,7 @@ SELF_PX = 3.               # P63: a slot within this of the robot's own known po
 
 DEFAULTS = dict(steps=8000, batch=16, lr=3e-4, warmup=1000, clip=1., world_weight=.0102, rollout=8, seed=0, data=None,
                 branches=None, branch_weight=1., branch_self=True, branch_loss='l1', head_squared=False,
+                init=None, train_only=None, branch_tapes='pair', branch_batch=None,
                 inputs='positions', targets='positions',
                 world=dict(slot_identity=True, raw_slots=True, loss='l1', relative=True), memory_fraction=.3)
 
@@ -217,6 +218,35 @@ def branch_losses(world, b, idx, tapes, rollout_steps, kind='l1'):
     return (err*w).sum()/(w.sum()+1e-8)
 
 
+def branch_losses_all(world, b, idx, rollout_steps, kind='l1'):
+    """P95: `branch_losses` over every tape of each moment at once: each tape's rollout minus the tapes' mean against the
+    observed outcome minus its mean (the offline fits' contrast, STATUS "The step back after P94d"), by the observed
+    contrast's own spread, weighted by the slot's least mass over the tapes; obstacles only with `not_self`."""
+    d = world.config.slot_dim
+    e, m = idx
+    f = lambda key, *ix: b[key][ix].float()
+    hist = slot_state(world, f('hist_vectors', e, m), f('hist_positions', e, m))                    # (B, N, K, D + 2)
+    n, t = hist.shape[0], b['branch_actions'].shape[2]
+    acts = torch.cat((f('hist_actions', e, m)[:, None].expand(-1, t, -1, -1), f('branch_actions', e, m)[:, :, :rollout_steps]), 2)
+    flag = b['me'][e, m].repeat_interleave(t, 0) if 'me' in b else None
+    rolled = rollout_state(world, hist.repeat_interleave(t, 0), acts.flatten(0, 1), rollout_steps, flag).unflatten(0, (n, t))
+    observed = slot_state(world, f('branch_vectors', e, m)[:, :, :rollout_steps], f('branch_positions', e, m)[:, :, :rollout_steps])
+    q, r = rolled-rolled.mean(1, keepdim=True), (observed-observed.mean(1, keepdim=True)).detach()
+    w = f('branch_masses', e, m)[:, :, :rollout_steps].min(1).values.detach()[:, None].expand(-1, t, -1, -1)  # (B, T, S, K)
+    if 'not_self' in b:
+        w = w*b['not_self'][e, m][:, None, None]
+    keep = w > 0
+    if not keep.any():
+        return q.sum()*0
+    r_kept = r[keep]
+    sv, sp = r_kept[..., :d].var()+1e-8, r_kept[..., d:].var()+1e-8
+    if kind == 'squared':
+        err = ((q[..., :d]-r[..., :d])**2).mean(-1)/sv+((q[..., d:]-r[..., d:])**2).mean(-1)/sp
+    else:
+        err = (q[..., :d]-r[..., :d]).abs().mean(-1)/sv.sqrt()+(q[..., d:]-r[..., d:]).abs().mean(-1)/sp.sqrt()
+    return (err*w).sum()/(w.sum()+1e-8)
+
+
 def load_cache(path, device, positions='positions'):
     c = np.load(path)
     return (torch.from_numpy(c['vectors'].astype(np.float32)).to(device), torch.from_numpy(c[positions]).to(device),
@@ -259,6 +289,13 @@ def train(cache_path, out, overrides=None):
         agent = torch.from_numpy(lab['agent'].astype(np.float32)).to(device)
         me = self_flag_of(p, m, agent, SELF_PX)                                             # (E, T, K)
     world = SlotWorldModel(config).to(device)
+    if cfg['init']:                                  # P95: start from a trained world model, its configuration the same
+        start = torch.load(cfg['init'], map_location='cpu', weights_only=False)
+        assert SlotWorldConfig(**start['config']).to_dict() == config.to_dict(), 'init: a different configuration'
+        world.load_state_dict(start['model'])
+    if cfg['train_only']:                            # P95: only the parameters under this name train ('response': the head)
+        for name, q in world.named_parameters():
+            q.requires_grad_(name.startswith(cfg['train_only']+'.'))
     params = [q for q in world.parameters() if q.requires_grad]
     optimiser = torch.optim.Adam(params, lr=cfg['lr'])
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimiser, schedule(cfg['warmup'], cfg['steps']))
@@ -303,10 +340,13 @@ def train(cache_path, out, overrides=None):
                     terms = losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t],
                                    a[e[:, None], t[:, :-1]], cfg['rollout'], flag)
             if b is not None:
-                be = torch.randint(0, b_e, (cfg['batch'],), generator=g, device=device)
-                bm = torch.randint(0, b_m, (cfg['batch'],), generator=g, device=device)
+                be = torch.randint(0, b_e, (cfg['branch_batch'] or cfg['batch'],), generator=g, device=device)
+                bm = torch.randint(0, b_m, (cfg['branch_batch'] or cfg['batch'],), generator=g, device=device)
                 pair = torch.randperm(b_tapes, generator=g, device=device)[:2]
-                terms['branch'] = branch_losses(world, b, (be, bm), (pair[0], pair[1]), cfg['rollout'], cfg['branch_loss'])
+                if cfg['branch_tapes'] == 'all':             # P95: every tape about the tapes' mean, not one pair
+                    terms['branch'] = branch_losses_all(world, b, (be, bm), cfg['rollout'], cfg['branch_loss'])
+                else:
+                    terms['branch'] = branch_losses(world, b, (be, bm), (pair[0], pair[1]), cfg['rollout'], cfg['branch_loss'])
                 terms['world'] = terms['world']+cfg['branch_weight']*terms['branch']
             if cfg['head_squared']:                          # P71c: the head alone by squared error, the base fixed
                 world.train_part = 'head'

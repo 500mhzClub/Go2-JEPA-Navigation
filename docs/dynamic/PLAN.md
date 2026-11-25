@@ -5819,6 +5819,57 @@ least +0.18; the branch tapes at least +0.64; the open loop no worse than 1.31 p
 
 **Length:** about 25 minutes on the GPU, then about 5 minutes of scoring.
 
+### P95. P83b's response head trained alone at ten times the counterfactual term's budget (25 November, about 22:40; your choice after the step back)
+
+**Capability tested:** obstacles' responses to the planner's nearby candidates, through the response head alone.
+
+**Why** (STATUS, "The step back after P94d"): fitted directly, the heads reach +0.44 to +0.58 step-1 aim on the fine
+contrasts, against P83b's +0.36 inside the world model.
+- At the counterfactual term's own budget (16 moments and one pair of tapes a step), P79's form gives +0.37, which is
+  P83b's level.
+- More moments a step add the most; all 8 tapes a little more.
+- So P83b's response head is data-starved. P83b is the best model, so the test starts from it and changes only the
+  head and its training budget.
+
+**The change:** P83b's weights, with only the response head (`response.*`) training, for 3,500 steps.
+- **The counterfactual term over all 8 tapes of each moment** (`branch_tapes=all`): each tape's rollout minus the
+  tapes' mean, against the observed outcome minus its mean, as the offline fits were trained.
+- **64 moments a step** (`branch_batch=64`), against 16. With 8 tapes in place of 2, that is about 16 times the
+  counterfactual samples a step, and about 7 times over the run.
+- **The main losses stay on**, so the head keeps the absolute response the data show (a contrast alone cannot see a
+  response common to every tape).
+- **Learning rate:** 1e-3 with 200 steps of warm-up, as the offline fits (P83b's own was 3e-4).
+- **The data:** P90's 8-tape branches (the old tapes and the planner's), so the term sees the fine contrasts. No
+  labels.
+- **Run labels:** P95a is this run. If it passes, P95b is the planning test.
+
+**Before the run:**
+- Unit tests for `branch_losses_all` (`tests/unit/test_branch_losses_all.py`: identical tapes give no loss; the tapes'
+  order does not matter; the head gets gradients).
+- **GPU against CPU** (`diagnosis/p95_device_check.py`): the head's gradients match the float64 reference to 6e-6 on
+  the GPU (the CPU's float32 to 7e-5).
+- One step of the term at 64 moments x 8 tapes takes 0.59 s and peaks at 12.6 GiB, so the cap is 0.5.
+
+**P95a bars** (against P83b, its starting point):
+- **The capability:** the fine aim at step 8 on the slots' held-out planner tapes (`p90_contrast_truth.py`), at least
+  +0.26. P83b reads +0.16.
+- **The guards:**
+  - P67 explained at 8 steps at least +0.24 (P83b +0.26);
+  - the branch tapes explained at 8 steps no more than 0.05 below P83b's (measured at the start of the run, since P83b's
+    was not saved);
+  - the obstacles' open loop at 8 steps no worse than 0.98 px (P83b 0.93);
+  - false responses at 8 steps no more than P83b's 0.19 px RMS.
+- **Also read:** the step-1 aim scored on all moments (`head_form_check.py` REFS; P83b +0.36, the offline fits +0.54),
+  and the same aims on exact positions.
+- **If it passes:** P95b, the M3b planning test paired against P83b (P86's run, about 2.5 hours, justified as before).
+  The bar there: faster than P83b, with the interval below 0.
+
+**Length:** about 40 minutes on the GPU (0.7 s a step), then about 10 minutes of scoring.
+- **Over the default, noted at 22:58 after launch:** the run's own rate is 0.84 s a step, so 3,500 steps take about
+  49 minutes, 4 over the 45-minute default. Left to run: restarting at 3,000 steps would cost more than it saves. The
+  next run's length will be sized from this rate.
+- P83b's branch tapes, measured at the start: +0.73 explained at 8 steps, so that guard is at least +0.68.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
