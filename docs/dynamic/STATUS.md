@@ -7266,5 +7266,56 @@ step's aim at 1 / 2 / 4 / 6 / 8 / 12):
 - **the tracker's slots on these tasks:** carried from a fresh start at the task's first frame, with persistence 6;
 - **the history's policy:** the CEM planner over `slots_cv`, against the data's interactive policy.
 
-**Planning:** P89a, the ablation, is queued behind your image service. The two together exceed the VRAM cap; it was
-stopped once at 09:29 for that reason.
+**4. The cause is the tapes' design** (12:19; CPU; P67's tasks unless stated; P83b, all yielding). One setting
+changed at a time:
+
+| P67 variant | Moments | Each step's aim at 1 / 2 / 4 / 6 / 8 / 10 / 12 | Explained at 4 / 8 | `marginal` at 4 / 8 |
+|---|---|---|---|---|
+| As scored, on the CPU (a check: the GPU gave 0.55 / 0.48 / 0.36 / 0.27 / 0.22) | 1,204 | 0.56 / 0.49 / 0.38 / 0.28 / 0.23 / 0.19 / 0.17 | +0.35 / +0.27 | +0.49 / +0.58 |
+| The training episodes' layout (1-3 obstacles anywhere, a goal 24 px or more away) | 549 | 0.52 / 0.45 / 0.36 / 0.27 / 0.20 / 0.15 / 0.13 | +0.31 / +0.22 | +0.57 / +0.58 |
+| The data's policy drives the history | 932 | 0.36 / 0.35 / 0.30 / 0.22 / 0.16 / 0.11 / 0.08 | +0.19 / +0.11 | +0.62 / +0.68 |
+| **The training branches' 4 tapes** (hold; approach and retreat at 3 px from the nearest obstacle; random) | 1,204 | **0.73 / 0.75 / 0.75 / 0.71 / 0.68 / 0.64 / 0.61** | **+0.65 / +0.75** | +0.71 / +0.71 |
+| All three: the data's layout, policy and tapes | 869 | 0.56 / 0.67 / 0.72 / 0.71 / 0.68 / 0.64 / 0.61 | +0.64 / +0.71 | +0.77 / +0.71 |
+
+- **The tapes account for the whole gap.**
+  - The branch tapes are drawn on their own random stream, so that row has P67's own episodes and moments.
+  - On those moments the aim holds at +0.68 by step 8, close to the held-out branches' +0.75.
+  - With these tapes the JEPA beats `marginal` (the kind-blind simulator) at 8 steps: +0.75 against +0.71. On P67's
+    tapes it falls far short: +0.27 against +0.58.
+- **The other candidates are not the cause:**
+  - the layout makes no difference;
+  - the data's policy makes P67's tapes score worse, not better;
+  - the tracker runs the cache's procedure: frame by frame from the episode's first frame, the same weights.
+- **What differs between the tapes:**
+  - The branch tapes differ grossly: hold, approach and retreat. The true response is twice as large (median 1.99 px
+    at 4 steps against 1.00; 3.44 px against 1.26 at 8).
+  - P67's tapes all head for the goal at about 3 px and differ by 2 px of independent jitter at each step. So their
+    responses differ in when the obstacle is reached, and on which side it is passed.
+- **Reading:** P83b has learned the response to gross contrasts between tapes, which its counterfactual term trains on
+  (the same 4 tapes). It has not learned the fine contrasts between the candidates the planner compares. The CEM draws
+  P67's kind of tape, so those fine contrasts are what planning needs.
+
+**5. The gross-contrast skill is not the counterfactual term's, and the tapes' direction is not the cause** (12:33;
+CPU; P67's tasks and moments, yielding):
+
+| Model, tapes | Each step's aim at 1 / 2 / 4 / 6 / 8 / 10 / 12 | Explained at 4 / 8 |
+|---|---|---|
+| P79a (8k steps, the term off), branch tapes | 0.71 / 0.74 / 0.70 / 0.65 / 0.64 / 0.59 / 0.56 | +0.53 / +0.66 |
+| P83a (8k, the term on), branch tapes | 0.73 / 0.76 / 0.73 / 0.68 / 0.66 / 0.60 / 0.56 | +0.57 / +0.71 |
+| P79b (30k, the term off), branch tapes | 0.72 / 0.73 / 0.72 / 0.68 / 0.65 / 0.63 / 0.59 | +0.65 / +0.71 |
+| P83b (30k, the term on), branch tapes | 0.73 / 0.75 / 0.75 / 0.71 / 0.68 / 0.64 / 0.61 | +0.65 / +0.75 |
+| P83b, P67's jitter about a head-on approach of the nearest obstacle | 0.51 / 0.42 / 0.33 / 0.28 / 0.24 / 0.19 / 0.16 | +0.29 / +0.21 |
+
+- **Without the term, the models do almost as well on the branch tapes** (about 0.02-0.03 less aim). So the main
+  loss on the data's trajectories teaches the response to gross contrasts. The term, trained on the same 4 tapes,
+  adds little there.
+- **Jitter about a head-on approach decays as P67's tapes do.** So it is not the heading (towards the goal or the
+  obstacle). It is the fine, per-step differences between candidates.
+- **What that means:**
+  - A yielding obstacle flees when the robot's next position is within 12 px of it.
+  - Between the planner's candidates, the response differs mainly at that threshold: when it is crossed, and on
+    which side.
+  - The model's response is too smooth there. It was never shown two nearby plans from the same moment.
+  - The counterfactual term is the one place it could be, and it has only seen gross contrasts.
+
+**Planning:** P89a, the ablation, has run since 11:55 beside `qwen-h3-video` (see PLAN P89, as launched).

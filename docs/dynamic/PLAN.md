@@ -5452,6 +5452,55 @@ P67 while P83b's own rollout keeps it on the training branches.
   scoring the training branches differently (`gap_truth.py`).
 - A fix is proposed only with the cause measured.
 
+### P90. The counterfactual term on the planner's kind of tape (set out 25 November 12:40; awaiting your approval)
+
+**Why (STATUS P89b, parts 4 and 5):**
+- On P67's own moments, P83b's response to the training branches' 4 gross tapes is well aimed at every step (+0.68 at
+  step 8). On those tapes it beats the kind-blind simulator.
+- On the planner's candidates the aim falls to 0.23 by step 8. Those candidates share a heading and differ by 2 px of
+  jitter at each step.
+- That gross skill comes from the main loss: with the term off, P79a and P79b score almost the same.
+- The counterfactual term is the one place the model sees two plans from the same moment. It has only seen gross
+  contrasts (hold, approach, retreat, random).
+- **The literature:**
+  - Ross and Bagnell (2012), agnostic system identification for model-based RL: fit the model on the state-action
+    distribution the planner itself queries (DAgger-style), not only on the exploration data's.
+  - Lambert et al. (2020), objective mismatch: a model accurate on its data can be poor on the comparisons the
+    planner makes.
+
+**The one change:**
+- Each training moment of the branch cache gets 4 more tapes, drawn as the CEM's first round draws them: a common
+  heading at 3 px a step, plus 2 px of independent noise at each step, clipped to 3 px.
+- The heading points at a spot beside the nearest obstacle, offset sideways uniformly within 12 px (the reaction
+  radius). So the candidates pass at distances either side of the threshold.
+  - The existing approach and retreat tapes use the nearest obstacle the same way. This is data collection, not a
+    recipe input.
+- The term draws its pair from all 8 tapes, as it already draws from all 4 (`randperm`).
+- **The episodes are unchanged:**
+  - The 4 old tapes are drawn exactly as before, on the same stream.
+  - The new tapes come from a stream of their own.
+  - A check confirms the regenerated episodes equal the stored labels.
+- Everything else is P83a's recipe (`WORLD` as P83, 8,000 steps).
+
+**Steps and cost:**
+
+| Step | Device | Time |
+|---|---|---|
+| Redraw the branches with 8 tapes (2,000 training and 200 validation episodes); check the episodes match; unit test | CPU | about 15 min |
+| Cache the slots of the branch frames (history 12) | GPU, after P89a | about 15 min |
+| GPU against CPU for the term on the new tapes | GPU | 2 min |
+| P90a: 8,000 steps | GPU | about 25-40 min |
+| P67 on its own tapes and on the branch tapes | CPU | about 15 min |
+
+**Bars for P90a, against P83a (set before):**
+- **P67 on its own tapes:**
+  - explained at 8 steps above P83a's +0.18;
+  - each step's aim at step 8 above P83a's (measured in P89b part 6, before the run).
+- **The gross skill kept:** P67 on the branch tapes at 8 steps no worse than P83a's by more than 0.05 (P83a: +0.71
+  explained, aim 0.66).
+- **Open loop:** obstacles at 8 steps no worse than P83a's 1.31 px.
+- **If P90a passes:** P90b at 30,000 steps against P83b (about 1.5 hours, justified as P83b was), then M3b.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
