@@ -5973,6 +5973,91 @@ of scoring. Within the 45-minute default.
 which is the first failure case above. Three guards failed too. This is the third failure in a row, so it goes to the
 step back (STATUS, "The step back after P96a"), for your decision.
 
+### Your decision at the step back after P96a (26 November, about 03:10): park the fine contrasts, go egocentric
+
+- **The top-down toy's recipe is frozen at P83b** (the P83 recipe, 30,000 steps, the response head P79's form).
+  - P95a's training of the head alone at the larger budget is recorded as the better response (P67 +0.33 at 8 steps),
+    unresolved in planning.
+  - P96's `init_from` and `train_only` stay in the trainer for later use.
+- **The fine contrasts' limit is a measured result for the paper** (PAPER C3): the rollout steps a blend forward.
+  Route (B), self-consistent modes, is the fix not yet tried. It is noted for the Go2 line, where pedestrians' intents
+  are the modes.
+- **Next: the first-person toy, set out below for your approval.**
+
+### P97. The first-person toy (set out 26 November, about 03:20; for your approval, not built)
+
+**Why:** you asked on 23 November whether the egocentric toy is really egocentric. It is not:
+- P43's view is top-down, centred on the robot, and moves only by translation, with no heading, perspective or field
+  of view.
+- On the Go2 the camera looks forward from the body. Obstacles are seen in perspective, grow as they approach, leave
+  the view at its edges, and the whole image turns with the robot.
+- The capability the paper needs (objects found from motion, forecast, and responding to the robot) has to survive
+  that view.
+
+**The world: P33's hard toy, unchanged in its dynamics.**
+- 1–3 identical obstacles (4–5 held out), kinds hidden, the same reactions to the robot's position (REACT 12 px).
+- 2 bars, the arena's walls, and labels kept for scoring only.
+- Exact counterfactual branches still come from copying the state.
+
+**The robot:**
+- It gets a heading.
+- An action is a body-frame command, (forward, sideways, turn), as the Go2 takes (vx, vy, yaw rate): speed clipped to
+  3 px a step as now, turn to 0.35 rad (20°) a step.
+- The policies (interactive, pausing, explore) are adapted. The interactive one turns towards an obstacle and walks
+  at it.
+
+**The camera:**
+- It sits on the robot, which is never drawn. It is horizontal, at half an obstacle's height, tilted so the horizon is
+  near the top third.
+- The field of view is 78°, the Go2's front camera as the platform records it (`sim/scene.py`).
+- Frames are 64 x 64 RGB, so the slot encoder's input is unchanged.
+
+**What is drawn, by ray casting each column (supersampled for sub-pixel motion):**
+- the obstacles as identical upright cylinders (P33's colour);
+- the bars as low walls that occlude;
+- the arena's walls;
+- a speck-textured floor, which carries the ego-motion, as P43's specks did;
+- mild shading with distance.
+
+An obstacle's distance is then visible two ways, by its size and by where its base meets the floor, as on a real
+camera.
+
+**Labels, for scoring only:**
+- each obstacle's place in the image (its centre column, its base row, its width);
+- its share visible (in the view and not occluded);
+- its bearing and distance from the robot;
+- the robot's pose.
+
+**Corpus:** P43's sizes (2,000 training and 200 validation episodes of 100 frames), plus a held-out 4–5-obstacle set
+and P90's 8-tape branches. Rendered in batches with torch on the GPU, about minutes.
+
+**Rungs:**
+- **P97a, the build (CPU, tests first).**
+  - Unit tests:
+    - an obstacle at a known bearing and distance lands at the right column, base row and width;
+    - nearer objects occlude farther ones;
+    - the view's edges clip correctly;
+    - the robot is never drawn;
+    - a turn in place moves every static thing sideways by the same angle;
+    - a branch from a copied state is exact.
+  - A short video of a few episodes, sent to you before anything trains.
+- **P97b, the measurement:** P38h's still-camera slots and P43e's on the new frames, untrained, on P38's bench in
+  image coordinates (found, identity, held 8, the count), as P43a measured the egocentric toy. It sizes the gap.
+- **P97c, the open question from P43e's step back:** what makes a slot hold a whole obstacle when the view moves. It
+  is set out after P97b reads. The candidates:
+  - the background's motion predicted from the robot's own command. The Go2 knows its command, so this is
+    proprioception, not a label. It generalises P43e's fitted shift to turns and perspective.
+  - VideoSAUR's motion-similarity target;
+  - depth from where things meet the floor (SAVi++ found depth the strongest cue under camera motion).
+  - Joint training with stop-gradient targets is to be revisited here (your question on 25 November).
+- **Then:** P44's world model on first-person slots (the obstacles forecast in the view, and the view's change
+  predicted from the command), the response, and planning.
+
+**Bars:** P97a's are its tests and your look at the video. P97b is a measurement, with no bar. P97c's bars are set out
+with it, on P38's bench.
+
+**Length:** P97a about two hours of building and testing, rendering in minutes; P97b about 10 minutes.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
