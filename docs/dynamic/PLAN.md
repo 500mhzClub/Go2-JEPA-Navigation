@@ -6248,6 +6248,22 @@ least 70% and held 8 at least 65%.
 
 **Length:** about 43 minutes of training, then about 7 of scoring.
 
+**The first launch (13:56) had a bug, and was stopped by hand at 14:03.**
+- **What was seen:** at step 250 the gradient norm was 1.4e5 (P97d's 0.05), the masks covered 77% of each frame, and
+  the rebuild error was 0.14 (P97d's 0.03).
+- **The cause:** the gate entered MESH's capacities as log(capacity × keep + 1e-6). For a dropped slot (keep 0) the
+  straight-through gradient there is about capacity / 1e-6.
+- **Why the check missed it:** every slot started kept, so no drop was tested.
+- **The fixes, as built:**
+  - the capacity takes the gate held fixed (AdaSlot's gate learns through the masks and its cost);
+  - a dropped slot keeps 5% of its capacity in the plan (`DROPPED_CAPACITY`). Near zero, float32's plan drifted 0.3
+    from float64's on both devices; with the 5%, 7.8e-5 on the GPU and 6.5e-5 on the CPU. Its mask is zeroed as
+    before.
+  - A new unit test fails on the old line (a gradient norm of 3.9e7) and passes now: 54 passed.
+  - The device check now starts from differing slot vectors with the gate's weights spread, so about one slot in
+    eight is kept, and it prints the gradient norm (0.81).
+- The broken run is kept as `runs/p97e_broken`. The rerun is P97e as planned.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

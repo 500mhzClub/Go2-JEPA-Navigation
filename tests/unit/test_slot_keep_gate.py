@@ -46,12 +46,14 @@ def test_every_slot_kept_is_the_model_without_a_gate():
 
 
 def test_every_slot_dropped_leaves_only_the_nothing():
-    _, gated = pair(-10.)
+    plain, gated = pair(-10.)
     pixels, actions = window()
     slots, positions, attention, mass = gated(pixels, actions, torch.Generator().manual_seed(1))
     assert (gated.last_keep == 0).all()
     masks = gated.masks(slots, positions, attention)
-    assert float(masks[:, :, 1:].max()) < 1e-3 and float(mass.max()) < 1e-2      # no capacity left in the plan either
+    assert float(masks[:, :, 1:].max()) < 1e-6                                   # the masks: the nothing's alone
+    kept_mass = plain(pixels, actions, torch.Generator().manual_seed(1))[3]
+    assert float(mass.sum()) < .25*float(kept_mass.sum())                        # the plan: DROPPED_CAPACITY's share
 
 
 def test_the_cost_reaches_the_gate_and_counts_the_slots_kept():
@@ -75,3 +77,18 @@ def test_the_gate_samples_while_training_and_is_fixed_in_evaluation():
     model.eval()
     a, b = model.gate(slots)[0], model.gate(slots)[0]
     assert torch.equal(a, b)
+
+
+def test_gradients_stay_bounded_with_slots_dropped():
+    torch.manual_seed(0)
+    model = ObjectSlots(replace(SMALL, keep_gate=True)).train()
+    model.gate_noise = False
+    with torch.no_grad():                                                   # half the slots dropped, half kept
+        model.keep[-1].weight.normal_(0, 1.)
+        model.keep[-1].bias.zero_()
+    pixels, actions = window(b=4)
+    loss, terms = losses(model, pixels, actions, .02, torch.Generator().manual_seed(1), both_ways=True, keep_weight=1e-3)
+    assert 0 < float(terms['kept']) < 3
+    loss.backward()
+    norm = torch.sqrt(sum((q.grad**2).sum() for q in model.parameters() if q.grad is not None))
+    assert torch.isfinite(norm) and float(norm) < 100                       # the first run's capacity gate gave 1e5

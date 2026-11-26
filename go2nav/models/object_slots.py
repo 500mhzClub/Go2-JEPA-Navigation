@@ -214,6 +214,11 @@ def bounded(slots, size):
     return slots*(size/slots.square().mean(-1, keepdim=True).add(1e-8).sqrt()) if size else slots
 
 
+DROPPED_CAPACITY = .05                             # P97e: a dropped slot's share of its capacity left in MESH's plan:
+                                                   # near zero, float32's plan drifts 0.3 from float64's; its mask is
+                                                   # zeroed anyway (`gate_masks`)
+
+
 def gate_masks(masks, keep, eps=1e-8):
     """P97e: masks (B, T, 1 + K, N), the nothing's first, with each slot's share times its gate keep (B, T, K) and
     every pixel renormalised over the nothing and the slots: a dropped slot's share goes back to the others in
@@ -267,10 +272,11 @@ class PositionalSlotAttention(nn.Module):
         b = scores.shape[0]
         log_b = torch.cat((self.nothing_marginal.expand(b, 1), self.slot_marginals(slots)[..., 0]), 1)
         log_b = log_b.log_softmax(1)+math.log(self.total)
-        if keep is not None:                              # P97e: a dropped slot's capacity goes to the other columns
-            capacity = log_b.exp()
-            capacity = torch.cat((capacity[:, :1], capacity[:, 1:]*keep), 1)
-            log_b = (capacity/capacity.sum(1, keepdim=True)*self.total+1e-6).log()
+        if keep is not None:                              # P97e: a dropped slot's capacity goes to the other columns.
+            capacity = log_b.exp()                        # The gate is held fixed here (AdaSlot's gate learns through
+            kept = keep.detach()                          # the masks): through the log of a capacity near zero its
+            capacity = torch.cat((capacity[:, :1], capacity[:, 1:]*(kept+(1-kept)*DROPPED_CAPACITY)), 1)  # gradient
+            log_b = (capacity/capacity.sum(1, keepdim=True)*self.total).log()       # was 1e5 (P97e's first run)
         s = scores.transpose(1, 2)                                                                   # (B, N, 1 + K)
         shift, v = minimise_entropy(s, log_a, log_b, noise, lr, steps, sinkhorn_steps)
         s = s+shift
