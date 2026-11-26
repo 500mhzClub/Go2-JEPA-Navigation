@@ -147,14 +147,16 @@ def truth_of(labels, e, t):
             labels['agent'][e[:, None], t])
 
 
-def score(root, slots_path, others=(), name=None, registered=False):
+def score(root, slots_path, others=(), name=None, registered=False, zero_actions=False, policy='interactive'):
     from go2nav.training.object_slots import load
     device = torch.device('cuda')
     torch.cuda.set_per_process_memory_fraction(.3)
     run = Path(slots_path).parent
     name = name or Path(root).name
-    frames, labels, _ = data.load(root, 'interactive', 'val', 't2', mmap=False)
+    frames, labels, _ = data.load(root, policy, 'val', 't2', mmap=False)
     actions = labels['actions'].astype(np.float32)
+    if zero_actions:                                 # P97: the first-person commands (3) do not fit a top-down Carry (2)
+        actions = np.zeros((*actions.shape[:-1], 2), np.float32)
     e, t0 = moments(*frames.shape[:2])
     t = window_frames(t0)
     truth = truth_of(labels, e, t)
@@ -162,7 +164,7 @@ def score(root, slots_path, others=(), name=None, registered=False):
     if registered:                                   # P55: frames registered to the view's motion from the actions
         from go2nav.models.registration import Registered
         model = Registered(model)
-    out = dict(data=str(root), slots=str(slots_path), windows=len(e), registered=registered)
+    out = dict(data=str(root), slots=str(slots_path), windows=len(e), registered=registered, zero_actions=zero_actions)
     pos, mass = slot_windows(model, frames, actions, e, t0, device)
     out['slots'] = measure(pos, mass >= IN_USE_PX, pos, *truth)
     out['slots']['mass_in_use_px'] = float(mass[mass >= IN_USE_PX].mean()) if (mass >= IN_USE_PX).any() else None
@@ -195,8 +197,10 @@ def main():
     s.add_argument('--others', nargs='*', default=[])
     s.add_argument('--name', default=None)
     s.add_argument('--register', action='store_true', help='P55: register the frames to the view motion from the actions')
+    s.add_argument('--zero-actions', action='store_true', help="P97: the Carry gets zero actions (first-person commands)")
+    s.add_argument('--policy', default='interactive', help="the data's policy folder (P97b: 'still')")
     args = parser.parse_args()
-    score(args.data, args.slots, tuple(args.others), args.name, args.register)
+    score(args.data, args.slots, tuple(args.others), args.name, args.register, args.zero_actions, args.policy)
 
 
 if __name__ == '__main__':

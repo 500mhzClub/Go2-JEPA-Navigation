@@ -6058,6 +6058,34 @@ with it, on P38's bench.
 
 **Length:** P97a about two hours of building and testing, rendering in minutes; P97b about 10 minutes.
 
+**Approved 26 November** (your choice: as set out, twice). **As built (P97a)** (`go2nav/sim/first_person.py`,
+`go2nav/data/first_person.py`, `tests/unit/test_first_person.py`, 15 tests):
+- **The policy.** At first the robot turned towards each of P33's world-frame steps, which kept the world trajectories
+  identical to `reactive_balls_hard`. But that policy redraws its direction every 1–5 steps, so the camera swung by
+  15.7° a step on average (two thirds of steps at the 20° limit), about 11 px of image motion. Smoothing the heading
+  still left 9°.
+  - So the interactive policy is written in the body frame, as the plan allowed ("adapted"):
+    - **chase:** turn by half the target's bearing and walk at it;
+    - **wander:** forward, sideways and turn held for 1–5 steps.
+  - The episodes are therefore not the top-down corpus's twins.
+- **Walls.** While wandering, the robot turns towards the arena's middle when a wall is within 12 px straight ahead,
+  and stops 6 px short. Without this, 16% of frames faced a wall within 6 px, and 23% had the robot pinned at the
+  arena's limit.
+- **The motion,** on the first validation chunk:
+  - the turn a step: mean 7.5°, median 5.5° (about 3.8 px of image shift at the centre); 16% at the limit, mostly
+    turning towards a new target;
+  - the step: median 1.5 px, 77% of it forward;
+  - 58% of frames show an obstacle more than half visible.
+- **Rendering:** 0.44 ms a frame on the R9700. The GPU matches the CPU to one grey level (a unit test).
+- **Branches:** P33's 4 world-frame tapes from each moment, with the commands and headings of a robot turning towards
+  each step. Their frames, and P90's planner tapes, are left for the world-model rung.
+- **P97b's actions:** the top-down Carry takes 2-D actions, so the still-camera models get zero actions
+  (`slot_bench --zero-actions`), recorded in the bench's output. P43's egocentric actions were the robot's world step,
+  which has no meaning in a first-person image.
+- **The bench's 1 px ruler** was set for discs of one size. A first-person obstacle's width runs from about 6 to over
+  30 px, so P97b also reads found at 2 and 3 px and at a tenth of the width, by distance (`diagnosis/p97_rulers.py`),
+  for diagnosis.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

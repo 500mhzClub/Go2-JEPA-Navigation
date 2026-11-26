@@ -7984,3 +7984,109 @@ tapes, at least +0.26. No run has met it:
 - **A fresh, larger planning test of P95a against P83b.**
   - 2,000 new tasks, the bar declared before the run, about 5 hours.
   - It could make P95a the best planning result, but it has about a 50% chance of resolving a true −0.3.
+
+## P97a: the first-person toy is built (26 November)
+
+PLAN P97 (approved 26 November). `go2nav/sim/first_person.py` and `go2nav/data/first_person.py`.
+- **The world and the camera:**
+  - P33's hard world and reactions, unchanged.
+  - The robot gets a heading and body-frame commands (forward, sideways, turn; 3 px and 20° a step at most).
+  - A 78° camera on the robot at half an obstacle's height. The robot is never drawn.
+  - What is drawn, by ray casting with 4 rays a column: the obstacles as identical shaded cylinders, the bars as low
+    walls, the arena's walls in stripes, and a speck floor, fading with distance.
+- **Tests:** 15 unit tests (`tests/unit/test_first_person.py`):
+  - projection, size from distance, bearing and heading;
+  - out of view, behind the camera, and the view's edge;
+  - occlusion by obstacles and by bars;
+  - the walls and the floor;
+  - a turn in place;
+  - the commands' round trip;
+  - the episodes against P33's dynamics replayed;
+  - the chase, and the walls avoided;
+  - the GPU against the CPU (one grey level).
+- **Corpus:**
+  - `outputs/data/reactive_balls_fp`: 2,000 training and 200 validation episodes of 100 frames.
+  - `outputs/data/reactive_balls_fp_many`: 200 held-out validation episodes with 4–5 obstacles.
+  - Rendered in about 2 minutes on the R9700.
+- **Changes from the plan as written:** the policy is written in the body frame, and it avoids walls (PLAN P97, "As
+  built").
+  - With P33's world-frame policy the camera swung 15.7° a step.
+  - Now the turn a step has median 5.5° and mean 7.5°.
+  - 60% of validation frames show an obstacle more than half visible.
+- **The video** (4 validation episodes, top-down beside first-person): `outputs/learned_slots/runs/p97/p97a_episodes.mp4`,
+  sent to you.
+
+| Corpus | Obstacles an episode | Obstacle-frames more than half visible |
+|---|---|---|
+| Training | 2.03 | 32.4% |
+| Validation | 1.94 | 34.5% |
+| Held out (4–5 obstacles) | 4.5 | 20.4% |
+
+## P97b: the still-camera slots find almost none of the first-person obstacles (26 November)
+
+PLAN P97b: P38h's slots, and P43e's (trained on P43's egocentric toy with the background's own motion). Both are
+untrained here, run on the first-person validation set with P38's bench in image coordinates and zero actions.
+Inference only, 07:09–07:11.
+
+| First-person validation | Found | Error | Identity | Held 8 | Obstacle count right (too few / too many) |
+|---|---|---|---|---|---|
+| P38h, carried | 2.9% | 0.56 px | 46% | 3.5% | 7.0% (46% / 47%) |
+| P38h, fresh windows | 8.3% | 0.57 px | 27% | 6.5% | 10.8% (42% / 47%) |
+| P43e, carried | 5.9% | 0.59 px | 33% | 8.8% | 10.9% (44% / 45%) |
+| P43e, fresh windows | 5.3% | 0.60 px | 26% | 12.0% | 11.6% (61% / 28%) |
+| P38h held out (4–5), carried | 3.9% | 0.55 px | 40% | 7.1% | 5.7% (54% / 40%) |
+| *For reference: P43a, P38h on P43's egocentric toy, carried* | *71.7%* | *0.45* | *60%* | *64%* | *74.4%* |
+
+**Diagnosis** (labels for scoring only; `diagnosis/p97_rulers.py`, and the slots' places against each obstacle's
+silhouette):
+
+| Carried tracks | Found within 1 / 2 / 3 px (all) | 3 px, near / middle / far | Slots in use a frame (mask) | In-use slots on an obstacle / the floor / walls and sky |
+|---|---|---|---|---|
+| P38h | 3.0% / 6.3% / 8.5% | 3% / 16% / 14% | 2.2 (39 px) | 19% / 74% / 5% |
+| P43e | 6.0% / 15.1% / 23.1% | 10% / 41% / 34% | 1.6 (27 px) | **87%** / 2% / 8% |
+
+The counted obstacles are 54% near (under 15 px away, about 31 px wide in the image), 29% middle (about 12 px) and 16%
+far (about 7 px).
+
+**Reading:**
+- **The still-camera slots do not carry to the first-person view.** Found falls from P43a's 71.7% on the top-down
+  egocentric toy to 3–6%, and held 8 to under 12%.
+- **Two different failures:**
+  - **P38h's slots go to the floor** (74% of those in use), as P43d's did on the egocentric toy. Near the camera the
+    specks are large ellipses that sweep across the image as the robot moves and turns, and the still-camera rebuild
+    cannot explain them.
+  - **P43e's slots do go to the obstacles** (87% of those in use), but cover only part of them. Their masks hold about
+    27 px, where a near obstacle covers hundreds, so their centres miss its centroid.
+    - Even at a 3 px ruler, P43e finds 10% of near obstacles, against 34–41% of middle and far ones.
+    - Its slots were made for discs of about 28 px. In perspective an obstacle's size changes about tenfold with its
+      distance.
+- **So the first-person view adds two problems to P43e's open question** ("what makes a slot hold a whole obstacle
+  when the view moves"):
+  - the background moves by perspective, not by a shift: near floor sweeps fast, far walls slowly;
+  - the objects change scale.
+- **The bench's 1 px ruler needs a first-person form:** a tenth of the obstacle's width in the image, or a test on the
+  mask's cover. That is to be fixed with P97c's bars.
+
+**P97b's diagnosis, the still camera** (`p97b_still.sh`, 07:13–07:15). 200 first-person validation episodes in which the
+robot stands still facing its first heading (policy `still`): the background is static and the obstacles move and
+change size. Same models, same bench:
+
+| Still camera, carried | Found at 1 px | 2 / 3 px | 3 px, near / middle / far | Identity | Held 8 |
+|---|---|---|---|---|---|
+| P38h | 4.7% | 11.1% / 15.3% | 3% / 21% / 19% | 59% | 8.9% |
+| P43e | 10.0% | 25.7% / 40.3% | 19% / 49% / 49% | 55% | 36.5% |
+
+(Counted obstacles: near 28%, middle 29%, far 43%; the far ones are about 6 px wide, close to the top-down disc.)
+
+- **A still camera does not rescue them:**
+  - found at 1 px rises only from 3–6% to 5–10%;
+  - even the far obstacles, about the size of the top-down disc, are found at 1 px only 8% (P38h) and 19% (P43e) of
+    the time.
+- **So without training, the first-person look itself defeats the still-camera slots,** before the camera's motion
+  does: upright shaded cylinders, perspective sizes, a floor and walls.
+- **Untrained transfer cannot tell the background's motion from the objects' scale.** That needs training on
+  first-person frames.
+- **The capacity is there:**
+  - the slots' spread is per slot and bounded at 0.5–32 px (`scale_locality`), so a slot can grow to a near obstacle's
+    size;
+  - P38h was trained only on discs of one size (its largest mask 22.6 px).
