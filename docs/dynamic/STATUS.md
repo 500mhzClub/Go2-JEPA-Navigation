@@ -8279,3 +8279,42 @@ cylinder, as in P97d. By frames 4 and 8 every slot is dropped. The far obstacle 
   frame. It closes P97e's loophole, but by the reading above it should drop idle slots without merging the split.
 - **Feature targets (DINOSAUR or VideoSAUR):** a new route and a larger build, whose fit at this resolution is
   unknown.
+
+## P97f: slide-and-scale layers open a leak in the rebuild. Every slot empties (26 November)
+
+PLAN P97f (your choice at the step back after P97e). P97d with each slot's layer also zoomed by its spread's ratio
+(`layer_scale`). 15:01–15:42 on the R9700; GPU against float64 first (7.2e-4).
+
+**Result:** no slot is in use on either validation set, so found is 0% (bars 70% / 65%: **fail**).
+- In training, slots in use fell from 4.6 a frame at step 250 to 0.3 at 500, and to 0.0 from step 2,000.
+- The rebuild error stayed at P97d's level throughout (0.003–0.018 a batch).
+
+**The leak** (`diagnosis/p97_leak.py`; 64 still training windows):
+
+| | Copied from the target frame (share of the image) | Frame s's slots' mask M_s | Where moved layers land, W | Largest slot mask at s | Zoom, 10 / 50 / 90% |
+|---|---|---|---|---|---|
+| P97d | 0.7% | 2.4% | 2.1% | 15 px | (none) |
+| P97f, step 500 | 5.0% | 6.0% | 1.6% | 111 px | 0.50 / 0.50 / 0.79 |
+| P97f, step 1,000 | 5.9% | 7.0% | 1.8% | 104 px | 0.50 / 0.50 / 0.80 |
+| P97f, end | 0.1% | 0.1% | 0.0% | 0.5 px | 0.50 / 0.50 / 1.00 |
+
+**Reading:**
+- **By the bars set before the run, P97f fails.**
+- **The cause is a leak, which the zoom opened.**
+  - The moving layers fill what frame s's objects uncover from the target frame itself:
+    F_t ← Σ warp(m_k,s F_s) + (1 − W)(1 − M_s) F_s + (1 − W) M_s F_t.
+  - With one translation and a fixed size, a moved layer lands on an area equal to the one it left, so the copied
+    share stays small (P97d: 0.7%).
+  - With a zoom, shrinking a layer leaves most of its frame-s area uncovered, and the rebuild copies frame t there.
+  - Early in training the slots grew large and shrank to the zoom's lower limit (0.5) to copy 5–6% of every frame.
+    Then they emptied.
+- **The emptying says something about the task as well.** With the camera still, the rebuild does about as well with
+  no slots at all. The moving obstacles are a few percent of the image, so the pixel rebuild's call on the slots is
+  weak, and any freedom added to the rebuild can outbid it.
+- **The scale thesis is not tested.** P97e and P97f were both lost to loopholes in what I added, not to the ideas
+  they carried.
+- **The progress ledger:**
+  - four failures in a row on the first-person slots (P97c–P97f);
+  - two rungs without progress since P97d (P97e, P97f);
+  - two rounds that did not measure their thesis.
+  - By the rules: stop, and a reassessment with you.
