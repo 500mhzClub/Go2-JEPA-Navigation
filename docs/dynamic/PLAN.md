@@ -6134,6 +6134,50 @@ reference with no bar.
 
 **Length:** about 43 minutes of training, then about 5 of scoring.
 
+**In the event** (STATUS P97c): found 3.4% and held 2.2%, so it fails. In the masks, near obstacles get rings round
+their edges and far ones get points. The next rung is P97d below, and the moving camera becomes P97e.
+
+### P97d. P97c with striped obstacles (26 November, about 11:15; your choice after P97c)
+
+**Capability tested:** as P97c's, obstacles found from motion in the first-person view.
+
+**Why** (STATUS P97c): a near obstacle is a large, nearly uniform area. When it moves a pixel only its edges change,
+so the moving layers' rebuild has nothing to explain inside it, and the slots took its edges as rings (the aperture
+problem). Real obstacles carry texture, and pedestrians on the Go2 do too.
+
+**The change, a change to the toy (approved):** every obstacle carries the same 8 vertical stripes round its
+circumference (`render(..., stripes=8)`), fixed to its surface.
+- The light stripes are as before; the dark ones are at 0.6.
+- The obstacles stay identical to one another, and nothing else is drawn differently.
+- The corpus is `outputs/data/reactive_balls_fp_striped`: the same episodes and seeds as `reactive_balls_fp`, still
+  and moving, training and validation. Its labels are the same.
+- The run is P97c's unchanged otherwise: P38h's recipe from scratch, still-camera training split, zero actions, 4,000
+  steps.
+
+**The bench, beside the 14 px ruler:** "in use by ownership", where a slot counts when its mask holds some pixel at 0.5
+or more (`slot_bench`, `OWNED`). P97c's masks showed the 14 px ruler misreading both ways: faint, wide idle blobs pass
+it, and compact dots on far obstacles fail it. The bars stay on the 14 px ruler, as P97c's, so the two runs compare.
+
+**Before the run:**
+- A unit test for the stripes: they alternate across the silhouette, and with none the image is unchanged.
+- The first-person tests pass (16, the GPU's included).
+- GPU against CPU on the striped frames (`p97c_device_check.py` with `DATA`), in the run's script, which stops if it
+  fails.
+
+**P97d bars,** as P97c's: on the still-camera validation set, slots carried through whole episodes, at the
+first-person ruler, found at least 70% and held 8 at least 65%.
+
+**Also read:** the ownership readings, by distance, where the slots sit, the masks' picture
+(`runs/p97/p97d_masks.png`), and the moving validation set for reference.
+
+**What it decides:**
+- **Passes:** P97e gives the rebuild's background the camera's motion.
+- **Near obstacles are now held whole but the bars fail:** the next limit is read from the masks. Scale in the layers
+  is the candidate for approaching obstacles.
+- **Nothing changes:** the stripes are not the limit, and the masks are read again for what is.
+
+**Length:** about 43 minutes of training, then about 6 of scoring.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

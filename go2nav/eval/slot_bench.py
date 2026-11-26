@@ -35,6 +35,7 @@ from go2nav.data import reactive_balls as data
 from go2nav.training.balls import to_pixels
 
 FOUND_PX, VISIBLE, IN_USE_PX, NEAR_PX = 1., .5, 14., 8.
+OWNED = .5                                           # P97d: in use by ownership, the share of some pixel a mask holds
 HISTORY, AFTER, EVERY = 2, 8, 4
 SEED = 2026111839
 
@@ -49,36 +50,38 @@ def window_frames(t0):
 
 
 @torch.no_grad()
-def slot_windows(model, frames, actions, e, t0, device, batch=32):
-    """The slots started fresh at each window's first frame: positions (W, L, K, 2) px and masses (W, L, K) px."""
+def slot_windows(model, frames, actions, e, t0, device, batch=32, peaks=False):
+    """The slots started fresh at each window's first frame: positions (W, L, K, 2) px and masses (W, L, K) px; with
+    `peaks` (P97d), also each mask's largest share of a pixel (W, L, K)."""
     g = torch.Generator(device=device).manual_seed(SEED)
-    pos, mass = [], []
+    pos, mass, peak = [], [], []
     for i in range(0, len(e), batch):
         t, ee = window_frames(t0[i:i+batch]), e[i:i+batch, None]
         px = to_pixels(torch.from_numpy(frames[ee, t]).to(device))
         slots, p, att, _ = model(px, torch.from_numpy(actions[ee, t[:, :-1]]).to(device), g)
-        m = model.masks(slots, p, att)[:, :, 1:].sum(-1)
-        pos.append(p.cpu().numpy()), mass.append(m.cpu().numpy())
-    return np.concatenate(pos), np.concatenate(mass)
+        masks = model.masks(slots, p, att)[:, :, 1:]
+        pos.append(p.cpu().numpy()), mass.append(masks.sum(-1).cpu().numpy()), peak.append(masks.amax(-1).cpu().numpy())
+    return (np.concatenate(pos), np.concatenate(mass)) + ((np.concatenate(peak),) if peaks else ())
 
 
 @torch.no_grad()
-def slot_episodes(model, frames, actions, device, batch=25, chunk=10):
-    """The slots carried through whole episodes in chunks of frames (diagnosis): (E, T, K, 2) and (E, T, K)."""
+def slot_episodes(model, frames, actions, device, batch=25, chunk=10, peaks=False):
+    """The slots carried through whole episodes in chunks of frames (diagnosis): (E, T, K, 2) and (E, T, K); with
+    `peaks` (P97d), also each mask's largest share of a pixel (E, T, K)."""
     g = torch.Generator(device=device).manual_seed(SEED+1)
     episodes, length = frames.shape[:2]
-    pos, mass = [], []
+    pos, mass, peak = [], [], []
     for i in range(0, episodes, batch):
-        state, ps, ms = None, [], []
+        state, ps, ms, ks = None, [], [], []
         for s in range(0, length, chunk):
             px = to_pixels(torch.from_numpy(frames[i:i+batch, s:s+chunk]).to(device))
             a = actions[i:i+batch, s:s+chunk-1] if state is None else actions[i:i+batch, s-1:s+chunk-1]
             slots, p, att, _ = model(px, torch.from_numpy(np.ascontiguousarray(a)).to(device), g, state)
-            m = model.masks(slots, p, att)[:, :, 1:].sum(-1)
+            masks = model.masks(slots, p, att)[:, :, 1:]
             state = (slots[:, -1], p[:, -1], getattr(model, 'last_scales', None))
-            ps.append(p.cpu().numpy()), ms.append(m.cpu().numpy())
-        pos.append(np.concatenate(ps, 1)), mass.append(np.concatenate(ms, 1))
-    return np.concatenate(pos), np.concatenate(mass)
+            ps.append(p.cpu().numpy()), ms.append(masks.sum(-1).cpu().numpy()), ks.append(masks.amax(-1).cpu().numpy())
+        pos.append(np.concatenate(ps, 1)), mass.append(np.concatenate(ms, 1)), peak.append(np.concatenate(ks, 1))
+    return (np.concatenate(pos), np.concatenate(mass)) + ((np.concatenate(peak),) if peaks else ())
 
 
 def situations(truth, live, vis, agent):
@@ -178,10 +181,10 @@ def score(root, slots_path, others=(), name=None, registered=False, zero_actions
         from go2nav.models.registration import Registered
         model = Registered(model)
     out = dict(data=str(root), slots=str(slots_path), windows=len(e), registered=registered, zero_actions=zero_actions)
-    pos, mass = slot_windows(model, frames, actions, e, t0, device)
+    pos, mass, peak = slot_windows(model, frames, actions, e, t0, device, peaks=True)
     out['slots'] = measure(pos, mass >= IN_USE_PX, pos, *truth)
     out['slots']['mass_in_use_px'] = float(mass[mass >= IN_USE_PX].mean()) if (mass >= IN_USE_PX).any() else None
-    ep_pos, ep_mass = slot_episodes(model, frames, actions, device)
+    ep_pos, ep_mass, ep_peak = slot_episodes(model, frames, actions, device, peaks=True)
     np.savez(run/f'tracks_{name}.npz', xy=np.where((ep_mass >= IN_USE_PX)[..., None], ep_pos, np.nan).astype(np.float32),
              mass=ep_mass.astype(np.float32))
     p, m = ep_pos[e[:, None], t], ep_mass[e[:, None], t]
@@ -190,6 +193,8 @@ def score(root, slots_path, others=(), name=None, registered=False, zero_actions
     if ruler is not None:                            # P97c: the first-person ruler beside the 1 px one
         out['slots_fp_ruler'] = measure(pos, mass >= IN_USE_PX, pos, *truth, ruler=ruler)
         out['slots_whole_episodes_fp_ruler'] = measure(p, m >= IN_USE_PX, p, *truth, ruler=ruler)
+        k = ep_peak[e[:, None], t]                   # P97d: in use by ownership, a mask holding a pixel at OWNED or more
+        out['slots_whole_episodes_fp_owned'] = measure(p, k >= OWNED, p, *truth, ruler=ruler)
     for other in others:
         tracks = ht.load(root, 'val', other)
         raw = tracks['xy'][e[:, None], t]

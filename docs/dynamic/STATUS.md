@@ -8090,3 +8090,48 @@ change size. Same models, same bench:
   - the slots' spread is per slot and bounded at 0.5–32 px (`scale_locality`), so a slot can grow to a near obstacle's
     size;
   - P38h was trained only on discs of one size (its largest mask 22.6 px).
+
+## P97c: P38h's recipe from scratch on the still first-person view fails. Near obstacles get rings, far ones points (26 November)
+
+PLAN P97c (your choice: the still camera first). P38h's configuration from scratch on the first-person still-camera
+training split, zero actions, 4,000 steps, no labels. 10:21–11:04 on the R9700 (0.64 s a step). GPU against float64
+checked first: GPU 6.4e-4, CPU float32 7.2e-4.
+
+| Still-camera validation | Found | Held 8 | Identity | Obstacle count right (too few / too many) | In use a frame |
+|---|---|---|---|---|---|
+| **Carried, first-person ruler (the bar)** | **3.4%** (bar 70%) | **2.2%** (bar 65%) | 18% | 1.6% (11% / 87%) | 6.9 |
+| Carried, 1 px | 0.8% | 0% | 12% | | |
+| Fresh windows, first-person ruler | 5.7% | 19% | 36% | 12% (51% / 37%) | |
+| *Moving-camera validation, carried, first-person ruler (no bar)* | *11.0%* | *10%* | *27%* | *0.8%* | *7.1* |
+
+- Found by distance at 3 px (still): near 3%, middle 6%, far 7%.
+- In-use slots (still): 4% on an obstacle, 74% on the floor, 13% above the horizon.
+- Training: rebuild error 0.035 at step 250 and 0.0046 at 4,000; slots in use 1.4 a window frame; the largest mask
+  80–110 px.
+- At step 4,000 on the top-down toy, P38h's slots already held their discs: 74% within 1 px, and a median 1.00 of a
+  slot's mass on discs. So 4,000 steps is not what failed here.
+
+**The masks** (`diagnosis/p97_masks.py`; `outputs/learned_slots/runs/p97/p97c_masks.png`: two still validation
+windows, frames 0, 4 and 8, each slot's mask):
+- **A near obstacle gets rings, not a mask.**
+  - Several slots each trace the large cylinder's outline (open rings, mostly its sides and base), and none holds its
+    interior.
+  - A near cylinder is a large, nearly uniform grey area. When it moves a pixel only its edges change, so the moving
+    layers' rebuild gets no signal from its interior: the background copy already explains it.
+  - The rebuilt frames show the near cylinder as a ghost.
+- **A far obstacle gets points.** Several slots sit on a far obstacle (about 6 px) as dots of a few pixels. That is
+  below the bench's 14 px "in use" ruler, so they are not counted.
+- **Idle slots spread as faint, wide blobs** over the floor and the sky. Each still sums past 14 px, so they count as
+  in use. That is the "74% on the floor".
+
+**Reading:**
+- **By the bars set before the run, P97c fails** (found 3.4% against 70%, held 2.2% against 65%).
+- It is the third case of PLAN's decision rule (slots off the obstacles), but the masks qualify it.
+  - The slots do follow the obstacles' edges, and dots of them follow the far ones.
+  - What fails is a slot holding a whole first-person obstacle. A large uniform interior gives the moving-layers
+    rebuild nothing to explain (the aperture problem).
+  - P38h's top-down discs were small enough that most of a disc changed when it moved.
+- **The bench's "in use" ruler (a mask's total of 14 px) misreads first-person slots both ways:** diffuse idle blobs
+  pass it and compact dots on far obstacles fail it.
+- **The progress ledger:** the first failure on the first-person path. The best first-person reading is still
+  untrained P43e's (P97b).

@@ -9,7 +9,8 @@ robot, which is never drawn. The world's dynamics are P33's, unchanged; only a h
   camera, as `sim/scene.py` records it) across 64 columns and the horizon at row CY. A point at height h and depth z
   along the view (perpendicular depth) is at row CY + F (H_CAM - h) / z.
 - **What is drawn, by casting SSX rays a column:** the obstacles as identical upright cylinders (P33's colour, shaded by
-  the angle of their surface to the ray), the bars as low walls of H_BAR (they occlude but do not block, as in P33; a
+  the angle of their surface to the ray; with `stripes`, P97d, that many vertical stripes round each, fixed to its
+  surface, the dark ones at DARK_STRIPE), the bars as low walls of H_BAR (they occlude but do not block, as in P33; a
   bar the camera stands inside is not drawn), the arena's walls (H_WALL, striped every STRIPE px along their length),
   and the floor with P43's specks, sampled SSY x SSX a pixel. Everything fades towards the sky's colour with distance.
   Each column's objects are composited far to near, each covering its rows exactly (`row_cover`).
@@ -36,6 +37,7 @@ WARY = 12.                                 # px: a wall this near straight ahead
 NEAR = .05                                 # px: nothing nearer the camera than this is drawn
 SSX, SSY = 4, 4                            # rays a column; floor samples a row
 STRIPE, FOG_PX = 4., 150.
+DARK_STRIPE = .6                           # P97d: a striped obstacle's dark stripes, against 1 for the light ones
 FLOOR = np.array((25., 25., 25.))
 WALL = np.array(((140., 110., 80.), (110., 85., 60.)))     # the walls' two stripes
 SKY = OUTSIDE
@@ -204,7 +206,7 @@ def _box_hits(c, d, box):
     return torch.where(hit, near, torch.full_like(near, math.inf)), far
 
 
-def render(agent, heading, obstacle, active, bars, specks, device='cpu', labels=False):
+def render(agent, heading, obstacle, active, bars, specks, device='cpu', labels=False, stripes=0):
     """First-person frames (N, 64, 64, 3) uint8 for robots at `agent` (N, 2) px facing `heading` (N,) rad, with
     obstacles (N, K, 2) of which `active` (N, K) exist, bars (N, J, 4) and floor specks (N, S, 2), all in world px.
     With `labels`, also a dict: each obstacle's visible area in pixels (N, K), its visible centroid (N, K, 2) as
@@ -262,6 +264,9 @@ def render(agent, heading, obstacle, active, bars, specks, device='cpu', labels=
         depth = torch.where(hit, depth, torch.full_like(depth, math.inf))
         normal = (c+depth.nan_to_num(0, 0, 0)[..., None]*d-obstacle[:, i, None])/RADIUS
         shade = .6+.4*(-(normal*d).sum(-1)/dd.sqrt()).clamp(0, 1)
+        if stripes:                                  # P97d: stripes fixed to the surface, by the angle round the axis
+            around = torch.atan2(normal[..., 1], normal[..., 0])/(2*math.pi)+.5
+            shade = shade*torch.where(torch.floor(around*stripes) % 2 == 0, 1., DARK_STRIPE)
         add(depth, H_OBJ, t(SAME)*shade[..., None])
 
     depth, cover, colour = torch.stack(depths, -1), torch.stack(covers, -2), torch.stack(colours, -2)

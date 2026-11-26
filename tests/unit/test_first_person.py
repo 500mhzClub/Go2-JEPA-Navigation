@@ -131,6 +131,19 @@ def test_the_labels_follow_the_frames_on_a_random_scene():
     assert (lab['centroid'][shown] >= 0).all() and (lab['centroid'][shown] <= SIZE).all()
 
 
+def test_striped_obstacles_alternate_across_the_silhouette_and_plain_is_unchanged():
+    o = np.array([[ahead(10.)]]).reshape(1, 1, 2)
+    args = (AGENT, np.array([0.]), o, np.ones((1, 1), bool), NO_BARS, NO_SPECKS)
+    plain, striped = fp.render(*args), fp.render(*args, stripes=8)
+    assert (fp.render(*args, stripes=0) == plain).all()
+    row = striped[0, int(fp.CY)].astype(float).sum(-1)
+    inside = row[SIZE//2-11:SIZE//2+11]                                      # the silhouette's half width is 12.4
+    steps = np.abs(np.diff(inside))
+    assert (steps > 60).sum() >= 3                                           # the stripe edges at 135, 180, 225 deg
+    assert (striped[0, int(fp.CY)] <= plain[0, int(fp.CY)]).all()            # stripes only darken
+    assert (striped[0, :, :5] == plain[0, :, :5]).all()                      # nothing else changes
+
+
 def test_episodes_are_p33s_world_driven_by_body_frame_commands():
     from go2nav.sim import reactive_balls as world
     ep, br = fp.episodes(np.random.default_rng(4), 6, 40, moments=2)

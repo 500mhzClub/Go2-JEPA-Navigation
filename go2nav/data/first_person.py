@@ -48,7 +48,7 @@ def chunk(args):
     return index, fp.episodes(rng, count, rb.FRAMES, rb.MOMENTS[split], policy=policy, **more)
 
 
-def views(rng, episode, device):
+def views(rng, episode, device, stripes=0):
     """The floor's specks, the frames and the image labels for one chunk's episodes (`first_person.episodes`)."""
     b, t, k = episode['obstacle'].shape[:3]
     specks = rng.uniform(0, world.SIZE, (b, world.SPECKS, 2))
@@ -59,7 +59,7 @@ def views(rng, episode, device):
     frames, area, centroid, alone = [], [], [], []
     for i in range(0, b*t, BATCH):
         s = slice(i, i+BATCH)
-        img, lab = fp.render(agent[s], h[s], obstacle[s], active[s], bars[s], floor[s], device, labels=True)
+        img, lab = fp.render(agent[s], h[s], obstacle[s], active[s], bars[s], floor[s], device, labels=True, stripes=stripes)
         frames.append(img), area.append(lab['area']), centroid.append(lab['centroid']), alone.append(lab['alone'])
     area, centroid, alone = np.concatenate(area), np.concatenate(centroid), np.concatenate(alone)
     depth, side, _ = fp.project(agent.astype(np.float64), h.astype(np.float64), obstacle.astype(np.float64))
@@ -76,7 +76,7 @@ def views(rng, episode, device):
     return np.concatenate(frames).reshape(b, t, world.SIZE, world.SIZE, 3), labels
 
 
-def build(out, splits=None, counts=None, workers=16, device='cuda', policy='interactive'):
+def build(out, splits=None, counts=None, workers=16, device='cuda', policy='interactive', stripes=0):
     for split, episodes in rb.SPLITS.items():
         if splits and split not in splits:
             continue
@@ -88,7 +88,8 @@ def build(out, splits=None, counts=None, workers=16, device='cuda', policy='inte
         labels, branches = [None]*len(jobs), [None]*len(jobs)
         with ProcessPoolExecutor(workers) as pool:
             for index, (episode, branch) in pool.map(chunk, jobs):
-                images, labels[index] = views(np.random.default_rng(seed(split, index, counts, policy)+(1,)), episode, device)
+                images, labels[index] = views(np.random.default_rng(seed(split, index, counts, policy)+(1,)), episode, device,
+                                              stripes)
                 frames[index*rb.CHUNK:index*rb.CHUNK+len(images)] = images
                 branches[index] = branch
                 print(f'{split} chunk {index+1}/{len(jobs)}', flush=True)
@@ -103,7 +104,7 @@ def build(out, splits=None, counts=None, workers=16, device='cuda', policy='inte
                     speed=list(world.SPEED), delay=list(world.DELAY), tapes=list(world.TAPES),
                     kinds=list(world.KINDS), fov_deg=float(np.degrees(fp.FOV)), cy=fp.CY, h_cam=fp.H_CAM,
                     h_obj=fp.H_OBJ, h_bar=fp.H_BAR, h_wall=fp.H_WALL, turn_rad=fp.TURN, specks=world.SPECKS,
-                    action='body-frame command (forward, sideways, turn)')
+                    action='body-frame command (forward, sideways, turn)', stripes=stripes)
         (folder/'meta.json').write_text(json.dumps(meta, indent=1))
         print(f'{policy} {split}: {episodes} episodes', flush=True)
 
@@ -118,12 +119,13 @@ def main():
     b.add_argument('--workers', type=int, default=16)
     b.add_argument('--policy', choices=sorted(POLICY_INDEX), default='interactive',
                    help="'still': P97b's diagnosis, the robot stands still")
+    b.add_argument('--stripes', type=int, default=0, help='P97d: vertical stripes round each obstacle (0: plain)')
     b.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
     b.add_argument('--memory-fraction', type=float, default=.2)
     args = parser.parse_args()
     if args.device.startswith('cuda'):
         torch.cuda.set_per_process_memory_fraction(args.memory_fraction)
-    build(args.out, args.splits, args.counts, args.workers, args.device, args.policy)
+    build(args.out, args.splits, args.counts, args.workers, args.device, args.policy, args.stripes)
 
 
 if __name__ == '__main__':
