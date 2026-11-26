@@ -8318,3 +8318,36 @@ PLAN P97f (your choice at the step back after P97e). P97d with each slot's layer
   - two rungs without progress since P97d (P97e, P97f);
   - two rounds that did not measure their thesis.
   - By the rules: stop, and a reassessment with you.
+
+## P97f round 2: with the leak closed the slots still empty. The zoom measured the attention, not the obstacles. The pixel-rebuild route for first person closes (26 November)
+
+PLAN P97f, round 2 (your choice at the reassessment). P97f with the zoom held fixed and the target's fill capped at
+what a plain slide uncovers (`uncovered_fill`). 16:30 on the R9700; GPU against float64 first (8.1e-4). **Stopped by
+hand at about 16:46 under the stop rule:** from step 1,500 no slot was in use.
+
+| Step | Slots in use a frame | Largest mask | Zoom, 10 / 50 / 90% | Rebuild (one batch) |
+|---|---|---|---|---|
+| 250 | 8.0 | 45 px | | 0.029 |
+| 500 | 0.5 | 7.7 px | **0.50 / 0.50 / 0.50** | 0.027 |
+| 1,000 | 0.007 | 1.4 px | 0.50 / 0.90 / 2.00 | 0.005 |
+| 1,500 | 0.0 | 0.01 px | 0.50 / 1.00 / 1.00 | 0.022 |
+| *P97d at 1,000 / 1,500* | *0.4 / 7.3* | | | *0.003 / 0.017* |
+
+**Reading:**
+- **It fails** (no slot in use, so found is 0%). By the stop set before the run, **the pixel-rebuild route for the
+  first-person view closes**, and the routes left go back to you.
+- **The leak is not why.** With it closed, the slots still emptied.
+- **The zoom was confounded.** At step 500 every slot's zoom sat at its lower limit (0.5).
+  - The spread ratio compared a window's first frame, where slot attention runs three iterations from fresh slots,
+    with later frames, where it runs one from carried slots.
+  - The first frame's masks are much broader. So the "zoom" halved every layer whatever the obstacle did, a slot cost
+    the rebuild more than it earned, and the slots emptied.
+- **The scale idea is therefore still not cleanly tested.** Testing it needs a size estimate that compares like with
+  like: the same number of iterations, or a size read from the image rather than the attention.
+- **What the first-person pixel route established** (P97b–P97f):
+  - Textured obstacles are needed; uniform ones give rings.
+  - With them, the moving layers find 26.6% of first-person obstacles with the camera still, and 40% with it moving
+    (P97d), against 70% needed.
+  - One translation a slot splits near obstacles, in proportion to their nearness.
+  - With the camera still, the pixel rebuild hardly needs the slots: a few percent of the image moves. So every
+    freedom added to the rebuild (a gate, a zoom) was used to do without them.
