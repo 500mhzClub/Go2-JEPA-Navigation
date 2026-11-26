@@ -190,9 +190,9 @@ def project(agent, heading, points):
     return depth, side, column
 
 
-def row_cover(top, bottom):
-    """The share of each image row covered by the span [top, bottom] in rows (...): (..., 64)."""
-    v = torch.arange(SIZE, device=top.device, dtype=top.dtype)
+def row_cover(top, bottom, rows=SIZE):
+    """The share of each image row covered by the span [top, bottom] in rows (...): (..., rows)."""
+    v = torch.arange(rows, device=top.device, dtype=top.dtype)
     return (torch.minimum(v+1, bottom[..., None])-torch.maximum(v, top[..., None])).clamp(0, 1)
 
 
@@ -206,18 +206,24 @@ def _box_hits(c, d, box):
     return torch.where(hit, near, torch.full_like(near, math.inf)), far
 
 
-def render(agent, heading, obstacle, active, bars, specks, device='cpu', labels=False, stripes=0):
-    """First-person frames (N, 64, 64, 3) uint8 for robots at `agent` (N, 2) px facing `heading` (N,) rad, with
-    obstacles (N, K, 2) of which `active` (N, K) exist, bars (N, J, 4) and floor specks (N, S, 2), all in world px.
-    With `labels`, also a dict: each obstacle's visible area in pixels (N, K), its visible centroid (N, K, 2) as
-    (column, row) (nan where nothing shows), and its area if it stood alone in an unbounded image (N, K)."""
+def render(agent, heading, obstacle, active, bars, specks, device='cpu', labels=False, stripes=0, image=SIZE,
+           supersample=(SSX, SSY), grid=None):
+    """First-person frames (N, image, image, 3) uint8 (64 by default) for robots at `agent` (N, 2) px facing `heading`
+    (N,) rad, with obstacles (N, K, 2) of which `active` (N, K) exist, bars (N, J, 4) and floor specks (N, S, 2), all in
+    world px. With `labels`, also a dict: each obstacle's visible area in pixels (N, K), its visible centroid (N, K, 2)
+    as (column, row) (nan where nothing shows), and its area if it stood alone in an unbounded image (N, K), all in the
+    64-px image's units whatever `image` is. P98: `image` px a side (the same camera, its focal length and horizon row
+    scaled), `supersample` rays a column and floor samples a row, and with `grid` G also `cover` (N, K, G, G): the share
+    of each of G x G equal patches each obstacle's visible part covers."""
+    sx, sy = supersample
+    P, f, cy = image, F*image/SIZE, CY*image/SIZE
     t = lambda x, dtype=torch.float32: torch.as_tensor(np.asarray(x), dtype=dtype, device=device)
     agent, heading, obstacle, bars, specks = t(agent), t(heading), t(obstacle), t(bars), t(specks)
     active = t(active, torch.bool)
     n, k = obstacle.shape[:2]
     fwd = torch.stack((heading.cos(), heading.sin()), -1)
     right = torch.stack((-heading.sin(), heading.cos()), -1)
-    xs = ((torch.arange(SIZE*SSX, device=device)+.5)/SSX-SIZE/2)/F                       # (W,)
+    xs = ((torch.arange(P*sx, device=device)+.5)/sx-P/2)/f                                 # (W,)
     d = fwd[:, None]+xs[None, :, None]*right[:, None]                                    # (N, W, 2); depth = t
     c = agent[:, None]
     sky = t(SKY)
@@ -227,7 +233,7 @@ def render(agent, heading, obstacle, active, bars, specks, device='cpu', labels=
         return colour*e+sky*(1-e)
 
     # the floor and the sky, SSY samples a row, averaged to rows
-    ys = ((torch.arange(SIZE*SSY, device=device)+.5)/SSY-CY)/F                           # (H,)
+    ys = ((torch.arange(P*sy, device=device)+.5)/sy-cy)/f                                  # (H,)
     below = ys > 0
     z = torch.where(below, H_CAM/ys.clamp(min=1e-6), torch.zeros_like(ys))                # (H,)
     ground = c[:, None]+z[None, :, None, None]*d[:, None]                                  # (N, H, W, 2)
@@ -236,15 +242,15 @@ def render(agent, heading, obstacle, active, bars, specks, device='cpu', labels=
         speck = torch.maximum(speck, ((ground-specks[:, s, None, None]).norm(dim=-1) < SPECK_RADIUS).float())
     floor = t(FLOOR)+(t(SPECK)-t(FLOOR))*speck[..., None]
     back = torch.where(below[None, :, None, None], fog(floor, z[None, :, None].expand(n, -1, d.shape[1])), sky)
-    back = back.view(n, SIZE, SSY, -1, 3).mean(2)                                         # (N, 64, W, 3)
+    back = back.view(n, P, sy, -1, 3).mean(2)                                               # (N, P, W, 3)
 
     # the objects along each ray: the walls, the bars, the obstacles; depth (N, W, M), cover (N, W, M, 64), colour
     depths, covers, colours = [], [], []
 
     def add(depth, height, colour):
         depth = torch.where(torch.isfinite(depth), depth, torch.full_like(depth, 1e9))
-        top, bottom = CY+F*(H_CAM-height)/depth, CY+F*H_CAM/depth
-        cover = row_cover(top, bottom)*(depth < 1e8)[..., None]
+        top, bottom = cy+f*(H_CAM-height)/depth, cy+f*H_CAM/depth
+        cover = row_cover(top, bottom, P)*(depth < 1e8)[..., None]
         depths.append(depth), covers.append(cover), colours.append(fog(colour, depth))
 
     arena = torch.tensor((0., 0., SIZE, SIZE), device=device).expand(n, 4)
@@ -272,25 +278,30 @@ def render(agent, heading, obstacle, active, bars, specks, device='cpu', labels=
     depth, cover, colour = torch.stack(depths, -1), torch.stack(covers, -2), torch.stack(colours, -2)
     order = depth.argsort(-1, descending=True)                                             # far to near
     frame = back.permute(0, 2, 1, 3)                                                       # (N, W, 64, 3)
-    seen = torch.zeros(n, d.shape[1], SIZE, depth.shape[-1], device=device)                # each object's visible share
+    seen = torch.zeros(n, d.shape[1], P, depth.shape[-1], device=device)                   # each object's visible share
     for m in range(depth.shape[-1]):
         idx = order[..., m]                                                                # (N, W)
-        a = cover.gather(2, idx[..., None, None].expand(-1, -1, 1, SIZE))[:, :, 0]         # (N, W, 64)
+        a = cover.gather(2, idx[..., None, None].expand(-1, -1, 1, P))[:, :, 0]            # (N, W, P)
         col = colour.gather(2, idx[..., None, None].expand(-1, -1, 1, 3))[:, :, 0]         # (N, W, 3)
         frame = a[..., None]*col[:, :, None]+(1-a[..., None])*frame
         seen = seen*(1-a[..., None])
-        seen.scatter_add_(3, idx[:, :, None, None].expand(-1, -1, SIZE, 1), a[..., None])
-    image = frame.view(n, SIZE, SSX, SIZE, 3).mean(2).permute(0, 2, 1, 3)                  # (N, 64 rows, 64 cols, 3)
-    image = image.round().clamp(0, 255).to(torch.uint8).cpu().numpy()
+        seen.scatter_add_(3, idx[:, :, None, None].expand(-1, -1, P, 1), a[..., None])
+    out = frame.reshape(n, P, sx, P, 3).mean(2).permute(0, 2, 1, 3)                         # (N, P rows, P cols, 3)
+    out = out.round().clamp(0, 255).to(torch.uint8).cpu().numpy()
     if not labels:
-        return image
+        return out
     first = 1+bars.shape[1]                                                                # the obstacles' objects
-    vis = seen[..., first:first+k]/SSX                                                     # (N, W, 64, K) px
+    vis = seen[..., first:first+k]/sx                                                      # (N, W, P, K) px
+    scale = SIZE/P                                                                          # the labels in 64-px units
     area = vis.sum((1, 2))
-    cols = (torch.arange(SIZE*SSX, device=device)+.5)/SSX
-    rows = torch.arange(SIZE, device=device)+.5
+    cols = (torch.arange(P*sx, device=device)+.5)/sx
+    rows = torch.arange(P, device=device)+.5
     centroid = torch.stack(((vis*cols[None, :, None, None]).sum((1, 2)), (vis*rows[None, None, :, None]).sum((1, 2))), -1)
     centroid = torch.where(area[..., None] > 1e-6, centroid/area.clamp(min=1e-6)[..., None], torch.full_like(centroid, math.nan))
     zc = ((obstacle-c)*fwd[:, None]).sum(-1)
     alone = torch.where(active & (zc > RADIUS), (2*RADIUS*F/zc)*(H_OBJ*F/zc), torch.zeros_like(zc))
-    return image, dict(area=area.cpu().numpy(), centroid=centroid.cpu().numpy(), alone=alone.cpu().numpy())
+    found = dict(area=(area*scale**2).cpu().numpy(), centroid=(centroid*scale).cpu().numpy(), alone=alone.cpu().numpy())
+    if grid:                                     # P98: each obstacle's visible share of each of grid x grid patches
+        per_pixel = vis.reshape(n, P, sx, P, k).sum(2).permute(0, 3, 2, 1)                  # (N, K, P rows, P cols)
+        found['cover'] = torch.nn.functional.avg_pool2d(per_pixel, P//grid).cpu().numpy()
+    return out, found

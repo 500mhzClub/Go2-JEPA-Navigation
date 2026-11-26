@@ -144,6 +144,20 @@ def test_striped_obstacles_alternate_across_the_silhouette_and_plain_is_unchange
     assert (striped[0, :, :5] == plain[0, :, :5]).all()                      # nothing else changes
 
 
+def test_a_larger_image_is_the_same_camera_with_its_labels_in_64_px_units():
+    o = np.array([[ahead(15., math.radians(10.))]]).reshape(1, 1, 2)
+    args = (AGENT, np.array([0.]), o, np.ones((1, 1), bool), NO_BARS, NO_SPECKS)
+    small, ls = fp.render(*args, labels=True)
+    big, lb = fp.render(*args, labels=True, image=224, supersample=(2, 2), grid=16)
+    assert big.shape == (1, 224, 224, 3)
+    assert np.allclose(ls['centroid'], lb['centroid'], atol=.15)                # the same place, in 64-px units
+    assert abs(lb['area'][0, 0]/ls['area'][0, 0]-1) < .03
+    down = big[0].reshape(64, 224//64, 64, 224//64, 3) if 224 % 64 == 0 else None
+    cover = lb['cover'][0, 0]                                                    # (16, 16): share of each 14-px patch
+    assert cover.shape == (16, 16) and 0 <= cover.min() and cover.max() <= 1
+    assert abs(cover.sum()*(224/16)**2*(64/224)**2-lb['area'][0, 0]) < .02*lb['area'][0, 0]
+
+
 def test_episodes_are_p33s_world_driven_by_body_frame_commands():
     from go2nav.sim import reactive_balls as world
     ep, br = fp.episodes(np.random.default_rng(4), 6, 40, moments=2)
