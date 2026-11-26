@@ -6086,6 +6086,54 @@ with it, on P38's bench.
   30 px, so P97b also reads found at 2 and 3 px and at a tenth of the width, by distance (`diagnosis/p97_rulers.py`),
   for diagnosis.
 
+### P97c. P38h's slot recipe from scratch on first-person frames, the camera still (26 November, about 10:30; your choice after P97b)
+
+**Capability tested:** obstacles found from motion in a first-person view (capability C1 in the Go2's view): upright
+objects in perspective, whose image size changes about tenfold with distance, among a floor and walls.
+
+**Why** (STATUS P97b): untrained, P38h's and P43e's slots find 3–6% of first-person obstacles, and only 5–10% with the
+camera still. So the first-person look defeats them before the camera's motion does.
+- The slots' spread can grow to 32 px, but they have only been trained on discs of one size.
+- With the camera still, the background is copyable, so P38h's moving-layers rebuild applies as it stands.
+- Only the view changes: perspective, sizes, the floor and walls.
+- The camera's motion is the next rung.
+
+**The change:** P38h's recipe and configuration, unchanged (MESH, moving layers, scale locality, both ways, batch 16,
+lr 4e-4, warm-up 1,000), from scratch on `reactive_balls_fp`'s still-camera training split (2,000 episodes; policy
+`still`).
+- Zero actions (`zero_actions`): every command is zero here, and the Carry takes 2-D actions.
+- No labels.
+- **4,000 steps,** not P38h's 10,000, to keep within the 45-minute default (0.64 s a step measured).
+- Checkpoints every 500 steps are kept, so a longer run can resume if it is still learning.
+
+**Before the run** (`diagnosis/p97c_device_check.py`): GPU against CPU on 4 first-person still windows. The devices
+are given the same initial slots, so neither draws its own.
+- The loss is identical on both.
+- Against float64, the gradients are 6.4e-4 worst on the GPU and 7.2e-4 for the CPU's float32; GPU against CPU 1.6e-4.
+- One step takes 0.64 s at batch 16 and peaks at 5.3 GiB; the cap is 0.3.
+
+**The bench's first-person ruler** (`slot_bench.first_person_ruler`): an obstacle is found when a slot in use is within
+a sixth of its width in the image, at least 1 px. That is the share 1 px is of the top-down disc (6 px). The 1 px
+readings are reported beside it.
+
+**P97c bars**, on the still-camera validation set (200 episodes), slots carried through whole episodes, at the
+first-person ruler:
+- **found at least 70%,** P43a's line on the egocentric toy (P38h on the top-down toy: 86.6%);
+- **held 8 at least 65%** (P43a 64%; P38h 82%).
+
+**Also read:** identity, the obstacle count, fresh windows, and the 1 px readings; found by distance (near, middle,
+far); where the in-use slots sit (on an obstacle, the floor, the walls); and the moving-camera validation set, for
+reference with no bar.
+
+**What it decides:**
+- **Passes:** the slot recipe learns first-person objects once its background can be copied. Next, P97d gives the
+  rebuild's background the camera's motion.
+- **Fails, with slots on the obstacles but small:** the moving layers cannot follow objects that change size. Each
+  layer moves its part of frame s and does not scale it. Then the layers need a scale.
+- **Fails, with slots off the obstacles:** reported, with where they sit.
+
+**Length:** about 43 minutes of training, then about 5 of scoring.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

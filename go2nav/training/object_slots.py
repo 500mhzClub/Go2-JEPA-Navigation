@@ -44,7 +44,7 @@ DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., 
                 position_weight=0., world_detach=False, position_by_spread=False, frozen_slots=False, world_from=None,
                 world_through='all', world_prior=None, register_input=False, still_windows=False, min_visible=0,
                 log_every=250, checkpoint_every=2000, keep_checkpoints=False, memory_fraction=.5, policy='interactive',
-                model={})
+                zero_actions=False, model={})
 
 
 def sweep(length, window):
@@ -198,6 +198,8 @@ def train(root, out, seed=0, overrides=None):
     frames, labels, _ = data.load(root, cfg['policy'], 'train', 't2', mmap=False)
     frames = torch.from_numpy(frames).to(device)
     actions = torch.from_numpy(labels['actions'].astype(np.float32)).to(device)
+    if cfg['zero_actions']:                          # P97c: the first-person commands (3) do not fit the Carry's (2)
+        actions = torch.zeros(*actions.shape[:-1], 2, device=device)
     episodes, length = frames.shape[:2]
     still_starts = None
     if cfg['still_windows']:                         # P56: the (episode, start) of every window with every action zero

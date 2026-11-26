@@ -94,21 +94,34 @@ def situations(truth, live, vis, agent):
     return parts
 
 
-def measure(detections, in_use, chains, truth, live, vis, agent, agent_found=None):
+def first_person_ruler(labels, e, t):
+    """P97c: the first-person ruler (W, L, O): a sixth of each obstacle's width in the image, at least FOUND_PX, as
+    1 px is to the top-down disc of 6 px. None for data without first-person labels."""
+    if 'depth' not in labels:
+        return None
+    from go2nav.sim import first_person as fp
+    from go2nav.sim.balls import RADIUS
+    width = 2*RADIUS*fp.F/np.maximum(labels['depth'][e[:, None], t], RADIUS)
+    return np.maximum(FOUND_PX, width/6)
+
+
+def measure(detections, in_use, chains, truth, live, vis, agent, agent_found=None, ruler=FOUND_PX):
     """Windows' detections (W, L, S, 2) with `in_use` (W, L, S), chains (W, L, S, 2) (the detections themselves for
     slots), truth (W, L, O, 2), live (W, O), vis (W, L, O), agent (W, L, 2). `agent_found` (W, L) bool when the agent
-    is found otherwise (by its colour): it is then counted as one object besides the detections."""
+    is found otherwise (by its colour): it is then counted as one object besides the detections. `ruler` (P97c): px,
+    or (W, L, O) px for each obstacle at each frame (the agent's ruler stays FOUND_PX)."""
+    ruler = np.broadcast_to(np.asarray(ruler, float), truth.shape[:3])
     w = np.arange(len(truth))[:, None]
     d = np.linalg.norm(truth[:, :, :, None]-detections[:, :, None], axis=-1)                 # (W, L, O, S)
     d = np.where(in_use[:, :, None] & np.isfinite(d), d, np.inf)
     best = d.min(-1)
     counted = live[:, None] & (vis > VISIBLE)
-    found = counted & (best < FOUND_PX)
+    found = counted & (best < ruler)
     h, last = HISTORY, HISTORY+AFTER
     slot, at = d[:, h].argmin(-1), found[:, h]                                                   # (W, O)
 
     def near(j):
-        return np.nan_to_num(np.linalg.norm(chains[w, j, slot]-truth[:, j], axis=-1), nan=np.inf) < FOUND_PX
+        return np.nan_to_num(np.linalg.norm(chains[w, j, slot]-truth[:, j], axis=-1), nan=np.inf) < ruler[:, j]
 
     kept = at.copy()
     for j in range(h):
@@ -173,6 +186,10 @@ def score(root, slots_path, others=(), name=None, registered=False, zero_actions
              mass=ep_mass.astype(np.float32))
     p, m = ep_pos[e[:, None], t], ep_mass[e[:, None], t]
     out['slots_whole_episodes'] = measure(p, m >= IN_USE_PX, p, *truth)
+    ruler = first_person_ruler(labels, e, t)
+    if ruler is not None:                            # P97c: the first-person ruler beside the 1 px one
+        out['slots_fp_ruler'] = measure(pos, mass >= IN_USE_PX, pos, *truth, ruler=ruler)
+        out['slots_whole_episodes_fp_ruler'] = measure(p, m >= IN_USE_PX, p, *truth, ruler=ruler)
     for other in others:
         tracks = ht.load(root, 'val', other)
         raw = tracks['xy'][e[:, None], t]
