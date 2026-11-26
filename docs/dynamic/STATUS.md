@@ -7865,3 +7865,122 @@ R9700, alone; the planner's GPU rollouts against the CPU on P95a's weights first
 - **Next, by the iterate rule:** P96 (PLAN). It puts together the two things that have worked:
   - P94's per-horizon head ended the decay over the rollout, at a low level;
   - P95's budget lifted the response.
+
+## P96a: P94's per-horizon head trained alone at P95's budget fails its bar and three guards. Its first step stays at +0.2 (26 November)
+
+PLAN P96 (the iterate rule). P83b frozen, with a new per-horizon head (P94c's form) trained alone for 5,000 steps: the
+counterfactual term over all 8 tapes of 64 moments a step, the main losses on, no labels. 02:29–02:57 on the R9700,
+alone (0.41 s a step); GPU against float64 checked first; the full suite 449 passed, 5 skipped.
+
+| Bars (against P83b, the starting point) | P83b | P95a | **P96a** | Needed | |
+|---|---|---|---|---|---|
+| Fine aim at step 8, the slots' held-out planner tapes | +0.16 | +0.18 | **+0.16** | at least +0.26 | **fail** |
+| P67 explained at 8 steps | +0.26 | +0.33 | +0.18 | at least +0.24 | fail |
+| The branch tapes explained at 8 steps | +0.73 | +0.70 | +0.69 | at least +0.68 | pass |
+| Obstacles' open loop at 8 steps, median | 0.93 px | 0.93 px | 1.06 px | 0.98 or less | fail |
+| False responses at 8 steps, RMS | 0.19 px | 0.18 px | 0.24 px | 0.19 or less | fail |
+
+| Other readings | P95a | P96a |
+|---|---|---|
+| Fine aim, the slots' held-out planner tapes, steps 1 / 2 / 4 / 6 / 7 / 8 | +0.42 / +0.42 / +0.31 / +0.32 / +0.27 / +0.18 | +0.20 / +0.29 / +0.24 / +0.27 / +0.21 / +0.16 |
+| Fine aim on exact positions, steps 1 / 4 / 8 | +0.47 / +0.33 / +0.20 | +0.21 / +0.27 / +0.18 |
+| Step-1 aim on all held-out moments (P94d +0.23; P94's form fitted directly +0.51) | +0.44 | +0.24 |
+| P67's tapes, each step's aim at 1 / 2 / 4 / 6 / 8 / 10 / 12 | 0.56 / 0.50 / 0.43 / 0.34 / 0.27 / 0.20 / 0.15 | 0.34 / 0.19 / 0.29 / 0.26 / 0.16 / 0.10 / 0.08 |
+| The branch tapes, each step's aim at 1 / 2 / 4 / 6 / 8 / 10 / 12 | 0.70 / 0.74 / 0.72 / 0.69 / 0.65 / 0.58 / 0.56 | 0.68 / 0.41 / 0.69 / 0.66 / 0.57 / 0.45 / 0.26 |
+| P67's tapes, each step's size against the truth's at 1 / 8 / 12 | 0.20 / 0.57 / 0.75 | 0.39 / 0.83 / 1.24 |
+| False responses at 4 / 8 / 12, RMS px | 0.10 / 0.18 / 0.29 | 0.13 / 0.24 / 0.38 |
+
+**Reading:**
+- **By the bar set before the run, P96a fails,** and three guards with it: P67, the open loop and the false responses.
+- **It is PLAN's first failure case: the first step stays near +0.2.** That is +0.20 on the slots' planner tapes and
+  +0.24 on all held-out moments, where P94a, P94c and P94d read +0.18 to +0.19 (P94d +0.23 on all moments).
+  - With P83b's predictor frozen and about 16 times the samples a step, the per-horizon head lands where it did when
+    trained from scratch.
+  - So neither the joint training nor the budget holds it at +0.2.
+- **PLAN's suggested reason does not fit either.** The offline fits read P94d's predicted states too, and reached
+  +0.47 to +0.51.
+  - What still differs from them: inside the model the head is trained at all 8 horizons at once under one spread.
+    Step 1's contrasts are the smallest there (0.30 px on the planner tapes against 0.57 at step 8).
+  - The offline fits trained step 1 alone. Not tested.
+- **Beyond its training horizon it degrades.**
+  - The term trains 8 steps; the planner looks 12 ahead.
+  - The branch tapes' aim at steps 10 and 12 is 0.45 and 0.26, against P95a's 0.58 and 0.56.
+  - Its responses grow too large (1.24 times the truth's at 12, against 0.75), and so do its false responses (0.24 px
+    at 8).
+- **Taking P83b's stepped response off the obstacles costs the open loop** (1.06 against 0.93 px, and 1.03 with the
+  actions zeroed). P83b's predictor was trained with that response fed back into it.
+- **The progress ledger:** no progress. The best planning result is still P86's, and the best response P95a's.
+  - Three failures in a row (P95a, P95b, P96a).
+  - Two rungs without progress (P95b, P96a).
+  - By both rules: a step back from first principles and the literature, brought to you (below).
+
+## The step back after P96a: the fine response's step-8 aim has held at +0.16 to +0.19 through ten variants (26 November)
+
+**1. Where the fine contrasts stand.** The capability bar is the fine aim at step 8 on the slots' held-out planner
+tapes, at least +0.26. No run has met it:
+
+| Run | What changed | Fine aim at step 8 |
+|---|---|---|
+| P83b | the counterfactual term working, 30,000 steps | +0.16 |
+| P90a | the term on the planner's kind of tape | +0.16 |
+| P91 | the term's targets from the simulator (diagnosis) | +0.16 |
+| P93a, P93b | every position exact (diagnosis); then the term squared | +0.18, +0.19 |
+| P94a, P94c, P94d | the response per horizon, never fed back (three forms) | +0.19, +0.18, +0.19 |
+| P95a | P83b's stepped head alone at ten times the budget | +0.18 |
+| P96a | the per-horizon head alone at that budget | +0.16 |
+| *For reference* | *teacher forced (P93b, P90a); the kind-blind simulator, 0.5 px start error, blend fed back / not* | *+0.51, +0.44; +0.38 / +0.55* |
+
+**2. From first principles:**
+- **Established:**
+  - the planning gain is the response to the plan (P89c);
+  - the one-step reaction is learned close to the kind-blind ceiling (teacher forced);
+  - the rollout loses it by stepping a blend of the possible reactions forward (exact physics: +0.67 to +0.41 at step
+    8).
+- **Ruled out:** target noise, input precision, the loss's form, the head's form and its budget. None moves step 8 by
+  more than 0.03.
+- **The two routes from the 25 November review:**
+  - **Route (A), the response per horizon:** four runs, flat at about +0.2 from step 1. Its gap to the offline fits is
+    unexplained. The one difference left is the multi-horizon objective under one spread.
+  - **Route (B), self-consistent rollouts** (a latent drawn once and held): not yet tried. P81's mixture fed back the
+    blend of its modes, which is the failure itself.
+- **What the planning test can still show:**
+  - The headroom left is 0.86 steps a task (P83b at −0.57 against the fair ceiling's −1.43).
+  - P95a's better response bought −0.31 against P83b, which 1,000 tasks cannot resolve.
+  - Further gains from the fine response will be that size or smaller. Each would need at least 2,000 fresh tasks
+    (about 5 hours) to show.
+  - On this toy the planning test is near its resolution.
+
+**3. The literature:**
+- **Direct multi-horizon forecasting is not weak in itself.** In the NN5 comparison of multi-step strategies,
+  multiple-output strategies did best ([Ben Taieb, Bontempi, Atiya and Sorjamaa 2012](https://www.arxiv.org/abs/1108.3259),
+  *Expert Systems with Applications* 39(8)). That agrees with the offline fits. Route (A)'s shortfall is in how it is
+  trained inside the model, not its form.
+- **DaD** ([Venkatraman, Hebert and Bagnell, AAAI 2015](https://ojs.aaai.org/index.php/AAAI/article/view/9590)) trains a
+  one-step model on its own rolled-out states, against the compounding of its errors.
+  - The rollout and counterfactual terms here already backpropagate through the model's own rollouts.
+  - So DaD's correction is largely in the losses already. It targets drift, not the blend.
+- **Route (B)'s references stand** (docs/REVIEW_2026-11-25.md): PETS's trajectory sampling, Trajectron++'s latent
+  modes, and SPT-Flow's one latent per trajectory.
+
+**4. The options, for your decision:**
+- **Park the fine contrasts and go egocentric (recommended).**
+  - The paper's toy claim is shown and attributed: P83b passes M3b on learned slots, and the gain is the response to
+    the plan.
+  - Ten variants have not moved step 8, and the planning test is near its resolution.
+  - The next frontier is your 19 November priority: the first-person toy (needs your approval), where the rebuild must
+    explain ego-motion.
+  - The toy's recipe is frozen at P83b, with P95a's head budget recorded as the better response.
+  - The fine-contrast limit goes into the paper as a measured failure mode (LeCun's averaging in a rollout).
+- **Route (B), self-consistent modes.**
+  - A few modes per obstacle, each held through the rollout, with the term on the best mode or a posterior from the
+    history; the planner averages the cost over the modes.
+  - It is the one literature fix not yet tried.
+  - It costs about 3 times the planner's compute, and several rungs to build.
+  - It does not cover the 12 px threshold's uncertainty within a mode.
+- **Diagnose route (A)'s gap offline** (CPU, about an hour).
+  - P94's head fitted outside the model at all 8 horizons under one spread, against step 1 alone, against each horizon
+    by its own spread.
+  - It would explain P94 and P96, but it is a fifth round on a path that has failed four times.
+- **A fresh, larger planning test of P95a against P83b.**
+  - 2,000 new tasks, the bar declared before the run, about 5 hours.
+  - It could make P95a the best planning result, but it has about a 50% chance of resolving a true −0.3.

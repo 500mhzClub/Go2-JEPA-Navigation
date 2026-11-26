@@ -5969,6 +5969,10 @@ form: one gated layer of 96, the one-step term training its first step, no histo
 **Length:** about 30 minutes on the GPU (5,000 steps at about 0.35 s, the main losses included), then about 10 minutes
 of scoring. Within the 45-minute default.
 
+**In the event** (STATUS P96a): 02:29–03:00, 0.41 s a step. The fine aim at step 8 was +0.16 and the step-1 aim +0.20,
+which is the first failure case above. Three guards failed too. This is the third failure in a row, so it goes to the
+step back (STATUS, "The step back after P96a"), for your decision.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
