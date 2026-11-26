@@ -157,6 +157,110 @@ def cache_features(slots_path, features, split, out, corpus=None):
     print(f'cached {len(v)} episodes of {v.shape[1]} frames from {slots_path} to {out}', flush=True)
 
 
+def mask_states(m, size=64):
+    """P98c2: decoder masks (..., K, N) on a square row-major grid to positions (..., K, 2), the mask's centroid in
+    `size`-px view units (x, y), and masses (..., K), its sum in `size`-px pixels (as `feature_slot_states`)."""
+    grid = int(round(m.shape[-1]**.5))
+    cell = size/grid
+    centre = (torch.arange(grid, device=m.device, dtype=torch.float32)+.5)*cell
+    xy = torch.stack((centre.repeat(grid), centre.repeat_interleave(grid)), -1)
+    mass = m.sum(-1)
+    return m@xy/mass.clamp(min=1e-6)[..., None], mass*cell**2
+
+
+def branch_labels(lab, br, e, m, device, alone=False):
+    """P98c2: one moment's tape labels in the corpus's own form (64 px, its supersampling): each obstacle's visible
+    centroid (A, B, S, O, 2), nan where none shows, and visible share (A, B, S, O), with the robot on tape a's path
+    and the obstacles on tape b's (a = b: the tape as it happened; a != b: tape b's obstacles seen from tape a's poses,
+    which parts the obstacles' response from the view's shift)."""
+    from go2nav.sim import first_person as fp
+    ag, hd, ob = br['agent'][e, m], br['heading'][e, m][:, 1:], br['obstacle'][e, m]            # (A, S, ...)
+    tapes, steps, k = ob.shape[:3]
+    a, b = np.meshgrid(np.arange(tapes), np.arange(tapes), indexing='ij')
+    n = tapes*tapes*steps
+    rep = lambda x: np.repeat(x[None], n, 0)
+    _, got = fp.render(ag[a].reshape(n, 2), hd[a].reshape(n), ob[b].reshape(n, k, 2), rep(lab['active'][e]),
+                       rep(lab['bars'][e]), rep(lab['specks'][e]), device, labels=True)
+    shown = got['area'] > 1e-3
+    vis = np.where(got['alone'] > 0, np.clip(got['area']/np.maximum(got['alone'], 1e-9), 0, 1), 0.)*shown
+    centroid = np.where(shown[..., None], got['centroid'], np.nan)
+    return centroid.reshape(tapes, tapes, steps, k, 2), vis.reshape(tapes, tapes, steps, k)
+
+
+@torch.no_grad()
+def cache_feature_branches(slots_path, features, split, out, history=12, labels=True, limit=None):
+    """P98c2: the first-person corpus's paired branches (4 tapes of 16 commands from each moment) for slots on frozen
+    features. Each episode's slots are carried to every moment as `feature_slot_states` carries them; each tape's frames
+    are rendered at the encoder's size, encoded, and the slots carried on from the moment's state through them in
+    chunks. Saved as `cache_branches` saves them (hist_* (E, M, H, K, ...) with frame 0 standing in before the
+    episode's start, hist_actions (E, M, H - 1, 3), branch_* (E, M, 4, 16, K, ...), branch_actions the tapes' 3-D
+    commands), plus, with `labels` (for scoring only), `branch_labels`' label_centroid (E, M, 4, 4, 16, O, 2) and
+    label_visible, and t0."""
+    from go2nav.data.first_person_features import IMAGE, encode, load_encoder
+    from go2nav.eval.feature_slot_bench import load_any
+    from go2nav.sim import first_person as fp
+    device = torch.device('cuda')
+    torch.cuda.set_per_process_memory_fraction(.3)
+    model, encoder = load_any(slots_path, device), load_encoder(device)
+    root = Path(features)
+    index = json.loads((root/'index.json').read_text())
+    units = index['units'][dict(train='lewm_train', val='lewm_val')[split]][:limit]
+    episodes = np.array([int(u[2:]) for u in units])
+    _, lab, br = data.load(index['corpus'], 'interactive', split, 't2', mmap=True)
+    t0 = br['t0'][episodes].astype(int)
+    n_e, n_m = t0.shape
+    tapes, steps = br['commands'].shape[2:4]
+    out_h, out_b, out_l = {}, {}, {}
+    for i, (ep, unit) in enumerate(zip(episodes, units)):
+        v, p, m, _ = feature_slot_states(model, np.load(root/('lewm_'+split)/f'{unit}.npy', mmap_mode='r'), device)
+        if not out_h:
+            k, d = v.shape[1:]
+            out_h = dict(vectors=np.zeros((n_e, n_m, history, k, d), np.float16),
+                         positions=np.zeros((n_e, n_m, history, k, 2), np.float32),
+                         masses=np.zeros((n_e, n_m, history, k), np.float16))
+            out_b = dict(vectors=np.zeros((n_e, n_m, tapes, steps, k, d), np.float16),
+                         positions=np.zeros((n_e, n_m, tapes, steps, k, 2), np.float32),
+                         masses=np.zeros((n_e, n_m, tapes, steps, k), np.float16))
+            o = br['obstacle'].shape[-2]
+            out_l = dict(centroid=np.zeros((n_e, n_m, tapes, tapes, steps, o, 2), np.float32),
+                         visible=np.zeros((n_e, n_m, tapes, tapes, steps, o), np.float16))
+        idx = np.clip(t0[i, :, None]-history+1+np.arange(history), 0, None)                       # (M, H)
+        out_h['vectors'][i], out_h['positions'][i], out_h['masses'][i] = v[idx], p[idx], m[idx]
+        flat = lambda x: x.reshape(n_m*tapes*steps, *x.shape[3:])
+        rep = lambda x: np.repeat(x[None], n_m*tapes*steps, 0)
+        ag, hd, ob = flat(br['agent'][ep]), flat(br['heading'][ep][:, :, 1:]), flat(br['obstacle'][ep])
+        act, bars, specks = rep(lab['active'][ep]), rep(lab['bars'][ep]), rep(lab['specks'][ep])
+        tokens = np.concatenate([encode(encoder, fp.render(ag[j:j+96], hd[j:j+96], ob[j:j+96], act[j:j+96],
+                                                           bars[j:j+96], specks[j:j+96], device, image=IMAGE,
+                                                           supersample=(2, 2)), device)
+                                 for j in range(0, len(ag), 96)])
+        x = torch.from_numpy(tokens).to(device).float().reshape(n_m*tapes, steps, *tokens.shape[1:])
+        slots = torch.from_numpy(v[t0[i]]).to(device).repeat_interleave(tapes, 0)                  # (M * A, K, D)
+        parts = ([], [], [])
+        for s in range(0, steps, FEATURE_CHUNK):
+            z, _ = model(x[:, s:s+FEATURE_CHUNK], slots=slots)
+            pos, mass = mask_states(model.decode(z)[2].float())
+            for part, y in zip(parts, (z, pos, mass)):
+                part.append(y.float().cpu())
+            slots = z[:, -1]
+        for key, part in zip(('vectors', 'positions', 'masses'), parts):
+            out_b[key][i] = torch.cat(part, 1).reshape(n_m, tapes, steps, *part[0].shape[2:]).numpy()
+        if labels:
+            for mm in range(n_m):
+                out_l['centroid'][i, mm], out_l['visible'][i, mm] = branch_labels(lab, br, ep, mm, device)
+        if (i+1) % 50 == 0:
+            print(f'branches: {i+1} of {n_e} episodes', flush=True)
+    a_idx = t0[:, :, None]-history+1+np.arange(history-1)                 # the command from frame a_idx to a_idx + 1
+    acts = lab['actions'][episodes].astype(np.float32)
+    hist_actions = np.where((a_idx >= 0)[..., None], acts[np.arange(n_e)[:, None, None], np.clip(a_idx, 0, None)], 0.)
+    extra = {f'label_{k}': x for k, x in out_l.items()} if labels else {}
+    np.savez(out, **{f'hist_{k}': x for k, x in out_h.items()}, **{f'branch_{k}': x for k, x in out_b.items()},
+             hist_actions=hist_actions.astype(np.float32), branch_actions=br['commands'][episodes].astype(np.float32),
+             t0=t0, episodes=episodes, **extra, slots=str(slots_path), data=index['corpus'], features=str(features),
+             split=split, policy='interactive')
+    print(f'cached the branches of {n_e} episodes to {out}', flush=True)
+
+
 @torch.no_grad()
 def cache_branches(slots_path, root, split, out, policy='interactive', batch=25, memory=.08, history=3):
     """P68: the paired branches' slots. History (E, M, 3, K, ...) up to each moment t0 from a frame-by-frame carry
@@ -382,6 +486,8 @@ def train(cache_path, out, overrides=None):
         z = np.load(cfg['branches'])
         b = {k: torch.from_numpy(z[k]).to(device) for k in z.files if k.startswith(('hist_', 'branch_'))}   # as saved (half)
         b_e, b_m, b_tapes = b['branch_actions'].shape[:3]
+        if cfg['equal_slots']:                       # P98c2: the term's slots weigh alike too
+            b['branch_masses'] = (b['branch_masses'].float() >= config.held_px).half()
         if not cfg['branch_self'] or config.self_flag:   # the robot's own slot, by its known position at the moment
             _, lab, _ = data.load(str(z['data']), str(z['policy']) if 'policy' in z.files else 'interactive', str(z['split']),
                                   't2', mmap=True)
@@ -550,6 +656,13 @@ def main():
     cf.add_argument('--features', required=True)
     cf.add_argument('--split', required=True)
     cf.add_argument('--out', required=True)
+    fb = sub.add_parser('feature_branches', help="P98c2: the first-person corpus's branches for slots on frozen features")
+    fb.add_argument('--slots', required=True)
+    fb.add_argument('--features', required=True)
+    fb.add_argument('--split', required=True)
+    fb.add_argument('--out', required=True)
+    fb.add_argument('--history', type=int, default=12)
+    fb.add_argument('--no-labels', action='store_true')
     br = sub.add_parser('branches')
     br.add_argument('--slots', required=True)
     br.add_argument('--data', required=True)
@@ -573,6 +686,8 @@ def main():
         cache(args.slots, args.data, args.split, args.out, args.policy, args.register)
     elif args.command == 'cache_features':
         cache_features(args.slots, args.features, args.split, args.out)
+    elif args.command == 'feature_branches':
+        cache_feature_branches(args.slots, args.features, args.split, args.out, args.history, not args.no_labels)
     elif args.command == 'branches':
         cache_branches(args.slots, args.data, args.split, args.out, policy=args.policy, history=args.history)
     elif args.command == 'train':

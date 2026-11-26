@@ -6509,6 +6509,49 @@ still's 8.01 / 10.37 (19% and 21% below); with the commands zeroed 7.69 at 4 (18
 **In the event** (STATUS P98c1b): **passes** every bar. Motion error 2.06 / 5.62 / 6.75 px at 1 / 4 / 8 steps (P98c1
 2.64 / 6.52 / 8.19); with the commands zeroed 42% worse at 4 steps. By your choice, P98c2 next on this setting.
 
+**P98c2: the response to the plan, first person (set out 26 November 23:10; your choice after P98c1: "then P98c2 on
+whichever is better").**
+- **Data: the first-person corpus's paired branches** (`training.world_cached feature_branches`), built with it and
+  left for this rung. From each moment (3 a training episode, 6 a validation one), the same world is replayed under 4
+  tapes of 16 body-frame commands: hold, approach, retreat, random. The obstacles react as the simulator has them.
+  - Each tape's frames are rendered at 224 px and encoded by frozen DINOv2 ViT-S. P98b round 2's slots are carried on
+    from the moment's state through them, as through the episodes.
+  - The 12-frame history comes from the episode's own carry.
+  - Validation also gets labels for scoring: each tape's obstacle centroids, and every other tape's obstacles seen
+    from that tape's poses.
+  - Checked on 4 episodes: the history ends exactly at the episode cache's state. Where two tapes' obstacles take the
+    same path, the cross-view labels equal the tape's own. On the tapes the bound slots' motion errs a median 1.42 px
+    against the labels, as on the episodes.
+- **The tapes' commands are new to the world model.** The episodes' policy never stands still and never sidesteps
+  more than 1 px. Tape 0 holds still; tapes 1–2 walk at the 3 px maximum; tapes 1–3 sidestep more than 1 px in
+  18–37% of steps; tape 3 turns at the maximum.
+- **Training:** P98c1b's setting plus P68's counterfactual term on the training branches (two tapes from one history;
+  the rolled-out difference against the observed one), weight 1, every slot alike in it too. 30,000 steps, as
+  P98c1b, so the comparison is at the same length.
+- **The bench** (`eval.first_person_response`; labels for scoring only). For each obstacle bound at the moment, near
+  or middle, each pair of tapes and each step 1, 4 and 8:
+  - **The contrast:** the obstacle's centroid on one tape less on the other. It is mostly the view's shift between
+    the two plans.
+  - **The response:** from the first tape's poses, where the obstacle went on that tape less where it went on the
+    other. This is the obstacle's reaction to the plan, with the view's shift taken out.
+  - **Response explained** = 1 - Σ|the model's contrast error|² / Σ|response|², over the pairs where the obstacle
+    reacts (more than 1 px). Exact geometry with no reaction scores 0; predicting the reaction too scores up to 1. A
+    95% interval by resampling episodes.
+  - Also the contrast explained over all pairs, and the median contrast error on quiet pairs (under 0.1 px of
+    response: the view's shift error alone).
+  - References: the slot floor (the bound slot's own observed positions on the tapes) and the view's shift alone.
+- **P98c2 bars,** on near and middle obstacles:
+  - **Response explained above 0 at 4 steps, with the interval wholly above 0.** The model then predicts the reaction
+    better than exact geometry that ignores it.
+  - The same at 8 steps: reported, not a bar. P83b's 8-step bar was the one the top-down models missed.
+  - **Guard:** the forecast bench's motion error at 4 steps no worse than P98c1b's 5.62 px by more than 10% (6.2 px).
+- **What it decides:**
+  - **Passes:** C3 shown in first person on the toy. The first-person planning test's design comes to you.
+  - **The contrast is learned but the response stays at or below 0:** the model gets the view's shift between plans,
+    not the reaction. Next: P83b's interaction head in first-person form, its geometry the slot's place and size in
+    view.
+  - **The contrast is not learned either:** the term does not take. Its weight and its slots are read first.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

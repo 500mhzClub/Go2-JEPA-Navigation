@@ -68,3 +68,57 @@ def test_bound_slots():
     cover[:, 1, 8:16] = 1.                                                    # slot 0's patches 4-15: 8 of 12, bound
     got = bound_slots(assign, cover, 2)
     np.testing.assert_array_equal(got, [[1, 0], [-1, 0], [-1, 0]])
+
+
+def test_mask_states_matches_feature_slot_states():
+    from go2nav.training.world_cached import mask_states
+    T = FEATURE_CHUNK+2
+    rng = np.random.default_rng(1)
+    where = np.stack([rng.choice(GRID*GRID, K, replace=False) for _ in range(T)])
+    _, p, m, _ = feature_slot_states(Fake(where), np.zeros((T, GRID*GRID, 7), np.float32), 'cpu')
+    masks = torch.rand(T, K, GRID*GRID)
+    masks = masks/masks.sum(1, keepdim=True)                                  # soft, summing to 1 over slots
+    pos, mass = mask_states(masks)
+    cell = 64/GRID
+    centre = (np.arange(GRID)+.5)*cell
+    xy = np.stack((np.tile(centre, GRID), np.repeat(centre, GRID)), -1)
+    np.testing.assert_allclose(pos.numpy(), masks.numpy()@xy/masks.numpy().sum(-1, keepdims=True), rtol=1e-5)
+    np.testing.assert_allclose(mass.sum(-1).numpy(), 64.**2, rtol=1e-5)    # the masses cover the frame
+    one_hot = torch.zeros(T, K, GRID*GRID)
+    one_hot[torch.arange(T)[:, None], torch.arange(K)[None], torch.from_numpy(where)] = 1.
+    pos, mass = mask_states(one_hot)
+    np.testing.assert_allclose(pos.numpy(), p, rtol=1e-6)
+    np.testing.assert_allclose(mass.numpy(), m, rtol=1e-6)
+
+
+def test_explained():
+    from go2nav.eval.first_person_response import explained
+    rng = np.random.default_rng(0)
+    ref = rng.uniform(1, 3, 40)
+    episode = np.repeat(np.arange(8), 5)
+    sel = np.ones(40, bool)
+    assert explained(np.zeros(40), ref, episode, sel, rng)['value'] == 1.
+    assert abs(explained(ref, ref, episode, sel, rng)['value']) < 1e-12        # no better than predicting nothing
+    half = explained(ref/2, ref, episode, sel, rng)
+    assert abs(half['value']-.75) < 1e-12 and half['low'] <= .75 <= half['high']
+    assert explained(ref, ref, episode, np.zeros(40, bool), rng)['n'] == 0
+
+
+def test_branch_labels_cross_views():
+    """A tape's own labels on the diagonal; tape b's obstacles from tape a's poses off it, equal to the diagonal where
+    the obstacles' paths agree."""
+    from go2nav.training.world_cached import branch_labels
+    rng = np.random.default_rng(2)
+    A, S, O = 2, 3, 2
+    agent = np.stack([np.stack([[20.+2*a+s, 30.] for s in range(S)]) for a in range(A)])[None, None]   # (1,1,A,S,2)
+    heading = np.zeros((1, 1, A, S+1))
+    obstacle = np.tile(np.array([[40., 30.], [48., 20.]]), (1, 1, A, S, 1, 1))     # 1 clear of 0's line of sight
+    obstacle[0, 0, 1, :, 0] += np.arange(1, S+1)[:, None]*np.array([0., 1.5])   # obstacle 0 sidesteps on tape 1
+    br = dict(agent=agent, heading=heading, obstacle=obstacle)
+    lab = dict(active=np.ones((1, O), bool), bars=np.zeros((1, 0, 4), np.float32),
+               specks=rng.uniform(0, 64, (1, 40, 2)).astype(np.float32))
+    cen, vis = branch_labels(lab, br, 0, 0, 'cpu')
+    assert cen.shape == (A, A, S, O, 2) and vis.shape == (A, A, S, O)
+    np.testing.assert_allclose(cen[0, 1, :, 1], cen[0, 0, :, 1], atol=1e-5)    # obstacle 1's path is the same on both
+    assert np.all(np.abs(cen[0, 1, :, 0, 0]-cen[0, 0, :, 0, 0]) > .5)          # obstacle 0's sidestep moves it in view
+    assert np.all(vis[0, 0] > .5)
