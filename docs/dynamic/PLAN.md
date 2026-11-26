@@ -6485,6 +6485,26 @@ and re-encoded.
   - **Does not beat constant velocity:** the slot positions' noise (the mask centroids on a 16 x 16 grid) is read
     first, against the labels' own constant velocity.
 
+**In the event** (STATUS P98c1): **passes** every bar. Motion error at 4 / 8 steps 6.52 / 8.19 px against holding
+still's 8.01 / 10.37 (19% and 21% below); with the commands zeroed 7.69 at 4 (18% worse).
+- **The headroom is large.** The slot floor is 0.76 / 1.31 / 1.60 px. A direct fit on the world model's own inputs
+  forecasts step 1 at 1.63 px against P98c1's 2.64 (holding still 3.00).
+- Training was flat from about 2,500 steps. Obstacle slots carry 16% of the mass-weighted loss.
+- By the rule, P98c2 is next. Given the headroom, the order comes to you: P98c1b first, or P98c2 now.
+
+**P98c1b, proposed: every slot weighted alike.**
+- P98c1 with one change: each slot's error counts equally in the world loss (`world_cached train --set
+  equal_slots=true`: the mass weight replaced by 1 for every slot), not by its mass.
+- **Why:** 84% of the loss weight is on the floor, wall and sky slots, whose soft-mask centroids carry little.
+  P83b's slots held only objects: its moving layers left the background out of the masses.
+- **Bar,** on near and middle obstacles, the motion error: at 1 step, at most 2.2 px (half of the gap from P98c1's
+  2.64 to the direct fit's 1.63), and at 4 steps at least 10% below P98c1's 6.52. P98c1's bars hold too.
+- About 25 minutes.
+- **What it decides:**
+  - **Passes:** P98c2 on it.
+  - **Fails:** the vector part of the loss (128 dimensions of DINOv2-slot content against 2 of position) is the next
+    suspect.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

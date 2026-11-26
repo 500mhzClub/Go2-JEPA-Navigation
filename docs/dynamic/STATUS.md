@@ -8502,3 +8502,57 @@ entropy over patches 0.85 (0.99).
   26.6% with a still camera and 39.8% with a moving one, on its position-based measure); the P98 path's first rung
   passes.
 - **What it decides** (PLAN P98b round 2): P98c, P83b's world model on these slots.
+
+## P98c1: P83b's world model on the first-person feature slots passes its bars, but uses less than half of what its inputs carry (26 November)
+
+PLAN P98c1. P83b's world model without the parts that need the robot's slot (no `self_flag`, `interaction` or
+`action_blind`), the 3-D commands conditioning the predictor, on P98b round 2's slots carried through 1,000 training
+episodes (`training.world_cached cache_features`), 30,000 steps (22:05–22:29, 0.05 s a step). No labels in training.
+GPU against float64 first (median 8.7e-7; no tensor fails).
+
+| Validation, bound near and middle obstacles (`eval.first_person_forecast`), motion error, px at 1 / 4 / 8 steps | All | Near | Middle | Turning | Straight |
+|---|---|---|---|---|---|
+| **P98c1** | **2.64 / 6.52 / 8.19** | 2.64 / 6.57 / 7.99 | 2.61 / 6.32 / 9.52 | 2.87 / 7.41 / 8.97 | 1.56 / 3.92 / 5.69 |
+| P98c1, commands zeroed | 2.93 / 7.69 / 9.52 | 3.00 / 7.86 / 9.39 | 2.57 / 6.31 / 10.60 | 3.11 / 8.42 / 10.23 | 2.12 / 4.69 / 7.53 |
+| Holding still | 3.02 / 8.01 / 10.37 | 3.08 / 8.18 / 10.37 | 2.77 / 6.68 / 10.46 | 3.26 / 8.92 / 11.01 | 2.19 / 4.94 / 7.83 |
+| Constant velocity (the slot's last step) | 2.89 / 12.81 / 25.88 | 3.17 / 12.87 / 24.79 | 2.05 / 12.32 / 29.51 | | |
+| *Reference: constant velocity on the labels* | *2.67 / 11.81 / 25.09* | | | | |
+| *Reference: slot floor (the slot's own observed future)* | *0.76 / 1.31 / 1.60* | *0.68 / 1.22 / 1.47* | *1.24 / 1.85 / 2.47* | | |
+| *Reference: ego-motion only (obstacle frozen, the robot's true pose)* | *2.68 / 7.03 / 10.94* | | | | |
+
+Shares: near 82%, middle 18%; turning windows 86%. The position error (P83b's reading, offset included) is 4.25 /
+7.69 / 9.41 against holding still's 4.34 / 7.86 / 10.28.
+
+**Against the bars** (near and middle, motion):
+
+| Bar | Reading | |
+|---|---|---|
+| At 4 steps, at least 10% below holding still and constant velocity | 6.52 against 8.01 and 12.81: 19% and 49% below | passes |
+| At 8 steps, the same | 8.19 against 10.37 and 25.88: 21% and 68% below | passes |
+| Commands zeroed at least 10% worse at 4 steps | 7.69 against 6.52: 18% worse | passes |
+
+**References and diagnoses** (CPU; `diagnosis/p98c1_references.py`, `diagnosis/p98c1_direct_fit.py`):
+- **The slot floor is low:** a bound slot's own observed move errs 0.76 / 1.31 / 1.60 px against the obstacle's. The
+  slots track their obstacles closely, so a forecast of the slots could come much nearer than P98c1 does.
+- **Ego-motion alone explains little:** with each obstacle frozen and the robot's true pose, the frozen obstacle leaves
+  the view in 40% of the counted cases at 4 steps and 67% at 8, while the real one stays. The interactive policy turns
+  the robot to follow obstacles, so in view they move with it; that is why holding still is a strong baseline.
+- **The inputs carry much more than the world model uses.** An MLP fitted directly on the training cache's obstacle
+  slots, from the slot's position, last two steps and the commands, forecasts the next step at **1.63 px** against the
+  obstacle's move (P98c1 2.64, holding still 3.00, slot floor 0.75); without the commands 2.38.
+- **Training plateaued early:** the one-step and rollout losses are flat from about 2,500 of the 30,000 steps.
+- **The loss weights slots by mass,** and slots bound to obstacles hold 16% of it; the floor, walls and sky the rest.
+  Against the slots' own positions 4 steps on, the model improves on holding still by 17% for obstacle slots and 8% for
+  the others.
+
+**Reading:**
+- **By the bars set before the run, P98c1 passes.** The first first-person world model on learned slots forecasts the
+  obstacles in view better than holding still and uses the commands to do it, mostly on near obstacles (for middle
+  ones, zeroing the commands makes no difference at 4 steps).
+- **But it uses less than half of what is there.** At 1 step it closes 0.38 px of the 2.26 px between holding still
+  and the slot floor; a direct fit on the same inputs closes 1.37. The limit is the world model's training, not its
+  inputs or the slots.
+- **Likely cause:** the loss is 84% on background slots, whose soft-mask centroids say little; P83b's cache weighted
+  only object slots (its moving layers left the background out).
+- **The progress ledger:** progress (the P98 path's second rung passes).
+- **What the rule says:** P98c2, the response to the plan. Given the headroom, that choice comes to you.
