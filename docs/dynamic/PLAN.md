@@ -6490,16 +6490,17 @@ still's 8.01 / 10.37 (19% and 21% below); with the commands zeroed 7.69 at 4 (18
 - **The headroom is large.** The slot floor is 0.76 / 1.31 / 1.60 px. A direct fit on the world model's own inputs
   forecasts step 1 at 1.63 px against P98c1's 2.64 (holding still 3.00).
 - Training was flat from about 2,500 steps. Obstacle slots carry 16% of the mass-weighted loss.
-- By the rule, P98c2 is next. Given the headroom, the order comes to you: P98c1b first, or P98c2 now.
+- By the rule, P98c2 is next. Given the headroom, the order came to you; **your choice (22:33): P98c1b first.**
 
-**P98c1b, proposed: every slot weighted alike.**
+**P98c1b (your choice, 22:33): every slot weighted alike.**
 - P98c1 with one change: each slot's error counts equally in the world loss (`world_cached train --set
   equal_slots=true`: the mass weight replaced by 1 for every slot), not by its mass.
 - **Why:** 84% of the loss weight is on the floor, wall and sky slots, whose soft-mask centroids carry little.
   P83b's slots held only objects: its moving layers left the background out of the masses.
 - **Bar,** on near and middle obstacles, the motion error: at 1 step, at most 2.2 px (half of the gap from P98c1's
   2.64 to the direct fit's 1.63), and at 4 steps at least 10% below P98c1's 6.52. P98c1's bars hold too.
-- About 25 minutes.
+- About 25 minutes. GPU against float64 with the equal weights: median 9.3e-7, no tensor fails. Nearly every slot is
+  in use (under 1 px of mass in 0.02% of slot-frames), so the weight is 1 almost everywhere.
 - **What it decides:**
   - **Passes:** P98c2 on it.
   - **Fails:** the vector part of the loss (128 dimensions of DINOv2-slot content against 2 of position) is the next
