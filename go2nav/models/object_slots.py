@@ -135,6 +135,9 @@ class SlotConfig:
                                  # kept slots can take its pixels, and its share of the masks goes back by
                                  # renormalising (`gate_masks`). Its cost is the training's `keep_weight`
     keep_init: float = 2.        # P97e: the gate's starting logit (a keep probability of 0.88)
+    layer_scale: bool = False    # P97f: with `rebuild='move'`, each slot's layer is also zoomed about its position by the
+                                 # ratio of its spread at t to its spread at s (both from its own mask; clamped to
+                                 # 1/ZOOM_LIMIT..ZOOM_LIMIT): an object nearing or leaving the camera grows or shrinks
     heads: int = 4
     mlp: int = 256               # the carry block's
     size: int = 64
@@ -212,6 +215,16 @@ def bounded(slots, size):
     about twentyfold every 9 frames (the predictor's residual output contains the vector, so each step multiplies it),
     and the forecasts with them; slot attention reads a slot through a LayerNorm and never saw the size."""
     return slots*(size/slots.square().mean(-1, keepdim=True).add(1e-8).sqrt()) if size else slots
+
+
+ZOOM_LIMIT = 2.                                    # P97f: a layer grows or shrinks at most this much from s to t
+
+
+def layer_spreads(own, positions, size, eps=1e-6):
+    """P97f: each slot's spread (B, T, K) px from its mask own (B, T, K, N) about its position (B, T, K, 2): the square
+    root of half its weighted mean squared distance, as slot attention's scales; at least half a pixel."""
+    d2 = (grid(size, own.device)[None, None, None]-positions[..., None, :]).square().sum(-1)      # (B, T, K, N)
+    return ((own*d2).sum(-1)/(2*own.sum(-1)+eps)).clamp(min=.25).sqrt()
 
 
 DROPPED_CAPACITY = .05                             # P97e: a dropped slot's share of its capacity left in MESH's plan:
@@ -538,12 +551,20 @@ class ObjectSlots(nn.Module):
                 return rebuilt, m
             return rebuilt, m, self.decode(kept*f[:, 1:]+used[:, :1]*f[:, :1])
 
-    def warp(self, layers, shift):
+    def warp(self, layers, shift, zoom=None, anchor=None):
         """P38h: layers (B, K, C, H, W) moved by shift (B, L, K, 2) px, each slot's by its own: (B, L, C, H, W), the slots
-        summed. Each pixel centre x takes the layer at x - shift, bilinear, zero outside the frame."""
+        summed. Each pixel centre x takes the layer at x - shift, bilinear, zero outside the frame. P97f: with `zoom`
+        (B, L, K) and `anchor` (B, L, K, 2) px (each slot's position in the layers' own frame), the layer is also zoomed
+        about its anchor: x takes the layer at anchor + (x - anchor - shift) / zoom."""
         b, k, ch, h, w = layers.shape
         n = shift.shape[1]
-        at = (grid(self.config.size, layers.device)[None, None, None]-shift[..., None, :])/self.config.size*2-1
+        x = grid(self.config.size, layers.device)[None, None, None]                              # (1, 1, 1, N, 2)
+        if zoom is None:
+            source = x-shift[..., None, :]
+        else:
+            a = anchor[..., None, :]
+            source = a+(x-a-shift[..., None, :])/zoom[..., None, None]
+        at = source/self.config.size*2-1
         moved = F.grid_sample(layers[:, None].expand(b, n, k, ch, h, w).reshape(b*n*k, ch, h, w),
                               at.reshape(b*n*k, h, w, 2), mode='bilinear', padding_mode='zeros', align_corners=False)
         return moved.view(b, n, k, ch, h, w).sum(2)
@@ -598,6 +619,10 @@ class ObjectSlots(nn.Module):
             own = masks[:, :, 1:].reshape(b, t, k, 1, h, w)
             f = self.features(pixels.flatten(0, 1).float()).unflatten(0, (b, t))
             shift = positions[:, 1:]-positions[:, :1]                                       # (B, T - 1, K, 2)
+            zoom = None
+            if self.config.layer_scale:                   # P97f: each slot's spread at t over its spread at s
+                spread = layer_spreads(masks[:, :, 1:], positions, self.config.size)            # (B, T, K)
+                zoom = (spread[:, 1:]/spread[:, :1]).clamp(1/ZOOM_LIMIT, ZOOM_LIMIT)            # (B, T - 1, K)
             ground = None
             if self.config.background_motion:            # P43c: the background's own shift from frame s to each t
                 keep = (1-m).detach() if self.config.background_own else None              # (B, T, 1, H, W)
@@ -625,9 +650,9 @@ class ObjectSlots(nn.Module):
 
             valid = []                                    # P53: where frame s reaches, for the loss
 
-            def compose(source_own, source_f, source_m, target_f, by, ground_by=None):
+            def compose(source_own, source_f, source_m, target_f, by, ground_by=None, zoom_by=None, anchor=None):
                 layers = torch.cat((source_own*source_f[:, None], source_own), 2)            # (B', K, C + 1, H, W)
-                moved = self.warp(layers, by)
+                moved = self.warp(layers, by, zoom_by, anchor)
                 cover = (1-moved[:, :, -1:]).clamp(min=0)
                 if ground_by is None:
                     return moved[:, :, :-1]+cover*((1-source_m[:, None])*source_f[:, None]+source_m[:, None]*target_f)
@@ -641,12 +666,15 @@ class ObjectSlots(nn.Module):
                 fill = (inside-back[:, :, -1:]).clamp(min=0)          # what s's objects uncover, inside s's frame
                 return moved[:, :, :-1]+cover*(back[:, :, :-1]+fill*target_f)
 
-            rebuilt = self.decode(compose(own[:, 0], f[:, 0], m[:, 0], f[:, 1:], shift, ground))
+            anchor = None if zoom is None else positions[:, :1].expand(-1, t-1, -1, -1)
+            rebuilt = self.decode(compose(own[:, 0], f[:, 0], m[:, 0], f[:, 1:], shift, ground, zoom, anchor))
             self.last_valid = valid[0] if valid else None                                   # (B, T - 1, 1, H, W)
             if not reverse:
                 return rebuilt, m
             back = compose(own[:, 1:].flatten(0, 1), f[:, 1:].flatten(0, 1), m[:, 1:].flatten(0, 1),
                            f[:, :1].expand(-1, t-1, -1, -1, -1).flatten(0, 1)[:, None], -shift.flatten(0, 1)[:, None],
-                           None if ground is None else -ground.flatten(0, 1)[:, None])
+                           None if ground is None else -ground.flatten(0, 1)[:, None],
+                           None if zoom is None else 1/zoom.flatten(0, 1)[:, None],
+                           None if zoom is None else positions[:, 1:].flatten(0, 1)[:, None])
             self.last_valid_back = valid[1].unflatten(0, (b, t-1))[:, :, 0] if len(valid) > 1 else None
             return rebuilt, m, self.decode(back.unflatten(0, (b, t-1))[:, :, 0])

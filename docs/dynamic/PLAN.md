@@ -6264,6 +6264,55 @@ least 70% and held 8 at least 65%.
     eight is kept, and it prints the gradient norm (0.81).
 - The broken run is kept as `runs/p97e_broken`. The rerun is P97e as planned.
 
+**In the event** (STATUS P97e): found 2.6%. The per-frame gate dropped every slot after a window's first frame, a
+loophole in its placement. That is the third failure in a row, which took it to the step back after P97e (STATUS). The
+next rung is P97f below, and the moving camera becomes P97g.
+
+### P97f. P97d with each slot's layer moved and scaled (26 November, about 15:20; your choice at the step back after P97e)
+
+**Capability tested:** as P97c–P97e's, with one slot to one first-person obstacle.
+
+**Why** (STATUS, "The step back after P97e"): the moving layers rebuild frame t by sliding each slot's share of frame
+s by one translation.
+- A first-person object also grows or shrinks as its depth changes, so one translation cannot rebuild a near one and
+  a few patches can.
+- P97d's split grows with nearness: 3.9 slots near, 2.7 middle, 0.45 far.
+- Layered-motion models use a parametric motion for each layer (Wang and Adelson 1994; Guess What Moves, 2022). This
+  is the smallest such motion that covers approach and recession.
+
+**The change** (`layer_scale`), on P97d:
+- Each slot's layer is moved and also zoomed about its position: frame t's pixel x takes the layer at
+  p_s + (x − p_t) / z. Here z is the slot's spread at t over its spread at s, both from its own mask
+  (`layer_spreads`, as slot attention's scales), clamped to 0.5–2.
+- The reverse rebuild uses 1/z about p_t.
+- The gradient passes through the spreads as through the positions.
+- No gate. The rest is P97d's: striped obstacles, still camera, from scratch, 4,000 steps, zero actions, no labels.
+
+**Before the run:**
+- Unit tests (`tests/unit/test_slot_layer_scale.py`, 4):
+  - a zoom of one is the plain move;
+  - a zoom of two quadruples a disc's area about its centre;
+  - zooming a growing disc rebuilds it better than moving it;
+  - the losses run with finite gradients.
+  - With the other slot tests: 58 passed.
+- GPU against CPU with `layer_scale`: the losses are identical; against float64, GPU 7.2e-4 and the CPU's float32
+  9.4e-4. 0.64 s a step, 5.4 GiB.
+
+**P97f bars,** as P97d's: on the still-camera validation set, slots carried, at the first-person ruler, found at
+least 70% and held 8 at least 65%.
+
+**Also read:** slots on each obstacle by distance against P97d's (3.9 / 2.7 / 0.45), slots on no obstacle, the masks'
+picture, and the moving camera for reference.
+
+**What it decides:**
+- **Passes:** P97g, the moving camera.
+- **Near obstacles held by fewer slots, found up from 26.6% but short of the bar:** scale was part of the split. The
+  rest is read from the masks (the stripes sliding round the cylinder, or perspective).
+- **No change to the split:** one translation was not what split them. Then the remaining routes are feature targets
+  and affine layers, and the step back's options go back to you.
+
+**Length:** about 43 minutes of training, then about 7 of scoring.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
