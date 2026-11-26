@@ -6399,6 +6399,26 @@ check.
   - **Short, but rising through the checkpoints:** a longer run, set out with the reading.
   - **Short and flat:** DINOv3 ViT-S as the features (P98a's second), or VideoSAUR's own settings (P23 s1).
 
+**In the event** (STATUS P98b): bound 25.6% (null 18.5%), but held 95% of those bound.
+- The 6 slots carve floor, walls and sky, and most obstacles share a background slot.
+- k-means on the same features groups 78% of near obstacles, against the slots' 39%. So under-training is the likelier
+  cause.
+- The checkpoints were not benched, so "rising" could not be read.
+
+**P98b round 2 (your choice after P98b, about 18:45): train longer.**
+- P98b's run for **20,000 steps from scratch** on P23's own schedule (warm-up 2,000).
+  - P98b's schedule had already decayed to zero at 4,400.
+  - Length is the one change.
+- **Over the 45-minute default:** about 2.6 hours at 0.47 s a step. The justification is P23's 60,000 steps;
+  VideoSAUR's runs are longer still.
+- **The bench** on the CPU beside the training, on snapshots of the checkpoint at 5,000, 10,000 and 15,000 steps, and
+  on the final model. About 1.5 minutes each, so the rise is read.
+- **The bars** as P98b's: bound at least 70% and held 8 at least 65%, near and middle.
+- **What it decides:**
+  - **Passes:** P98c.
+  - **Rises but short:** more slots (11) next, then longer again.
+  - **Flat from 5,000:** training is not the limit, and more slots or DINOv3 come back to you.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

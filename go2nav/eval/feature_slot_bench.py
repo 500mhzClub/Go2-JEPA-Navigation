@@ -23,9 +23,21 @@ import numpy as np
 import torch
 
 from go2nav.data import reactive_balls as rb
+from go2nav.models.slots import SlotConfig, SlotModel
 from go2nav.training.slots import load_model
 
 IOU, CHUNK, LAG = .5, 10, 8
+
+
+def load_any(path, device):
+    """A slot model from `training.slots`'s model.pt, or from a training checkpoint (its config is the training
+    configuration, whose `model` part builds the model)."""
+    state = torch.load(path, map_location=device, weights_only=False)
+    if 'optimiser' not in state:
+        return load_model(path, device)
+    model = SlotModel(SlotConfig(**state['config']['model'])).to(device)
+    model.load_state_dict(state['model'])
+    return model.eval()
 
 
 def bands(d):
@@ -49,7 +61,7 @@ def score(model_path, features, corpus, episodes=200, device='cuda'):
     device = torch.device(device)
     if device.type == 'cuda':
         torch.cuda.set_per_process_memory_fraction(.3)
-    model = load_model(model_path, device)
+    model = load_any(model_path, device)
     root = Path(features)
     index = json.loads((root/'index.json').read_text())
     units = index['units']['lewm_val'][:episodes]
