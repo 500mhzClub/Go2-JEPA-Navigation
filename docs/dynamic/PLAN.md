@@ -6360,6 +6360,45 @@ check.
   least the pixels'. P98b is VideoSAUR's slots on it (P23's model and trainer), on the first-person toy, scored on P38's
   bench in its first-person form. P98c is P83b's world model on those slots.
 
+**In the event** (STATUS P98a): DINOv2 ViT-S, by the rule.
+- It groups 52% of obstacles (78% of near ones) and matches 95% of their patches to the next frame.
+- DINOv3 ViT-S is second (39%), but ahead on matching (98%).
+- Every encoder leaves far obstacles below the 16 x 16 grid.
+- Plain obstacles group better than striped ones (52% against 42%), so P98b returns to plain.
+
+**P98b: VideoSAUR-style slots on frozen DINOv2 ViT-S features of the plain first-person toy (moving camera).**
+- **Features** (`data.first_person_features`; `outputs/data/reactive_balls_fp_dinov2s`): 1,000 training and 200
+  validation episodes of the plain corpus, rendered again at 224 px and encoded (256 tokens of 384, float16). Each
+  validation patch's obstacle cover is kept for scoring. The layout is `data.dino_features`', so P23's trainer runs
+  unchanged.
+- **Model and training:** P23's `models.slots` with s0's configuration (6 slots, MLP decoder, similarity weight 0.25,
+  SIGReg 0.05; P23's better run, 84.9% bound on Go2 frames) and 256 patches. Full precision, batch 32 clips of 4
+  frames.
+  - **4,400 steps** (0.61 s a step measured), to fit the 45-minute default; P23 ran 60,000. The warm-up is scaled
+    to 500.
+  - Checkpoints every 1,100 steps. If the bench shows binding still rising, a longer run is justified and set out
+    then.
+  - No labels.
+- **Before the run:**
+  - **GPU against CPU** (`diagnosis/p98b_device_check.py`; the initial slots shared; SIGReg off, its projections
+    being each device's draw): the losses agree to 1e-6. Against float64 the median gradient error is 1.6e-5 and the
+    worst real one 1.3e-4; no tensor fails. The only large relative error is on `attention.norm_slots.bias`, whose
+    true gradient is 4e-21 (it cancels in the softmax over slots).
+  - 2.3 GiB a step.
+- **The bench** (`eval.feature_slot_bench`; labels for scoring only):
+  - **Bound:** an obstacle more than half visible is bound when one slot's patches have IoU 0.5 or more with its own
+    (P23's binding, in two dimensions).
+  - **Held 8, identity:** the same slot bound across frames.
+  - **Pure:** a slot on an obstacle holds mostly it.
+  - Everything by distance, with slots carried through whole validation episodes. An untrained model is the null
+    (21% on the smoke episodes; P23's null 21%).
+- **P98b bars,** on near and middle obstacles (far ones are below the grid, P98a): **bound at least 70%** (P23
+  84.9%) **and held 8 at least 65%**.
+- **What it decides:**
+  - **Passes:** P98c, P83b's world model on these slots.
+  - **Short, but rising through the checkpoints:** a longer run, set out with the reading.
+  - **Short and flat:** DINOv3 ViT-S as the features (P98a's second), or VideoSAUR's own settings (P23 s1).
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
