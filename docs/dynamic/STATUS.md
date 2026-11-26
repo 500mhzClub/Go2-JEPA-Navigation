@@ -8183,3 +8183,99 @@ a few pixels.
   - progress on the first-person line (the best reading, eight times P97c's);
   - two failures in a row on its bars (P97c, P97d).
   - The next failure would be the third, which means a step back.
+
+## P97e: AdaSlot's gate, as placed, drops every slot after a window's first frame. Found falls to 2.6% (26 November)
+
+PLAN P97e (your choice after P97d). P97d with a keep-or-drop gate per slot and frame (cost 3e-6 a kept slot a frame).
+The first launch (13:56) was stopped at step 250 for a gradient bug (PLAN P97e). The rerun ran 14:05–14:47; GPU
+against float64 with drops first (7.8e-5).
+
+| Still-camera validation, carried, first-person ruler | P97d | **P97e** | Bar |
+|---|---|---|---|
+| Found | 26.6% | **2.6%** | 70%: **fail** |
+| Held 8 | 23.0% | 14.3% (of very few) | 65%: fail |
+| Slots in use a frame | 6.2 | 0.74 | |
+| Slots on each obstacle, near / middle / far | 3.9 / 2.7 / 0.45 | 0.38 / 0.31 / 0.06 | |
+| Near obstacles with no slot | 1% | 90% | |
+| *Moving camera, found (no bar)* | *39.8%* | *4.2%* | |
+
+- In training, the slots kept a frame swung between 1 and 6 early and settled at 1.5–2.3.
+- The gradient norm spiked four times (14 to 400; clipped at 1). The rebuild error stayed at P97d's level.
+
+**The masks** (`runs/p97/p97e_masks.png`): at a window's first frame all 8 slots are kept, as patches of the near
+cylinder, as in P97d. By frames 4 and 8 every slot is dropped. The far obstacle has dots at frame 0, one slot at frame
+4, and none at frame 8.
+
+**Reading:**
+- **By the bars set before the run, P97e fails,** far below P97d.
+- **The cause is how I placed the gate, a loophole, not the adaptive count itself.**
+  - The moving layers rebuild every frame of a window from its first frame's masks, each moved by the slot's position
+    in that frame.
+  - A slot dropped at a later frame still has a position, because attention keeps 5% of its capacity. So dropping it
+    there costs the rebuild almost nothing and saves the cost.
+  - The gate learned exactly that: keep at the first frame, drop after.
+  - AdaSlot gates a slot once per image, after attention. Mine read each slot's starting vector at every frame. The
+    per-frame gate is what opened the loophole.
+- **The progress ledger:**
+  - no progress; the best first-person reading is still P97d's.
+  - Three failures in a row on the first-person slots (P97c, P97d, P97e), so by the rule a step back (below),
+    brought to you.
+
+## The step back after P97e: the moving layers' one translation per slot does not fit first-person objects (26 November)
+
+**1. Where the first-person slots stand** (still camera, carried, first-person ruler):
+
+| Run | What changed | Found | What the slots did |
+|---|---|---|---|
+| P97b | P38h's slots, untrained | 3–6% (1 px) | on the floor, or small parts of obstacles |
+| P97c | P38h's recipe trained on first-person frames | 3.4% | rings round near obstacles' edges (a uniform interior) |
+| P97d | ... with striped obstacles | **26.6%** | patches of about one size: near obstacles split into ~4 |
+| P97e | ... with a keep-or-drop gate a frame | 2.6% | dropped after each window's first frame (a loophole) |
+
+**2. From first principles:**
+- **What the moving layers assume.** Frame t is rebuilt by moving each slot's share of frame s by one translation,
+  p_t − p_s.
+  - On the top-down toy that is the physics exactly: a disc's image moves rigidly and keeps its size.
+  - That is why P38h's slots each took one disc.
+- **What a first-person object does.** Its image moves by a translation plus a change of scale (its depth changes as
+  it, or the robot, moves) plus a perspective change.
+  - The near side of a cylinder 10 px away moves about 30% faster in the image than its far side.
+  - Its stripes slide across it as the viewing angle turns.
+  - One translation cannot rebuild a near obstacle. A few patches, each with its own translation, can. So the loss
+    prefers the split.
+- **The evidence fits:** the split grows as the obstacle nears (P97d: 3.9 slots near, 2.7 middle, 0.45 far), as the
+  perspective terms grow with 1/depth.
+- **So a slot count cannot fix it.** A gate that works as AdaSlot's would make the slots merge only if one slot can
+  rebuild the object as well as four. With one translation per slot it cannot: each near patch is worth 2.2e-4 to the
+  rebuild, a hundred times the cost. Such a gate would drop the idle slots and keep the split.
+- **The camera's own motion (P97f) adds the same problem to the background.** The floor's image motion depends on
+  depth too, which is why P43e's one global shift fell short on the egocentric toy.
+
+**3. The literature:**
+- **Layers with parametric motion:**
+  - Wang and Adelson, "Representing moving images with layers" (IEEE TIP 1994): each layer moves by an affine motion,
+    not a translation.
+  - Choudhury et al., "Guess What Moves" (BMVC 2022): segments are learned so that each one's optical flow fits a
+    low-order parametric (affine or quadratic) model. That is the standard way to group a rigid object's pixels under
+    perspective.
+- **Feature targets in place of pixels:**
+  - DINOSAUR (Seitzer et al., ICLR 2023) rebuilds frozen self-supervised features.
+  - VideoSAUR (Zadaianchuk, Seitzer and Martius, NeurIPS 2023) adds a temporal feature-similarity target, and is the
+    one shown under camera motion (MOVi-E).
+  - Both group whole objects by meaning, not motion, and are untested at 64 x 64 on synthetic frames.
+- **Merging over-split slots:** SOLV (Aydemir, Xie and Güney, NeurIPS 2023) merges slots by agglomerative clustering.
+- **AdaSlot** (Fan et al., CVPR 2024): one gate per slot and image, after attention.
+
+**4. The options, for your decision:**
+- **Each slot's layer moved by translation and scale (recommended).**
+  - The first-principles fix for the measured mismatch, and one change on P97d.
+  - Each slot's layer of frame s is moved and zoomed about its position by the ratio of the slot's spread at t to its
+    spread at s. The slots' spreads are already tracked (`scale_locality`).
+  - It covers approach and recession. The sliding stripes remain.
+  - The test: near obstacles held by one slot, and found up from P97d's 26.6%.
+- **Affine layers** (Wang and Adelson): six parameters a slot, read from the slot. More general, a larger build, and
+  harder to keep from fitting two objects with one slot.
+- **AdaSlot as published, on P97d:** one gate per slot and window, from its vector after attention at the first
+  frame. It closes P97e's loophole, but by the reading above it should drop idle slots without merging the split.
+- **Feature targets (DINOSAUR or VideoSAUR):** a new route and a larger build, whose fit at this resolution is
+  unknown.
