@@ -44,7 +44,7 @@ DEFAULTS = dict(steps=10000, batch=16, window=9, lr=4e-4, warmup=1000, clip=1., 
                 position_weight=0., world_detach=False, position_by_spread=False, frozen_slots=False, world_from=None,
                 world_through='all', world_prior=None, register_input=False, still_windows=False, min_visible=0,
                 log_every=250, checkpoint_every=2000, keep_checkpoints=False, memory_fraction=.5, policy='interactive',
-                zero_actions=False, model={})
+                zero_actions=False, keep_weight=0., keep_ramp=1000, model={})
 
 
 def sweep(length, window):
@@ -117,7 +117,7 @@ def latent_loss(forecast, slots, positions, mass):
 def losses(model, pixels, actions, mask_weight, generator=None, initial=None, boundary_weight=0., sharing_weight=0.,
            both_ways=False, state=None, slot_cost_weight=0., latent_weight=0., world=None, world_weight=0.,
            sigreg=None, sigreg_weight=.09, world_rollout=8, position_weight=0., world_detach=False,
-           position_by_spread=False, frozen_slots=False, world_through='all', register_input=False):
+           position_by_spread=False, frozen_slots=False, world_through='all', register_input=False, keep_weight=0.):
     """`state` (P38i): the last window's slots, positions and scales, detached; `actions` (B, T, 2) then holds the one
     before each frame. The terms include `carry`, this window's last slots, positions and scales, detached."""
     grad = torch.is_grad_enabled()
@@ -166,6 +166,11 @@ def losses(model, pixels, actions, mask_weight, generator=None, initial=None, bo
     if slot_cost_weight:                             # P38j
         terms['slot_cost'] = slot_cost(mass)
         loss = loss+slot_cost_weight*terms['slot_cost']
+    if getattr(model.config, 'keep_gate', False):    # P97e: AdaSlot's cost, the slots kept a frame
+        terms['kept'] = model.last_keep.sum(-1).mean()
+        terms['keep_probability'] = model.last_keep_probability.detach().mean()
+        if keep_weight:
+            loss = loss+keep_weight*terms['kept']
     if latent_weight:                                # P39: the world model's loss
         terms['latent'] = latent_loss(out[4], slots, positions, mass)
         loss = loss+latent_weight*terms['latent']
@@ -275,7 +280,8 @@ def train(root, out, seed=0, overrides=None):
                              sigreg=sigreg, sigreg_weight=cfg['sigreg_weight'], world_rollout=cfg['world_rollout'],
                              position_weight=cfg['position_weight'], world_detach=cfg['world_detach'],
                              position_by_spread=cfg['position_by_spread'], frozen_slots=cfg['frozen_slots'],
-                             world_through=cfg['world_through'], register_input=cfg['register_input'])
+                             world_through=cfg['world_through'], register_input=cfg['register_input'],
+                             keep_weight=cfg['keep_weight']*min(1., step/max(1, cfg['keep_ramp'])))
         if cfg['carried']:
             carried = terms['carry']
         optimiser.zero_grad(set_to_none=True)
@@ -295,6 +301,7 @@ def train(root, out, seed=0, overrides=None):
                 latent=round(float(terms['latent'].detach()), 5) if 'latent' in terms else None,
                 **({k: round(float(terms[k].detach()), 5) for k in ('world', 'pred', 'rollout', 'sigreg', 'head', 'position')
                     if k in terms} if 'world' in terms else {}),
+                **({k: round(float(terms[k].detach()), 4) for k in ('kept', 'keep_probability')} if 'kept' in terms else {}),
                 in_use=round(float((mass >= cfg['in_use_px']).float().sum(-1).mean()), 3),
                 largest_px=round(float(mass.max(-1).values.mean()), 2),
                 profile=[round(float(v), 3) for v in model.attention.profile.detach()[::8]],

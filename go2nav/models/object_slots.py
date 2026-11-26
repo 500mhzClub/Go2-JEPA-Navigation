@@ -129,6 +129,12 @@ class SlotConfig:
     background_own: bool = False # P43e: the shift fitted on the background only, each pixel weighted by the nothing's
                                  # share in both frames (layered motion: each layer's motion from its own support), and
                                  # found frame to frame then accumulated (P43c's s-to-t search could not reach far gaps)
+    keep_gate: bool = False      # P97e: AdaSlot's keep-or-drop gate (Fan et al., CVPR 2024): each slot at each frame is
+                                 # kept or dropped by a hard sample of a learned probability from its starting vector
+                                 # (straight-through). A dropped slot's capacity in MESH's plan goes to the others, so
+                                 # kept slots can take its pixels, and its share of the masks goes back by
+                                 # renormalising (`gate_masks`). Its cost is the training's `keep_weight`
+    keep_init: float = 2.        # P97e: the gate's starting logit (a keep probability of 0.88)
     heads: int = 4
     mlp: int = 256               # the carry block's
     size: int = 64
@@ -208,6 +214,14 @@ def bounded(slots, size):
     return slots*(size/slots.square().mean(-1, keepdim=True).add(1e-8).sqrt()) if size else slots
 
 
+def gate_masks(masks, keep, eps=1e-8):
+    """P97e: masks (B, T, 1 + K, N), the nothing's first, with each slot's share times its gate keep (B, T, K) and
+    every pixel renormalised over the nothing and the slots: a dropped slot's share goes back to the others in
+    proportion to theirs. With every gate 1 the masks are unchanged."""
+    gated = torch.cat((masks[:, :, :1], masks[:, :, 1:]*keep[..., None]), 2)
+    return gated/gated.sum(2, keepdim=True).clamp(min=eps)
+
+
 def grid(size, device):
     """Pixel centres (size * size, 2) px, (x, y), row-major."""
     c = torch.arange(size, dtype=torch.float32, device=device)+.5
@@ -244,7 +258,7 @@ class PositionalSlotAttention(nn.Module):
         elif c.assignment != 'softmax':
             raise ValueError(f'unknown assignment {c.assignment}')
 
-    def assign(self, scores, log_a, slots, noise):
+    def assign(self, scores, log_a, slots, noise, keep=None):
         """P38g: the scores (B, 1 + K, N), the nothing's first, to each pixel's shares (B, 1 + K, N) of MESH's plan:
         Sinkhorn between the pixels' masses (log_a (B, N)) and the columns' capacities (the nothing's learned number and
         an MLP of each normalised slot (B, K, D), a softmax scaled to the number of columns), after MESH's entropy
@@ -253,6 +267,10 @@ class PositionalSlotAttention(nn.Module):
         b = scores.shape[0]
         log_b = torch.cat((self.nothing_marginal.expand(b, 1), self.slot_marginals(slots)[..., 0]), 1)
         log_b = log_b.log_softmax(1)+math.log(self.total)
+        if keep is not None:                              # P97e: a dropped slot's capacity goes to the other columns
+            capacity = log_b.exp()
+            capacity = torch.cat((capacity[:, :1], capacity[:, 1:]*keep), 1)
+            log_b = (capacity/capacity.sum(1, keepdim=True)*self.total+1e-6).log()
         s = scores.transpose(1, 2)                                                                   # (B, N, 1 + K)
         shift, v = minimise_entropy(s, log_a, log_b, noise, lr, steps, sinkhorn_steps)
         s = s+shift
@@ -263,7 +281,7 @@ class PositionalSlotAttention(nn.Module):
         """The learned profile at each distance (px), piecewise linear, flat beyond `reach` (`ProfileLookup`)."""
         return ProfileLookup.apply(self.profile, distance, self.reach)
 
-    def forward(self, inputs, slots, positions, centres, iterations, scales=None, noise=None):
+    def forward(self, inputs, slots, positions, centres, iterations, scales=None, noise=None, keep=None):
         """inputs (B, N, D), slots (B, K, D), positions (B, K, 2) px, centres (N, 2) px to slots, positions, attention
         (B, 1 + K, N), the nothing's first (each pixel's sums to 1), each slot's mass (B, K) in pixels, and (P38e) its
         scale (B, K) px: the square root of half its weighted mean squared distance from its position, which the
@@ -283,7 +301,7 @@ class PositionalSlotAttention(nn.Module):
                 distance = distance/scales[..., None]
             logits = torch.einsum('bkd,bnd->bkn', q, keys)*self.scale+self.locality(distance)
             scores = torch.cat((nothing, logits), 1)
-            attention = self.assign(scores, log_a, normed, noise) if self.mesh else scores.softmax(1)
+            attention = self.assign(scores, log_a, normed, noise, keep) if self.mesh else scores.softmax(1)
             own = attention[:, 1:]
             mass = own.sum(-1)
             weights = (own+self.eps)/(mass[..., None]+own.shape[-1]*self.eps)
@@ -366,6 +384,11 @@ class ObjectSlots(nn.Module):
         self.carry = Carry(c)
         if c.masks == 'decoded':
             self.mask_decoder = MaskDecoder(c)
+        if c.keep_gate:                                   # P97e: AdaSlot's gate, an MLP on each slot's vector
+            self.keep = nn.Sequential(nn.Linear(d, d), nn.ReLU(), nn.Linear(d, 1))
+            nn.init.zeros_(self.keep[-1].weight)
+            nn.init.constant_(self.keep[-1].bias, c.keep_init)
+            self.gate_noise = True                        # the logistic noise of a Gumbel sample while training
         self.mu = nn.Parameter(torch.randn(1, 1, d)*.02)
         self.log_sigma = nn.Parameter(torch.zeros(1, 1, d))
         self.features = nn.Sequential(conv(c.channels, w), nn.ReLU(), conv(w, w), nn.ReLU(), conv(w, c.features))
@@ -407,7 +430,7 @@ class ObjectSlots(nn.Module):
                 slots, positions, *rest = state
                 if rest and rest[0] is not None:
                     scales = rest[0]
-            out, forecast = [], []
+            out, forecast, keeps = [], [], []
             track = None
             if c.ego_from_action:                         # P51a: the actions between this window's frames, for move()
                 self.window_between = (actions if state is None else actions[:, 1:]).float()
@@ -433,13 +456,19 @@ class ObjectSlots(nn.Module):
                     shape = (b, c.size*c.size, c.slots+1)
                     noise = (torch.randn(shape, device=pixels.device, generator=generator)*c.mesh_noise
                              if c.mesh_noise else torch.zeros(shape, device=pixels.device))
+                keep = None
+                if c.keep_gate:                           # P97e: kept or dropped this frame, from its starting slots
+                    keep, probability = self.gate(slots, generator)
+                    keeps.append((keep, probability))
                 slots, positions, attention, mass, scales = self.attention(
                     inputs[:, i], slots, positions, centres, c.first_iterations if first else c.iterations, scales,
-                    noise)
+                    noise, keep)
                 out.append((slots, positions, attention, mass))
                 if c.track_ego:
                     track = (feats[:, i].detach(), attention[:, :1].detach().reshape(b, 1, c.size, c.size))
             self.last_scales = None if scales is None else scales.detach()   # for continuing whole episodes
+            if c.keep_gate:
+                self.last_keep, self.last_keep_probability = (torch.stack(z, 1) for z in zip(*keeps))
             if c.track_ego:
                 self.last_track = track
             result = tuple(torch.stack(z, 1) for z in zip(*out))
@@ -450,7 +479,29 @@ class ObjectSlots(nn.Module):
 
     def masks(self, slots, positions, attention):
         """Each slot's mask (B, T, 1 + K, N), the nothing's first: decoded from the slots (B, T, K, D) and positions
-        (B, T, K, 2) (`masks='decoded'`), or the attention itself."""
+        (B, T, K, 2) (`masks='decoded'`), or the attention itself. With `keep_gate` (P97e), gated: `last_keep` (B, T, K)
+        holds the gate (0 or 1, its gradient the probability's while training) and `last_keep_probability`."""
+        masks = self._masks(slots, positions, attention)
+        if not self.config.keep_gate:
+            return masks
+        return gate_masks(masks, self.last_keep)
+
+    def gate(self, slots, generator=None):
+        """P97e: each slot's gate (B, K), 0 or 1, from its vector (B, K, D): while training a hard sample of the learned
+        probability with the logistic noise of a Gumbel sample (from `generator`), the probability's gradient passed
+        straight through; otherwise kept where the probability exceeds a half. Also the probability."""
+        logits = self.keep(slots.float()).squeeze(-1)
+        probability = torch.sigmoid(logits)
+        if not self.training:
+            return (logits > 0).float(), probability
+        noisy = logits
+        if self.gate_noise:
+            u = torch.rand(logits.shape, device=logits.device, generator=generator).clamp(1e-6, 1-1e-6)
+            noisy = logits+u.log()-(-u).log1p()
+        soft = torch.sigmoid(noisy)
+        return (soft > .5).float()+soft-soft.detach(), probability
+
+    def _masks(self, slots, positions, attention):
         if self.config.masks != 'decoded':
             return attention
         with torch.autocast(device_type=slots.device.type, enabled=False):

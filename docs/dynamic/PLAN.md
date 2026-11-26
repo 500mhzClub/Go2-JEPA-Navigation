@@ -6178,6 +6178,76 @@ first-person ruler, found at least 70% and held 8 at least 65%.
 
 **Length:** about 43 minutes of training, then about 6 of scoring.
 
+**In the event** (STATUS P97d): found 26.6% and held 23.0%, so it fails, but it is eight times P97c's. Near obstacles
+split into about four slots, and 70% of far ones have none. The next rung is P97e below, and the moving camera becomes
+P97f.
+
+### P97e. P97d with AdaSlot's keep-or-drop gate (26 November, about 12:50; your choice after P97d)
+
+**Capability tested:** as P97c's and P97d's, with one slot to one first-person obstacle.
+
+**Why** (STATUS P97d): each slot holds a patch of about one size. A near obstacle is split among about four slots,
+and 4–5 idle slots a frame own pixels on static texture. A rigid object moved as four patches is rebuilt as well as
+moved as one, so nothing asks for one slot per object.
+- One mechanism is MESH's plan. Each slot gets a capacity, a share of the pixels, from a small network on its vector,
+  and the plan must fill it. Slots with similar vectors get similar-sized shares, and an idle slot must take pixels
+  somewhere.
+
+**The change** (`keep_gate`, `keep_weight`): AdaSlot's gate (Fan et al., CVPR 2024).
+- At every frame, each slot is kept or dropped by a hard sample of a learned probability from its starting vector.
+  The gradient passes straight through, and the noise is a Gumbel sample's.
+- A dropped slot's capacity in MESH's plan goes to the other columns, so the kept slots can take its pixels.
+- Its share of the masks returns by renormalising (`gate_masks`).
+- The gate starts by keeping (probability 0.88).
+- Each slot kept costs `keep_weight` a frame, reached over the first 1,000 steps (the warm-up).
+- No fixed number of slots, and no labels. The rest is P97d's: striped obstacles, still camera, from scratch, 4,000
+  steps.
+
+**The cost, set from marginal values, not totals (P38j's lesson)** (`diagnosis/p97e_marginal.py`; P97d's slots, 256
+still training windows): the rebuild's rise when each slot is dropped.
+
+| Slot sits on | Median rise | 90% |
+|---|---|---|
+| A near obstacle | 2.2e-4 | 2.7e-3 |
+| A middle one | 3.3e-5 | 5.1e-4 |
+| A far one | 7.6e-6 | 1.1e-4 |
+| Nothing (idle) | about 1e-11 | 2e-6 |
+
+- **`keep_weight` = 3e-6:** above 90% of idle slots' worth, and below the median far-obstacle slot's.
+- So an idle slot pays more than it earns, and a slot on any obstacle mostly earns more.
+- The merging of patches is meant to come through the capacities: a dropped slot's share of the plan goes to the
+  kept ones.
+- A dropped slot keeps its attention, so its gate can return when it is useful again. That is the trap P38j's cost on
+  continuous masses fell into, and this avoids it.
+
+**Before the run:**
+- Unit tests (`tests/unit/test_slot_keep_gate.py`, 5):
+  - `gate_masks` renormalises;
+  - every slot kept is exactly the model without a gate;
+  - every slot dropped leaves only the nothing, in the plan as well;
+  - the cost reaches the gate;
+  - the gate samples while training and is fixed in evaluation.
+  - With the 48 existing slot tests: 53 passed.
+- GPU against CPU with the gate (`p97c_device_check.py`, `EXTRA` and `KEEP`), the gate's noise off: the losses are
+  identical; against float64, GPU 6.9e-4 and the CPU's float32 6.1e-4; 87 tensors, the gate's included. 0.64 s a step.
+
+**P97e bars,** as P97d's: on the still-camera validation set, slots carried, at the first-person ruler, found at
+least 70% and held 8 at least 65%.
+
+**Also read:**
+- slots on each obstacle by distance (`diagnosis/p97_split.py`; P97d: near 3.9, middle 2.7, far 0.45) and the slots on
+  no obstacle (P97d: 5.3 a frame);
+- the slots kept a frame, and the obstacle count;
+- the masks' picture, and the moving camera for reference.
+
+**What it decides:**
+- **Passes:** P97f, the moving camera.
+- **Fewer idle slots but the same split:** the capacity does not carry the merge, and a slot holds a patch for
+  another reason. That would be the third failure in a row, so a step back.
+- **Far obstacles lost:** the cost was too high for them. Read by distance.
+
+**Length:** about 43 minutes of training, then about 7 of scoring.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
