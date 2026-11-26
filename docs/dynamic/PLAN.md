@@ -6506,6 +6506,9 @@ still's 8.01 / 10.37 (19% and 21% below); with the commands zeroed 7.69 at 4 (18
   - **Fails:** the vector part of the loss (128 dimensions of DINOv2-slot content against 2 of position) is the next
     suspect.
 
+**In the event** (STATUS P98c1b): **passes** every bar. Motion error 2.06 / 5.62 / 6.75 px at 1 / 4 / 8 steps (P98c1
+2.64 / 6.52 / 8.19); with the commands zeroed 42% worse at 4 steps. By your choice, P98c2 next on this setting.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

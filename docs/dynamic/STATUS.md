@@ -8556,3 +8556,39 @@ Shares: near 82%, middle 18%; turning windows 86%. The position error (P83b's re
   only object slots (its moving layers left the background out).
 - **The progress ledger:** progress (the P98 path's second rung passes).
 - **What the rule says:** P98c2, the response to the plan. Given the headroom, that choice comes to you.
+
+## P98c1b: every slot weighted alike. The forecast improves at every step and the commands matter more; passes (26 November)
+
+PLAN P98c1b (your choice after P98c1). P98c1 with one change: each slot in use counts alike in the world loss
+(`--set equal_slots=true`), not by its mass. 30,000 steps, 22:35–22:59. GPU against float64 first (median 9.3e-7).
+
+| Bound near and middle obstacles, motion error, px at 1 / 4 / 8 steps | P98c1 | **P98c1b** |
+|---|---|---|
+| Model | 2.64 / 6.52 / 8.19 | **2.06 / 5.62 / 6.75** |
+| Model, commands zeroed | 2.93 / 7.69 / 9.52 | 2.99 / 7.98 / 10.38 |
+| Near | 2.64 / 6.57 / 7.99 | 2.11 / 5.68 / 6.34 |
+| Middle | 2.61 / 6.32 / 9.52 | 1.86 / 5.11 / 8.76 |
+| Middle, commands zeroed | 2.57 / 6.31 / 10.60 | 2.59 / 6.79 / 10.86 |
+| Turning windows | 2.87 / 7.41 / 8.97 | 2.20 / 6.14 / 7.31 |
+| Straight windows | 1.56 / 3.92 / 5.69 | 1.34 / 3.81 / 4.74 |
+| Position error (offset included) | 4.25 / 7.69 / 9.41 | 3.91 / 6.23 / 7.45 |
+| *Holding still* | *3.02 / 8.01 / 10.37* | |
+| *Direct fit (step 1) / slot floor* | *1.63 / 0.76 / 1.31 / 1.60* | |
+
+| Bar | Reading | |
+|---|---|---|
+| Step 1 at most 2.2 px | 2.06 | passes |
+| 4 steps at least 10% below P98c1's 6.52 | 5.62 (14% below) | passes |
+| P98c1's: 4 and 8 steps at least 10% below holding still | 30% and 35% below | passes |
+| P98c1's: commands zeroed at least 10% worse at 4 steps | 7.98 against 5.62 (42% worse) | passes |
+
+- Training: the rollout loss still falling slowly at the end (1.36 over steps 2,500–3,500, 1.28 over the last 1,000).
+
+**Reading:**
+- **Passes.** The mass weighting was holding the forecast back: with the floor, walls and sky no longer taking 84% of
+  the loss, the obstacles' forecast is 22% better at step 1 and 18% at 8 steps.
+- **The commands now carry the middle obstacles too** (zeroing them costs 1.7 px at 4 steps, where P98c1's middle
+  forecast ignored them).
+- **Headroom remains:** step 1 at 2.06 px against the direct fit's 1.63 and the slot floor's 0.76.
+- **The progress ledger:** progress (the best first-person forecast; the P98 path's third rung passes).
+- **What it decides:** P98c2, the response to the plan, on P98c1b's setting.
