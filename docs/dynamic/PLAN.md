@@ -6330,6 +6330,36 @@ target frame. That made four failures, two rungs without progress, and two looph
 - **The stop, set now:** if round 2 fails its bars, the pixel-rebuild route for the first-person view closes, and
   the routes left (feature targets, a scaffold, or rethinking the bridge) come back to you.
 
+### P98. A frozen encoder as the first-person front end (26 November, about 17:30; your choices at the re-evaluation)
+
+**Why** (your re-evaluation, 26 November): finding objects in video is not this project's contribution, and the
+literature has it.
+- VideoSAUR and DINOSAUR rebuild frozen pretrained features; C-JEPA builds on VideoSAUR's slots.
+- P23 here bound 84.9% of walkers in Genesis Go2 frames with VideoSAUR-style slots on frozen DINOv2.
+- From-pixel slots on the 64-px toy were forced by the toy's size, and in first person they met the failure modes
+  that motivated those methods (P97c–P97f).
+- DINOv3 and V-JEPA 2.1 were never tried for objects.
+- The contribution is the object-level world model that predicts responses to the plan and plans with them (C3). Its
+  object front end can be off the shelf.
+
+**The bench: the first-person toy** (your choice). It keeps exact branches, exact labels and fair ceilings. It is
+rendered at each encoder's resolution (`render(..., image, grid)`, byte-identical at 64 px). Genesis stays an outside
+check.
+
+**P98a, the probe** (`diagnosis/p98_encoder_probe.py`; diagnosis, labels for scoring only).
+- **Encoders:** frozen DINOv2 ViT-S/14 and ViT-L/14 at 224 px (16 x 16 tokens), and V-JEPA 2.1 ViT-L at 384 px
+  (24 x 24, single frames), against raw RGB patches. DINOv3 needs your download (gated); it is added when you have it.
+- **Frames:** the first-person corpus's moving-camera episodes, plain and striped.
+- **Readings:** a linear readout of obstacle patches; k-means grouping of each frame's tokens (the share of obstacles
+  more than half visible whose best cluster has IoU 0.5 or more); next-frame correspondence (VideoSAUR's target), by
+  distance.
+- **The pixel baseline's smoke reading:** the linear readout is trivial on this toy (AUROC 1.000 plain, 0.997
+  striped: the obstacles' colour). So the grouping and correspondence readings decide. Pixels group 24% (41% near, 2%
+  far) and correspond 80% (chance 21%).
+- **The rule, set before the run:** the front end is the encoder with the best grouping share, with correspondence at
+  least the pixels'. P98b is VideoSAUR's slots on it (P23's model and trainer), on the first-person toy, scored on P38's
+  bench in its first-person form. P98c is P83b's world model on those slots.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
