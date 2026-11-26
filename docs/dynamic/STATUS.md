@@ -8351,3 +8351,64 @@ hand at about 16:46 under the stop rule:** from step 1,500 no slot was in use.
   - One translation a slot splits near obstacles, in proportion to their nearness.
   - With the camera still, the pixel rebuild hardly needs the slots: a few percent of the image moves. So every
     freedom added to the rebuild (a gate, a zoom) was used to do without them.
+
+## The re-evaluation (26 November, your question): we were rebuilding from pixels what a frozen encoder gives
+
+You asked whether we were reverse-engineering an encoder, and why DINOv2, DINOv3 and V-JEPA 2.1 had not worked.
+**The facts:**
+- **None of them failed.**
+  - DINOv2 with VideoSAUR-style slots (P23, 12 November) bound 84.9% of walkers in Genesis Go2 camera frames (bar
+    90%, untrained 21%).
+  - DINOv3 and V-JEPA 2.1 had never been tried for objects. The 19 November review lists that probe as "offered
+    several times, never run".
+- **The from-pixel slots came from the toy's size.** On 64 x 64 frames a DINO patch spans a whole disc (PLAN, O1).
+  - That worked top-down (87%): small rigid discs on a still background are the easy case.
+  - In first person it met the failure modes that led DINOSAUR and VideoSAUR to rebuild features instead: uniform
+    regions, over-split large objects, camera motion (P97c–P97f).
+- **The end-to-end JEPA's loss of obstacles is a separate problem** (a single latent keeps what the actions predict),
+  and the slots-first split already answers it.
+- **The contribution is the object-level world model with responses to the plan (C3).** Its object front end can be
+  off the shelf.
+
+**Your decisions:**
+- a frozen-encoder probe, then the best encoder with VideoSAUR's slots, then P83b's world model on them;
+- the first-person toy as the bench, rendered at each encoder's resolution: it keeps exact branches and a simpler
+  baseline for the world-modelling work;
+- DINOv3 checked too. Its weights came through timm, ungated, under Meta's DINOv3 licence.
+
+## P98a: frozen encoders on the first-person toy. DINOv2 ViT-S groups obstacles best; every encoder tracks them; far ones are below the patch grid (26 November)
+
+PLAN P98 (`diagnosis/p98_encoder_probe.py`; labels for scoring only). The first-person corpus's moving-camera
+episodes, rendered at each encoder's resolution, plain and striped.
+- Fit: 100 training episodes, every 5th frame. Test: 50 validation episodes. 17:22–17:46 on the R9700.
+- The encoders' GPU features against the CPU's were checked (DINOv3-S: 2e-6 relative).
+
+| Encoder (input, grid) | Linear AUROC | Grouped: plain / striped | Plain, near / middle / far | Next-frame match: plain / striped (chance 21%) |
+|---|---|---|---|---|
+| Raw RGB patches (224, 16 x 16) | 1.000 / 0.997 | 24% / 21% | 41 / 2 / 2 | 80% / 72% |
+| **DINOv2 ViT-S/14** (224, 16 x 16) | 1.000 | **52% / 42%** | **78** / 34 / 0 | 95% / 96% |
+| DINOv2 ViT-L/14 (224, 16 x 16) | 1.000 | 31% / 27% | 45 / 21 / 0 | 95% / 94% |
+| V-JEPA 2.1 ViT-L (384, 24 x 24) | 1.000 | 29% / 24% | 49 / 6 / 0 | 94% / 94% |
+| DINOv3 ViT-S/16 (256, 16 x 16) | 1.000 | 39% / 37% | 54 / 31 / 2 | **98% / 98%** |
+| DINOv3 ViT-L/16 (256, 16 x 16) | 1.000 | 37% / 35% | 57 / 21 / 0 | **98% / 98%** |
+
+"Grouped" is the share of obstacles more than half visible whose best k-means cluster (k = 6) has IoU 0.5 or more.
+"Next-frame match" is the share of an obstacle's patches whose nearest patch in the next frame lies on it.
+
+**Reading:**
+- **On this toy the linear readout decides nothing.** The obstacles' colour gives them away, even in raw pixels.
+- **Every encoder tracks the obstacles from frame to frame** (94–98%, against pixels' 72–80% and chance 21%). That is
+  VideoSAUR's training signal, and it is strong in all of them. DINOv3 is best (98%).
+- **Grouping is where they differ.**
+  - DINOv2 ViT-S is best: 52% plain, 78% of near obstacles. The large models group worse with plain k-means,
+    probably because their features split floor and walls more finely.
+  - DINOv3 ViT-S is second (39%).
+  - k-means with six clusters is a rough stand-in for trained slots, so this ranks the encoders. It does not
+    predict the slots' own score.
+- **Far obstacles fall below the patch grid** (0–2% grouped for every encoder). At these sizes a far obstacle covers
+  one or two patches. P23 met the same limit and upsampled for a finer grid.
+- **Plain obstacles group better than striped ones in feature space** (52% against 42%). The stripes fixed the pixel
+  route's aperture problem; the features do not need them.
+- **By the rule set before the run, the front end is DINOv2 ViT-S:** the best grouping, and correspondence (95%)
+  above the pixels' (80%). It is also P23's encoder, whose slot code exists. DINOv3 ViT-S is the close second, ahead
+  on correspondence and on far obstacles.
