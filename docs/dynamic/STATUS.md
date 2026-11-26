@@ -8448,3 +8448,18 @@ patches outlined):
   - **Too few slots.** Six slots for a floor, walls, sky, specks, bars and 1–3 obstacles. VideoSAUR uses 11 on MOVi.
 - **The progress ledger:** the first failure on the P98 path. P98a's decision rule did not cover this case
   (checkpoints were not benched, so "rising" cannot be read).
+
+**P98a's ranking examined: why DINOv3 ViT-S grouped near obstacles worse** (your question; `diagnosis/p98a_grouping_why.py`,
+CPU, 500 test frames, plain):
+
+| | Grouped (all) | Near grouped | Near: best cluster's recall / precision |
+|---|---|---|---|
+| DINOv2-S, k = 6 / 10 / 16 | 52% / 44% / 44% | 77% / 53% / 40% | 0.77 / 0.85; 0.63 / 0.91; 0.50 / 0.93 |
+| DINOv3-S, k = 6 / 10 / 16 | 34% / 42% / 45% | 49% / 43% / 36% | 0.67 / 0.86; 0.57 / 0.93; 0.46 / 0.96 |
+
+- **The same precision and a lower recall:** DINOv3 splits a near cylinder into parts (its lit centre, shaded edges,
+  top and base); it does not merge it with the background. Its dense features are more local, which is DINOv3's design
+  aim.
+- **With more clusters it catches up overall** (45% against 44% at k = 16), separating middle and far obstacles better.
+- **So P98a's k-means ranking favours smoother features,** which suit a six-way split of large uniform objects. Trained
+  slots can merge parts that move together, and DINOv3 tracks best (98%). It stays the next front end to try.
