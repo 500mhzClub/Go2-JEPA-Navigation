@@ -5938,6 +5938,9 @@ form: one gated layer of 96, the one-step term training its first step, no histo
 - **GPU against CPU** (`diagnosis/p96_device_check.py`, the head moved off its zero start so every path is live): the
   head's gradients match the float64 reference to 3e-6 on the GPU, the CPU's float32 alike, for the term and the main
   losses. A planner-sized rollout agrees to 1.2e-3 px.
+  - The run's own check, at 02:28, drew another random start for the head (its first layers are not seeded). On the
+    term the errors were then up to 7e-4 on the GPU against 3e-4 for the CPU's float32: cancellation in the contrast,
+    on both devices, and within the pass rule (10 times the CPU's). The main losses again agreed to 3e-6.
 - One step of the term at 64 moments x 8 tapes takes 0.31 s and peaks at 0.68 GiB: the rollout is no longer
   differentiated, only the head. The cap is 0.3.
 
