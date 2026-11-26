@@ -58,3 +58,22 @@ def test_the_losses_run_with_finite_gradients():
     loss.backward()
     norm = torch.sqrt(sum((q.grad**2).sum() for q in model.parameters() if q.grad is not None))
     assert torch.isfinite(loss) and torch.isfinite(norm) and float(norm) < 100
+
+
+def test_the_fill_is_p38hs_without_a_zoom_and_never_copies_more_of_the_target_with_one():
+    from go2nav.models.object_slots import uncovered_fill
+    g = torch.Generator().manual_seed(0)
+    cover, plain, m = torch.rand(2, 3, 1, 8, 8, generator=g), torch.rand(2, 3, 1, 8, 8, generator=g), torch.rand(2, 1, 1, 8, 8, generator=g)
+    from_s, from_t = uncovered_fill(cover, cover, m)
+    assert torch.allclose(from_s, cover*(1-m), atol=1e-6) and torch.allclose(from_t, cover*m, atol=1e-6)
+    from_s, from_t = uncovered_fill(cover, plain, m)
+    assert (from_t <= plain*m+1e-7).all() and (from_t <= cover*m+1e-7).all()
+    assert torch.allclose(from_s+from_t, cover, atol=1e-6) and (from_s >= -1e-7).all()
+
+
+def test_the_zoom_is_held_fixed():
+    torch.manual_seed(0)
+    model = ObjectSlots(replace(SMALL, layer_scale=True)).train()
+    pixels = torch.rand(2, 4, 3, 16, 16, generator=torch.Generator().manual_seed(0))*2-1
+    losses(model, pixels, torch.zeros(2, 3, 2), .02, torch.Generator().manual_seed(1), both_ways=True)
+    assert not model.last_zoom.requires_grad

@@ -6313,6 +6313,23 @@ picture, and the moving camera for reference.
 
 **Length:** about 43 minutes of training, then about 7 of scoring.
 
+**In the event** (STATUS P97f): every slot emptied. The zoom opened a leak: shrunken layers let the rebuild copy the
+target frame. That made four failures, two rungs without progress, and two loopholes, so a reassessment with you.
+
+**Round 2 (your choice at the reassessment, about 16:10): the leak closed, so the scale idea is tested.**
+- **The zoom is held fixed:** computed from the masks without a gradient, so the slots cannot steer it.
+- **The target frame fills only what a plain slide would uncover** (`uncovered_fill`): min(1 − W_slide, 1 − W) M_s
+  from frame t, the rest of the cover from frame s.
+  - A shrunken layer can no longer copy more of the target than a slide could.
+  - With no zoom the fill is P38h's exactly.
+- **Tests:** two new ones (the fill is P38h's without a zoom and never copies more of the target with one; the zoom
+  has no gradient). 60 slot tests pass.
+- **GPU against float64:** 8.1e-4 (the CPU's float32 9.9e-4).
+- The run is otherwise P97f's, with the same bars, in `runs/p97f2`. The leak's measure is read at the end, against
+  P97d's.
+- **The stop, set now:** if round 2 fails its bars, the pixel-rebuild route for the first-person view closes, and
+  the routes left (feature targets, a scaffold, or rethinking the bridge) come back to you.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

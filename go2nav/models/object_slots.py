@@ -220,6 +220,16 @@ def bounded(slots, size):
 ZOOM_LIMIT = 2.                                    # P97f: a layer grows or shrinks at most this much from s to t
 
 
+def uncovered_fill(cover, plain_cover, source_m):
+    """P97f round 2: the moving layers' fill where no moved layer lands, as weights on frame s's features and on frame
+    t's own: cover = 1 - W (the zoomed layers), plain_cover = 1 - W for the same layers slid without a zoom, source_m =
+    M_s. Frame t's features fill only what a plain slide would uncover, min(plain_cover, cover) M_s, so a shrunken layer
+    cannot copy the target (P97f's leak); the rest of the cover takes frame s's. With no zoom (plain_cover = cover) this
+    is P38h's fill: cover (1 - M_s) from s and cover M_s from t."""
+    from_t = torch.minimum(plain_cover, cover)*source_m
+    return cover-from_t, from_t
+
+
 def layer_spreads(own, positions, size, eps=1e-6):
     """P97f: each slot's spread (B, T, K) px from its mask own (B, T, K, N) about its position (B, T, K, 2): the square
     root of half its weighted mean squared distance, as slot attention's scales; at least half a pixel."""
@@ -620,9 +630,11 @@ class ObjectSlots(nn.Module):
             f = self.features(pixels.flatten(0, 1).float()).unflatten(0, (b, t))
             shift = positions[:, 1:]-positions[:, :1]                                       # (B, T - 1, K, 2)
             zoom = None
-            if self.config.layer_scale:                   # P97f: each slot's spread at t over its spread at s
-                spread = layer_spreads(masks[:, :, 1:], positions, self.config.size)            # (B, T, K)
-                zoom = (spread[:, 1:]/spread[:, :1]).clamp(1/ZOOM_LIMIT, ZOOM_LIMIT)            # (B, T - 1, K)
+            if self.config.layer_scale:                   # P97f: each slot's spread at t over its spread at s, held
+                with torch.no_grad():                     # fixed (round 2: with its gradient, the slots steered it)
+                    spread = layer_spreads(masks[:, :, 1:], positions, self.config.size)        # (B, T, K)
+                    zoom = (spread[:, 1:]/spread[:, :1]).clamp(1/ZOOM_LIMIT, ZOOM_LIMIT)        # (B, T - 1, K)
+                self.last_zoom = zoom
             ground = None
             if self.config.background_motion:            # P43c: the background's own shift from frame s to each t
                 keep = (1-m).detach() if self.config.background_own else None              # (B, T, 1, H, W)
@@ -654,6 +666,10 @@ class ObjectSlots(nn.Module):
                 layers = torch.cat((source_own*source_f[:, None], source_own), 2)            # (B', K, C + 1, H, W)
                 moved = self.warp(layers, by, zoom_by, anchor)
                 cover = (1-moved[:, :, -1:]).clamp(min=0)
+                if ground_by is None and zoom_by is not None:   # P97f round 2: the target only where a slide uncovers
+                    plain = self.warp(source_own, by)                                       # (B', L, 1, H, W)
+                    from_s, from_t = uncovered_fill(cover, (1-plain).clamp(min=0), source_m[:, None])
+                    return moved[:, :, :-1]+from_s*source_f[:, None]+from_t*target_f
                 if ground_by is None:
                     return moved[:, :, :-1]+cover*((1-source_m[:, None])*source_f[:, None]+source_m[:, None]*target_f)
                 # P43c: frame s's background moved by its shift; frame t's features where nothing of s's lands (what
