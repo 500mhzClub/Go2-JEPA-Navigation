@@ -6419,6 +6419,72 @@ check.
   - **Rises but short:** more slots (11) next, then longer again.
   - **Flat from 5,000:** training is not the limit, and more slots or DINOv3 come back to you.
 
+**In the event** (STATUS P98b round 2): **passes.** Bound 74.7%, held 8 94%.
+- Near obstacles are bound 93%. Middle ones are bound 40%, still rising slowly. Far ones are below the grid (8%).
+- The rise flattened after 10,000 steps (70.8%, 73.1%, 74.7%).
+- By the rule: P98c.
+
+### P98c. P83b's world model on P98b round 2's slots, first person (set out 26 November 22:00, under P98's rule)
+
+**Why:** C3 is an object-level world model that predicts the obstacles' responses to the plan. On the first-person
+toy its slots now come from the frozen encoder (P98b round 2). The world model is P83b's, unchanged where it can be.
+Two things are new in first person:
+- There is no robot slot: the robot is the camera.
+- The action moves every slot in view (turning and walking shift the view), so the action's first effect is the
+  view's shift. P83b's action reaches the obstacles only through its response head and the robot's slot (`action_blind`,
+  `self_flag`), which do not exist here.
+
+**One rung at a time.** P98c1 is the forecast with the action through the predictor (P42's path). The response to the
+plan (paired branches, P67's measure) is P98c2, set out after P98c1's reading. The branches need each tape re-rendered
+and re-encoded.
+
+**P98c1: the forecast in view.**
+- **Cache** (`training.world_cached cache_features`): P98b round 2's slot model, slots carried through the 1,000
+  training and 200 validation feature episodes as the bench carries them (chunks of 10). Saved per frame and slot:
+  - the vector (128);
+  - the position, the decoder mask's centroid in 64-px view units;
+  - the mass, the mask's sum in 64-px pixels (16 a patch);
+  - each patch's slot, for scoring;
+  - the episodes' 3-D body-frame commands (forward, sideways, turn).
+- **World model:** `models.slot_world` with P83b's settings that need no robot slot: slot identity, raw slots, L1,
+  relative steps, position Fourier, step scale, history 12. The action dimension is 3. No `self_flag`, `interaction` or
+  `action_blind`: the action conditions the predictor (AdaLN), so it can move every slot.
+- **Training:** `training.world_cached train` on the cache, P42's schedule, no branches. **30,000 steps,** P83b's
+  length: a step takes 0.05 s here (no branches, 6 slots), so it is about 25 minutes, within the default.
+- **Before the run** (`diagnosis/p98c_device_check.py`, on the validation cache, a fresh model with every weight
+  perturbed, since its zero-initialised outputs pass no gradient back at birth): the loss agrees to 1e-6; against
+  float64 the median gradient error is 8.7e-7 on the GPU, the worst 1.3e-6, the same as the CPU's float32; no tensor
+  fails. 0.63 GiB a step.
+- **The cache checked** (validation): the masses sum to the frame (4,096 px); bound near and middle obstacles 74.3% on
+  every fifth frame (the bench 74.7%).
+- **The bench** (`eval.first_person_forecast`; labels for scoring only):
+  - At moments through the validation episodes, each obstacle bound at the last history frame (the bench's rule:
+    one slot's patches IoU 0.5 or more with its own).
+  - Its slot's forecast at 1, 4 and 8 steps against the obstacle's visible centroid (`obstacle`), where it is still
+    more than half visible.
+  - **The error read is the motion:** the forecast's move from the moment against the obstacle's. A bound slot's
+    position sits a median 2.5 px from the obstacle's visible centroid (it spills onto neighbouring patches; the
+    patches it should hold give 0.07 px). The offset is the same for every forecast, and the move removes it. The
+    position error (P83b's reading) is reported beside.
+  - In 64-px view units, by near and middle, and split into windows with turning and without.
+  - Compared with **holding still** (the slot's last position), **constant velocity** (its last step), and the same
+    model with the **actions zeroed**. A reference beside them: constant velocity on the labels themselves.
+  - **The smoke** (300 steps on the validation cache, to test the bench only): holding still errs 3.0 / 8.0 / 10.4 px at
+    1 / 4 / 8 steps. Constant velocity is far worse at 4 and 8 steps (12.8 / 25.9), on the labels too (11.8 / 25.1):
+    the robot's turn changes from step to step, and 86% of windows turn. So holding still is the baseline that
+    counts.
+- **P98c1 bars,** on near and middle obstacles, the motion error:
+  - At 4 and 8 steps, at least 10% below holding still's and constant velocity's.
+  - With the actions zeroed, at least 10% above the true actions' at 4 steps (the view's shift is learned from the
+    action).
+- **What it decides:**
+  - **Passes:** P98c2, the response to the plan (paired first-person branches, P67's measure), set out with the
+    reading.
+  - **Beats the baselines without using the action:** the action's path is the limit; first the action given to every
+    token's relative steps (P59's `ego_steps` in its first-person form).
+  - **Does not beat constant velocity:** the slot positions' noise (the mask centroids on a 16 x 16 grid) is read
+    first, against the labels' own constant velocity.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

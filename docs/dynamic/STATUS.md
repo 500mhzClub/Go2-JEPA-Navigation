@@ -8463,3 +8463,42 @@ CPU, 500 test frames, plain):
 - **With more clusters it catches up overall** (45% against 44% at k = 16), separating middle and far obstacles better.
 - **So P98a's k-means ranking favours smoother features,** which suit a six-way split of large uniform objects. Trained
   slots can merge parts that move together, and DINOv3 tracks best (98%). It stays the next front end to try.
+
+## P98b round 2: trained for 20,000 steps, slots on frozen DINOv2 features pass both bars. Near obstacles are bound 93%; middle ones 40% (26 November)
+
+PLAN P98b round 2. P98b's run unchanged except its length: 20,000 steps from scratch on P23's schedule (warm-up
+2,000), 19:03–21:39, 0.47 s a step. DINOv2 ViT-S is frozen; only the slot model trains (1.5M parameters). The bench on
+the CPU at snapshots of the checkpoint, and on the final model.
+
+| Validation, slots carried (`eval.feature_slot_bench`) | Null | P98b (4,400) | 5,000 | 10,000 | 15,000 | **20,000** | Bar |
+|---|---|---|---|---|---|---|---|
+| Bound, near and middle | 18.5% | 25.6% | 48.7% | 70.8% | 73.1% | **74.7%** | 70%: **passes** |
+| Held 8, near and middle | 71% | 95% | 96% | 94% | 94% | **94%** | 65%: **passes** |
+| Bound, near (under 15 px) | 28.6% | 38.8% | 71.2% | 91.6% | 92.9% | **93.2%** | |
+| Bound, middle (15–30 px) | 0% | 1.2% | 7.1% | 32.6% | 36.5% | **40.5%** | |
+| Bound, far (30 px or more) | 0% | 0.8% | 0.6% | 3.9% | 7.3% | **8.0%** | (below the grid) |
+| Identity, near and middle | 95% | 99.8% | 99.5% | 99.5% | 99.1% | 99.1% | |
+| Pure | 0.26 | 0.19 | 0.31 | 0.48 | 0.50 | 0.51 | |
+
+Training (validation losses): the feature loss 2.44 at 2,500, 1.69 at 5,000, 1.19 at 10,000, 1.05 at 20,000 (P98b
+ended at 2.17); the similarity loss 4.72 to 4.32. The largest slot holds 45% of the patches (P98b 30%); the slots'
+entropy over patches 0.85 (0.99).
+
+**The picture** (`runs/p97/p98b2_masks.png`, the same four validation episodes as P98b's):
+- A near cylinder has its own slot, its outline close to the obstacle's patches. Two obstacles in one view get two
+  slots.
+- A middle-distance cylinder often has its own slot too, sometimes spilling onto the wall beside it.
+- Far cylinders (one or two patches) sit inside the background.
+- One slot takes most of the floor and walls; the others split the rest of the floor and the sky.
+
+**Reading:**
+- **By the bars set before the run, P98b round 2 passes:** bound 74.7% (bar 70%) and held 8 94% (bar 65%).
+- **Under-training was the cause of P98b's failure,** as the k-means check suggested. Length was the one change.
+- **The pass rests on near obstacles.** Near ones are about two-thirds of the near-and-middle count and are bound 93%.
+  Middle ones are bound 40%, still rising slowly (32.6%, 36.5%, 40.5% at 10k, 15k, 20k). Far ones are below the
+  16 x 16 grid, as P98a found for every encoder.
+- **The gain has flattened** overall (+22 points from 5k to 10k, +4 from 10k to 20k), with the schedule decayed.
+- **The progress ledger:** progress. The best first-person object reading on any route (P97d's pixel slots found
+  26.6% with a still camera and 39.8% with a moving one, on its position-based measure); the P98 path's first rung
+  passes.
+- **What it decides** (PLAN P98b round 2): P98c, P83b's world model on these slots.

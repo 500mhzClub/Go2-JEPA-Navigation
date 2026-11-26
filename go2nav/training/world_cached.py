@@ -105,6 +105,58 @@ def cache(slots_path, root, split, out, policy='interactive', register=False):
     print(f'cached {len(v)} episodes of {v.shape[1]} frames from {slots_path} to {out}', flush=True)
 
 
+FEATURE_CHUNK = 10         # P98c: the feature slots carried in chunks of 10 frames, as `eval.feature_slot_bench` carries them
+
+
+@torch.no_grad()
+def feature_slot_states(model, features, device, size=64):
+    """P98c: an episode's frozen features (T, N, F) through a `models.slots` model, slots carried from frame to frame in
+    chunks: vectors (T, K, D), positions (T, K, 2) as the decoder mask's centroid in `size`-px view units (x, y; the
+    patches row-major on a square grid, each patch's centre), masses (T, K) as the mask's sum in `size`-px pixels, and
+    each patch's slot (T, N)."""
+    n = features.shape[1]
+    grid = int(round(n**.5))
+    cell = size/grid
+    centre = (torch.arange(grid, device=device, dtype=torch.float32)+.5)*cell
+    xy = torch.stack((centre.repeat(grid), centre.repeat_interleave(grid)), -1)                   # (N, 2): x, y
+    slots, parts = None, ([], [], [], [])
+    for s in range(0, len(features), FEATURE_CHUNK):
+        x = torch.as_tensor(np.array(features[s:s+FEATURE_CHUNK]), device=device).float()[None]
+        z, _ = model(x, slots=slots, generator=torch.Generator(device=device).manual_seed(0))
+        _, _, masks = model.decode(z)
+        m = masks[0].float()                                                                     # (chunk, K, N)
+        mass = m.sum(-1)
+        parts[0].append(z[0].float().cpu())
+        parts[1].append((m@xy/mass.clamp(min=1e-6)[..., None]).cpu())
+        parts[2].append((mass*cell**2).cpu())
+        parts[3].append(m.argmax(1).to(torch.int8).cpu())
+        slots = z[:, -1]
+    return tuple(torch.cat(p).numpy() for p in parts)
+
+
+def cache_features(slots_path, features, split, out, corpus=None):
+    """P98c: `cache` for slots on frozen features (`training.slots`'s model on `data.first_person_features`' layout):
+    vectors (E, T, K, D) float16, positions (E, T, K, 2), masses (E, T, K), each patch's slot (E, T, N) int8, and the
+    corpus episodes' commands (E, T - 1, A). The feature episode `epNNNN` of role `lewm_train` or `lewm_val` is the
+    corpus's episode NNNN of split train or val."""
+    from go2nav.eval.feature_slot_bench import load_any
+    device = torch.device('cuda')
+    torch.cuda.set_per_process_memory_fraction(.3)
+    model = load_any(slots_path, device)
+    root = Path(features)
+    index = json.loads((root/'index.json').read_text())
+    corpus = corpus or index['corpus']
+    units = index['units'][dict(train='lewm_train', val='lewm_val')[split]]
+    episodes = [int(u[2:]) for u in units]
+    _, labels, _ = data.load(corpus, 'interactive', split, 't2', mmap=True)
+    parts = [feature_slot_states(model, np.load(root/('lewm_'+split)/f'{u}.npy', mmap_mode='r'), device) for u in units]
+    v, p, m, assign = (np.stack([x[j] for x in parts]) for j in range(4))
+    np.savez(out, vectors=v.astype(np.float16), positions=p.astype(np.float32), masses=m.astype(np.float16),
+             assign=assign, actions=labels['actions'][episodes].astype(np.float32), episodes=np.array(episodes),
+             slots=str(slots_path), data=str(corpus), features=str(features), split=split, policy='interactive')
+    print(f'cached {len(v)} episodes of {v.shape[1]} frames from {slots_path} to {out}', flush=True)
+
+
 @torch.no_grad()
 def cache_branches(slots_path, root, split, out, policy='interactive', batch=25, memory=.08, history=3):
     """P68: the paired branches' slots. History (E, M, 3, K, ...) up to each moment t0 from a frame-by-frame carry
@@ -306,7 +358,7 @@ def train(cache_path, out, overrides=None):
     v, p, m, a = load_cache(cache_path, device, cfg['inputs'])
     pt = load_cache(cache_path, device, cfg['targets'])[1] if cfg['targets'] != cfg['inputs'] else p
     episodes, length = v.shape[:2]
-    config = SlotWorldConfig(**(dict(slot_dim=v.shape[-1], slots=v.shape[2]) | cfg['world']))
+    config = SlotWorldConfig(**(dict(slot_dim=v.shape[-1], slots=v.shape[2], action_dim=a.shape[-1]) | cfg['world']))
     me = None
     if config.self_flag:                             # P63: the robot's own position (proprioception) marks its slot
         _, lab, _ = data.load(cfg['data'], str(np.load(cache_path)['policy']), 'train', 't2', mmap=True)
@@ -491,6 +543,11 @@ def main():
     c.add_argument('--out', required=True)
     c.add_argument('--policy', default='interactive')
     c.add_argument('--register', action='store_true')
+    cf = sub.add_parser('cache_features', help='P98c: slots on frozen features (training.slots), first person')
+    cf.add_argument('--slots', required=True)
+    cf.add_argument('--features', required=True)
+    cf.add_argument('--split', required=True)
+    cf.add_argument('--out', required=True)
     br = sub.add_parser('branches')
     br.add_argument('--slots', required=True)
     br.add_argument('--data', required=True)
@@ -512,6 +569,8 @@ def main():
     args = parser.parse_args()
     if args.command == 'cache':
         cache(args.slots, args.data, args.split, args.out, args.policy, args.register)
+    elif args.command == 'cache_features':
+        cache_features(args.slots, args.features, args.split, args.out)
     elif args.command == 'branches':
         cache_branches(args.slots, args.data, args.split, args.out, policy=args.policy, history=args.history)
     elif args.command == 'train':
