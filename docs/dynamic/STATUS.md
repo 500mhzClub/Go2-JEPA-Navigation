@@ -8135,3 +8135,51 @@ windows, frames 0, 4 and 8, each slot's mask):
   pass it and compact dots on far obstacles fail it.
 - **The progress ledger:** the first failure on the first-person path. The best first-person reading is still
   untrained P43e's (P97b).
+
+## P97d: with striped obstacles the slots hold patches of the obstacles. Found rises eightfold, short of the bar; near obstacles split into about four slots (26 November)
+
+PLAN P97d (your choice after P97c). P97c's run with 8 vertical stripes round every obstacle
+(`reactive_balls_fp_striped`, the same episodes). 11:42–12:24 on the R9700; GPU against float64 first (GPU 7.3e-4, CPU
+float32 7.4e-4).
+
+| Still-camera validation | P97c found / held 8 | **P97d found / held 8** | P97d identity | Bar |
+|---|---|---|---|---|
+| **Carried, first-person ruler (the bar)** | 3.4% / 2.2% | **26.6% / 23.0%** | 48% | 70% / 65%: **fail** |
+| Carried, by ownership (a mask holding a pixel at 0.5 or more) | | 33.7% / 23.5% | 51% | |
+| Fresh windows, first-person ruler | 5.7% / 19% | 30.4% / 38.6% | 64% | |
+| Carried, 1 px | 0.8% / 0% | 7.2% / 6.9% | 28% | |
+| *Moving-camera validation, carried, first-person ruler (no bar)* | *11.0% / 10%* | *39.8% / 17.6%* | *40%* | |
+| *Moving camera, fresh windows* | | *49.6% / 29.2%* | *52%* | |
+
+The obstacle count is right on about 1% of frames, too many on 85% (the 14 px ruler) or 99% (ownership).
+
+**Slots on each obstacle** (carried; in-use slots within its silhouette):
+
+| By distance | Near (under 15 px, about 23–31 px wide) | Middle (about 12 px wide) | Far (about 6 px wide) |
+|---|---|---|---|
+| Still camera: slots on it (two or more / none) | 3.9 (86% / 1%) | 2.7 (50% / 17%) | 0.45 (10% / 70%) |
+| Moving camera | 4.3 (90% / 1%) | 2.5 (48% / 21%) | 0.42 (9% / 72%) |
+
+Besides those, 4–5 in-use slots a frame sit on no obstacle (the floor's specks, the walls' stripes).
+
+**The masks** (`runs/p97/p97d_masks.png`): compact, sharp patches. The rings and the faint blobs are gone. In the
+window with a near cylinder, all 8 slots sit on it, each holding a patch of it. On a far obstacle the slots are dots of
+a few pixels.
+
+**Reading:**
+- **By the bars set before the run, P97d fails** (found 26.6% against 70%, held 23.0% against 65%).
+- **It is the best first-person reading yet, by a wide margin:** found eight times P97c's, and on the moving camera
+  40% carried and 50% on fresh windows, with no training on moving frames.
+- **So the stripes removed the aperture problem.** The slots now take the obstacles' surfaces.
+- **The next limit is measured: each slot holds a patch of about one size.**
+  - That size is about the top-down disc's (the largest mask in training 15–22 px).
+  - So a near obstacle is split among about four slots, and a far one is often held by none.
+  - The moving layers' rebuild charges a slot for spanning two things that move differently. It does not charge
+    several slots for sharing one thing that moves as a whole: a rigid object moved as four patches is rebuilt as
+    well as moved as one.
+  - On the top-down toy every disc was about one patch.
+- **Idle slots now own pixels** on static texture (specks and stripes), so the count reads "too many" almost always.
+- **The progress ledger:**
+  - progress on the first-person line (the best reading, eight times P97c's);
+  - two failures in a row on its bars (P97c, P97d).
+  - The next failure would be the third, which means a step back.
