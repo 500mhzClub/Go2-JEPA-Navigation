@@ -6540,6 +6540,25 @@ whichever is better").**
   - Also the contrast explained over all pairs, and the median contrast error on quiet pairs (under 0.1 px of
     response: the view's shift error alone).
   - References: the slot floor (the bound slot's own observed positions on the tapes) and the view's shift alone.
+- **The reference, P98c1b on the validation branches** (read before the run; it is the model without the term):
+
+  | Steps | Pairs (reacting, quiet) | P98c1b response | P98c1b quiet error | Slot floor response |
+  |---|---|---|---|---|
+  | 1 | 2,140 (572, 1,307) | -3.23 [-4.01, -2.61] | 8.40 px | +0.53 [+0.09, +0.82] |
+  | 4 | 515 (268, 152) | -0.34 [-0.79, -0.04] | 5.18 px | +0.73 [+0.45, +0.92] |
+  | 8 | 328 (196, 76) | -0.63 [-1.54, -0.08] | 9.62 px | +0.70 [+0.45, +0.89] |
+
+  - The reactions are large: median 3.9 / 6.1 / 7.9 px in view.
+  - P98c1b gets the view's shift between two plans wrong by 5–10 px even where nothing reacts: the tapes' commands
+    are outside its data.
+  - Fewer pairs count at 4 and 8 steps, because the obstacle must stay in view on both tapes.
+- **Before the run** (`diagnosis/p98c2_device_check.py`, on the validation branches, a perturbed fresh model):
+  - The term's gradients on the GPU against float64: median 3.8e-6, worst 3.3e-4. The CPU's float32 has the same
+    worst error (3.1e-4); no tensor fails.
+  - 1.7 GiB a step.
+  - About 0.16 s a step on the free GPU, so 30,000 steps take about 80 minutes, over the 45-minute default. The
+    justification is P83b's: the comparison is with P98c1b at the same length, and P79b and P83b showed that 8,000
+    steps under-train the response. Launched 23:24, due about 00:45.
 - **P98c2 bars,** on near and middle obstacles:
   - **Response explained above 0 at 4 steps, with the interval wholly above 0.** The model then predicts the reaction
     better than exact geometry that ignores it.
