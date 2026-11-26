@@ -8412,3 +8412,39 @@ episodes, rendered at each encoder's resolution, plain and striped.
 - **By the rule set before the run, the front end is DINOv2 ViT-S:** the best grouping, and correspondence (95%)
   above the pixels' (80%). It is also P23's encoder, whose slot code exists. DINOv3 ViT-S is the close second, ahead
   on correspondence and on far obstacles.
+
+## P98b: slots on frozen DINOv2 features hold near obstacles sometimes and keep them; most obstacles share a background slot (26 November)
+
+PLAN P98b. P23's slot model (s0's configuration, 6 slots) trained on frozen DINOv2 ViT-S features of the plain
+first-person toy, moving camera, 4,400 steps (17:52–18:27, 0.47 s a step). DINOv2 is not trained; only the slot model
+is (1.5M parameters). GPU against float64 first (median 1.7e-5; no tensor fails).
+
+| Validation, slots carried (`eval.feature_slot_bench`) | Untrained (null) | **P98b** | Bar |
+|---|---|---|---|
+| Bound, near and middle | 18.5% | **25.6%** | 70%: **fail** |
+| Bound, near / middle / far | 28.6% / 0% / 0% | 38.8% / 1.2% / 0.8% | |
+| Held 8 (of those bound), near and middle | 71% | **95%** | 65% |
+| Identity, near and middle | 95% | 99.8% | |
+| Pure (a slot on an obstacle mostly holds it) | 0.26 | 0.19 | |
+
+- Training: the feature loss fell from 2.9 at step 1,000 to 2.17; the similarity loss from 5.0 to 4.63.
+- The largest slot holds 30% of the patches, and the slots' entropy over patches is 0.99.
+
+**The picture** (`runs/p97/p98b_masks.png`, four validation episodes, each patch coloured by its slot, the obstacles'
+patches outlined):
+- The 6 slots carve the image into large regions: two or three over the floor, which they fragment, and the walls and
+  sky.
+- A near cylinder sometimes has its own slot. Middle-distance obstacles almost always sit inside a background slot.
+
+**Reading:**
+- **By the bar set before the run, P98b fails.**
+- **What works:** an obstacle that is bound stays with its slot (held 95%, identity 99.8%). The tracking signal P98a
+  measured carries into the slots.
+- **What does not:** most obstacles never get a slot of their own.
+- **Two causes are plausible, and the data point to the first:**
+  - **Under-training.** On the same features, plain k-means with 6 clusters grouped 78% of near obstacles (P98a); the
+    trained slots bind 39%. The features separate the obstacles, and the slot model has not yet learned to. It had
+    7% of P23's 60,000 steps.
+  - **Too few slots.** Six slots for a floor, walls, sky, specks, bars and 1–3 obstacles. VideoSAUR uses 11 on MOVi.
+- **The progress ledger:** the first failure on the P98 path. P98a's decision rule did not cover this case
+  (checkpoints were not benched, so "rising" cannot be read).
