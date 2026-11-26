@@ -247,6 +247,30 @@ def branch_losses_all(world, b, idx, rollout_steps, kind='l1'):
     return (err*w).sum()/(w.sum()+1e-8)
 
 
+NEW_HEAD_FIELDS = {'horizon_response', 'horizon_hidden', 'horizon_history'}
+
+
+def init_from(world, start):
+    """P95: load a trained world model's weights into `world`, whose configuration must be the same. P96: or the same
+    but for fields that only add a head (`NEW_HEAD_FIELDS`); that head's parameters then keep their fresh start, and
+    nothing else may be missing or left over."""
+    old, new = SlotWorldConfig(**start['config']).to_dict(), world.config.to_dict()
+    differ = {k for k in new if old.get(k) != new[k]}
+    assert differ <= NEW_HEAD_FIELDS, f'init: a different configuration ({sorted(differ)})'
+    missing, unexpected = world.load_state_dict(start['model'], strict=not differ)
+    assert not unexpected and all(k.startswith('horizon_') for k in missing), f'init: {missing} {unexpected}'
+    return sorted(missing)
+
+
+def train_only(world, names):
+    """P95: only the top-level modules named (comma-separated, e.g. 'response' or 'horizon_gates,horizon_out') train."""
+    keep = set(names.split(','))
+    unknown = keep-{name for name, _ in world.named_children()}
+    assert not unknown, f'train_only: no module {sorted(unknown)}'
+    for name, q in world.named_parameters():
+        q.requires_grad_(name.split('.')[0] in keep)
+
+
 def load_cache(path, device, positions='positions'):
     c = np.load(path)
     return (torch.from_numpy(c['vectors'].astype(np.float32)).to(device), torch.from_numpy(c[positions]).to(device),
@@ -289,13 +313,10 @@ def train(cache_path, out, overrides=None):
         agent = torch.from_numpy(lab['agent'].astype(np.float32)).to(device)
         me = self_flag_of(p, m, agent, SELF_PX)                                             # (E, T, K)
     world = SlotWorldModel(config).to(device)
-    if cfg['init']:                                  # P95: start from a trained world model, its configuration the same
-        start = torch.load(cfg['init'], map_location='cpu', weights_only=False)
-        assert SlotWorldConfig(**start['config']).to_dict() == config.to_dict(), 'init: a different configuration'
-        world.load_state_dict(start['model'])
-    if cfg['train_only']:                            # P95: only the parameters under this name train ('response': the head)
-        for name, q in world.named_parameters():
-            q.requires_grad_(name.startswith(cfg['train_only']+'.'))
+    if cfg['init']:                                  # P95: start from a trained world model (P96: plus a new head)
+        init_from(world, torch.load(cfg['init'], map_location='cpu', weights_only=False))
+    if cfg['train_only']:                            # P95: only these modules train ('response': the head; P96: a list)
+        train_only(world, cfg['train_only'])
     params = [q for q in world.parameters() if q.requires_grad]
     optimiser = torch.optim.Adam(params, lr=cfg['lr'])
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimiser, schedule(cfg['warmup'], cfg['steps']))

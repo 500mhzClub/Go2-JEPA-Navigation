@@ -5899,6 +5899,73 @@ P49's slots, the planner unchanged. Only the world model changes, P83b to P95a.
 before, and fewer tasks can't resolve the differences (P84). Unattended; the R9700 otherwise free; cap 0.3 and chunks
 of 4,096, as before.
 
+**In the event** (STATUS P95b): −0.31 steps [−0.73, +0.12] against P83b. Level, so the bar is not met.
+
+### P96. P83b with P94's per-horizon head trained alone at P95's budget (26 November, about 02:30; the iterate rule)
+
+**Capability tested:** the obstacles' responses to the planner's nearby candidates at step 8 of the rollout (the fine
+contrasts' decay).
+
+**Why** (STATUS P94a–P94d, the step back, P95a and P95b):
+- **P94's per-horizon head ended the decay on the fine contrasts.** Its aim there was flat from step 2 to step 8, as the
+  mechanism predicted (STATUS, "taken apart"), but it sat at about +0.2 throughout. On P67's tapes its aim still fell
+  (P94d 0.35 at step 1 to 0.14 at step 8, against P95a's 0.56 to 0.27).
+- **That level is not the head's form.** Fitted directly, P94's form reaches +0.51 at step 1 (one gated layer), and at
+  the counterfactual term's budget +0.47, against +0.18 inside the world model. The rest was "something inside the
+  world model's training, not measured": the P94 runs trained the head from scratch beside a predictor that was itself
+  learning, at 16 moments and one pair of tapes a step.
+- **P95's budget lifts the response at every step,** but P83b's stepped head still decays through the blend fed back
+  (+0.42 at step 1, +0.18 at step 8), and that did not carry into planning (P95b).
+- So the test: P95a's run with the stepped head swapped for the per-horizon one. If the form keeps its aim flat and the
+  budget lifts its level, the fine aim at step 8 rises.
+
+**The change, against P95a:** the obstacles' response comes from a new per-horizon head (`horizon_response`, P94c's
+form: one gated layer of 96, the one-step term training its first step, no history) instead of P83b's stepped head.
+- The rest is P83b's weights, frozen. Its stepped head still gives the robot's own response.
+- The new head starts from zero, so the model starts with no response from the obstacles.
+- `init_from` (new) loads P83b into the model with the new head. It refuses any other difference in configuration.
+  `train_only` now takes a list of modules.
+- **As P95a:** only the head trains; the counterfactual term over all 8 tapes of 64 moments a step; the main losses on;
+  lr 1e-3, 200 steps of warm-up; P90's 8-tape branches; no labels.
+- **Steps: 5,000,** against P95a's 3,500, because this head starts from zero where P95a's started from P83b's trained
+  head. It is sizing, not a second change: one step costs half of P95a's (below).
+- **Run labels:** P96a is this run; P96b the planning test, if it passes.
+
+**Before the run:**
+- Unit tests (`tests/unit/test_world_init_from.py`, 5): the same configuration loads everything; a new horizon head keeps
+  its zero start and the rest loads; any other difference is refused; `train_only` with a list; the head alone gets
+  gradients from the term. The full suite: 449 passed, 5 skipped.
+- **GPU against CPU** (`diagnosis/p96_device_check.py`, the head moved off its zero start so every path is live): the
+  head's gradients match the float64 reference to 3e-6 on the GPU, the CPU's float32 alike, for the term and the main
+  losses. A planner-sized rollout agrees to 1.2e-3 px.
+- One step of the term at 64 moments x 8 tapes takes 0.31 s and peaks at 0.68 GiB: the rollout is no longer
+  differentiated, only the head. The cap is 0.3.
+
+**P96a bars** (against P83b, the starting point, as P95a; P95a beside):
+- **The capability:** the fine aim at step 8 on the slots' held-out planner tapes (`p90_contrast_truth.py`), at least
+  +0.26. P83b reads +0.16, P95a +0.18, the P94 runs +0.18 to +0.19.
+- **The guards, as P95a's:**
+  - P67 explained at 8 steps at least +0.24 (P83b +0.26; P95a +0.33);
+  - the branch tapes explained at 8 steps at least +0.68 (P83b +0.73);
+  - the obstacles' open loop at 8 steps no worse than 0.98 px (P83b 0.93);
+  - false responses at 8 steps no more than 0.19 px RMS.
+- **Also read:** each step's fine aim from 1 to 8; the step-1 aim on all held-out moments (P95a +0.44; P94's form
+  fitted directly +0.51); the same aims on exact positions.
+
+**What it decides:**
+- **Passes:** the per-horizon form holds its response through the rollout once it has the data. Then P96b, M3b's
+  planning test paired against P83b and P95a (about 2.5 hours, justified as before). The bar there: faster than P83b,
+  with the interval below 0.
+- **Fails with the step-1 aim near +0.2,** as the P94 runs: the in-model deficit is not the joint training. It is
+  something the per-horizon head meets inside the rollout (its inputs are the predicted states, not the observed).
+- **Fails with a high step-1 aim but a low step 8:** the per-horizon form decays once it has the data, and P94's
+  flatness came from its low level.
+- **Either failure is the third in a row** (P95a, P95b, P96a). By the iterate rule that is a step back from first
+  principles and the literature, brought to you.
+
+**Length:** about 30 minutes on the GPU (5,000 steps at about 0.35 s, the main losses included), then about 10 minutes
+of scoring. Within the 45-minute default.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

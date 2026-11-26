@@ -7822,3 +7822,46 @@ alone (cap 0.5; the head's gradients against float64 checked first, 6e-6). The f
 - **The progress ledger:** a new best on P67's 8-step measure (+0.33 against P83b's +0.26); the fine-contrast bar not
   met.
 - **Next:** P95 planned the planning test only if this bar passed. Brought to you.
+
+## P95b: planning with P95a. Level with P83b; the better P67 response does not show in planning (26 November)
+
+PLAN P95b (your decision after P95a). M3b's test exactly as P86: 1,000 all-yielding tasks, 48 steps, kinds hidden,
+persistence 6, P49's slots, the planner unchanged. Only the world model changed, from P83b to P95a. 23:43–02:13 on the
+R9700, alone; the planner's GPU rollouts against the CPU on P95a's weights first (within 1.7e-3 px).
+
+| Forecaster | Clean success at 48 | Steps to the goal against `slots_cv`, paired (tasks both clean) | Contacts a task | Not reached / tasks with a contact |
+|---|---|---|---|---|
+| `marginal`, the kind-blind simulator (the fair ceiling; P86) | 98.1% | −1.43 [−1.88, −0.99] (931) | 0 | |
+| **JEPA, P95a** | **95.5%** | **−0.95 [−1.40, −0.50] (913)** | 0.036 | 28 / 18 |
+| JEPA, P83b (P86) | 94.9% | −0.57 [−1.04, −0.10] (909) | 0.028 | 32 / 19 |
+| `slots_cv`, constant velocity on the slots (P86) | 94.7% | | 0.021 | 41 / 14 |
+
+| P95a paired against | Steps to the goal (tasks both clean) | Clean success | Contacts a task |
+|---|---|---|---|
+| **P83b (the bar)** | **−0.31 [−0.73, +0.12]** (922); faster on 43%, slower on 40% | +0.6 [−0.9, +2.1], McNemar 33/27, p = 0.52 | +0.008 [−0.006, +0.023] |
+| `slots_cv` | −0.95 [−1.40, −0.50] (913) | +0.8 [−0.9, +2.6], p = 0.42 | +0.015 [−0.004, +0.035] |
+| `marginal` | +0.49 [+0.05, +0.93] (938) | −2.6 [−4.2, −1.1], p = 0.001 | +0.036 [+0.019, +0.055] |
+
+**Reading:**
+- **By the bar set before the run, P95a fails:** 0.31 steps a task faster than P83b, but the interval reaches +0.12.
+  By PLAN's rule it is level with P83b: P95a's better P67 response does not show in planning at this test's size, as
+  P84 found for P83b over P79b.
+- **Every point estimate moves the right way, none by a margin the test can resolve:**
+  - against `slots_cv`, −0.95 steps (P83b −0.57);
+  - against the fair ceiling, +0.49 steps slower (P83b +0.71);
+  - fewer timeouts (28 against 32) and clean success +0.6 points.
+  - On these readings P95a recovers about two thirds of the fair headroom (P83b 40%). But they come from different sets
+    of tasks, so this is not a test.
+- **Contacts rise a little:** 0.036 a task against P83b's 0.028, not significant. Against `slots_cv` it is +71%, with
+  the interval just reaching 0.
+- **The capability bar predicted this:** P95a's fine aim at step 8 barely moved (+0.18 against +0.16) and failed its
+  bar; P67's 8-step reading rose (+0.33 against +0.26) and did not carry into planning. It is one case, but it
+  supports keeping the fine aim at step 8 as the capability bar for planning.
+- **The test's size:** between two JEPA models the paired interval is about ±0.43 steps, so a real −0.3 would need
+  about twice the tasks to show. Adding tasks after seeing this result would be optional stopping, so it is not
+  proposed.
+- **The progress ledger:** the best planning result is still P86's (P83b passes M3b); the best P67 response is P95a's.
+  One rung without progress, after P95a's progress on P67. Two failures in a row on the bars (P95a, P95b).
+- **Next, by the iterate rule:** P96 (PLAN). It puts together the two things that have worked:
+  - P94's per-horizon head ended the decay over the rollout, at a low level;
+  - P95's budget lifted the response.
