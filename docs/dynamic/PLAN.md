@@ -7315,6 +7315,35 @@ pass. By the table: a reassessment with you.
   | The quiet pairs pass, the response fails | The view's shift is fixed and the reactions are now the limit: the response's own path (the iterate rule) |
   | The quiet pairs fail | The open-loop head does not hold the view's shift either: back to you |
 
+### Overnight, 27–28 November (your authorisation, 21:25)
+
+**What you said:** "Ensure you have enough approved to run overnight. Use your recommendation, stick to prior rules
+other than that."
+
+**So:**
+- At every point that would come to you (a step back, a reassessment, a table's "back to you"), I take my recommended
+  option, write the reasoning here first, and go on.
+- **Every other rule holds:**
+  - one change a rung, two seeds, runs of 45 minutes or less (longer only with a reason here);
+  - GPU against float64 and a smoke run before each launch, and rocm-smi before it;
+  - at most two GPU processes, training never shared when the length matters;
+  - the stop rule and no patch loops;
+  - the iterate rule (three failures in a row: first principles and the literature), and the progress ledger (two
+    rungs without progress: a reassessment, now mine);
+  - labels only to score;
+  - the fully-learned rule: no built geometry, so the ground-frame bridge stays out;
+  - snapshots and logs every run;
+  - STATUS, PLAN, memory and the status page after each result, and commits, with no pushing.
+
+**My recommendation at each of P106's outcomes, written before its result:**
+
+| P106 reading | Next |
+|---|---|
+| All pass | Two checks before the planning test, each without training. (1) The ablation in P89c's form: each obstacle's predicted response replaced by its mean over the tapes, so the response's share of the bench is measured. (2) The bench on P99's held-out first-person episodes, if they exist (otherwise built). Then the first-person planning test, set out here for the morning |
+| The quiet pairs pass, the response fails | P107: the paired term at P95's budget (64 moments a step, every tape about the tapes' mean). P95 found the response data-starved on the top-down toy |
+| The quiet pairs improve on P104 (under 4.3 px) but fail | The open-loop head under-trained, or short of inputs: P107 tests which by the snapshots and a direct fit of the head's form (no training first) |
+| No better than P104 | The open-loop head does not hold the view's shift either. With B ruled out, my recommendation is C, re-scope: record first-person forecasting as shown, and leave the first-person response to the Go2 stage. I would use the night for the paper's write-up of what is shown and stop GPU work |
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
