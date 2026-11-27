@@ -77,6 +77,9 @@ class SlotWorldConfig:
                                     # in and out (zero-initialised: it starts holding still) and its own L1 term, so each
                                     # slot can read the view's shift at its place from the whole frame
     scene_dim: int = 384
+    rollout_detach: bool = False    # P103b: in training's rollout, each fed-back prediction carries no gradient (the
+                                    # pushforward trick, Brandstetter et al. 2022): every step still learns from the
+                                    # model's own inputs, but a late, uncertain step cannot teach the early ones to hedge
     interaction: bool = False     # P71: an explicit response head. Each non-robot slot's position step gains
                                   # h(geometry, action) - h(geometry, 0), from its position and velocity relative to the
                                   # robot's slot (by `self_flag`), its own last two steps and the robot's action: the action
@@ -494,10 +497,10 @@ def predict_state(world, states, actions, extra=None, flag=None, horizon_first=F
     return (states+step, scene_next) if joint else states+step
 
 
-def rollout_state(world, states, actions, steps, flag=None, scene=None, return_scene=False):
+def rollout_state(world, states, actions, steps, flag=None, scene=None, return_scene=False, detach=False):
     """The history's raw states (B, N, K, D + 2) and N - 1 + steps actions to the next `steps` states, each fed back.
     With `scene_tokens` (P102) the history's scene (B, N, S, F) is rolled out beside them and fed back too; it is
-    returned as well with `return_scene`."""
+    returned as well with `return_scene`. `detach` (P103b): the fed-back predictions carry no gradient."""
     n = world.config.history
     joint = world.config.scene_tokens
     sequence, predicted, view, seen = states, [], scene, []
@@ -510,7 +513,9 @@ def rollout_state(world, states, actions, steps, flag=None, scene=None, return_s
         else:
             nxt = predict_state(world, sequence[:, -n:], actions[:, k:k+n], flag=flag)[:, -1:]
         predicted.append(nxt)
-        sequence = torch.cat((sequence, nxt), dim=1)
+        sequence = torch.cat((sequence, nxt.detach() if detach else nxt), dim=1)
+        if joint and detach:
+            view = torch.cat((view[:, :-1], view[:, -1:].detach()), dim=1)
     rolled = torch.cat(predicted, dim=1)
     if joint and return_scene:
         return rolled, torch.cat(seen, dim=1)
@@ -552,7 +557,7 @@ def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag
     pred = predict_state(world, s[:, :n], actions[:, :n], flag=flag, horizon_first=True)   # P94c: no-op unless horizon_response
     terms = dict(pred=error(pred, target[:, 1:n+1], w[:, 1:n+1]))
     if rollout_steps:
-        rolled = rollout_state(world, s[:, :n], actions, rollout_steps, flag=flag)
+        rolled = rollout_state(world, s[:, :n], actions, rollout_steps, flag=flag, detach=world.config.rollout_detach)
         terms['rollout'] = error(rolled, target[:, n:n+rollout_steps], w[:, n:n+rollout_steps])
     else:                                                # P103: teacher-forced one step only, the rollout term off
         terms['rollout'] = torch.zeros_like(terms['pred'])

@@ -7128,6 +7128,41 @@ On the plans' first step the first part is most of the 9.3 px. Every first-perso
   | Fails, but the predicted move reaches at least half the truth (4.65 px) on both seeds | The rollout term is part of it. B (the per-slot head) with the rollout off |
   | Fails, with the predicted move near P99a's | Not the rollout term: B, the per-slot head (the iterate rule) |
 
+**In the event** (STATUS, P103a): **it passes on both seeds.**
+- The tapes' first step is 2.14 / 2.21 px (P99a 5.10, the direct fit 3.09).
+- The obstacles' predicted move is 6.1–6.4 px against 9.3 (P99a's about 3).
+- The commands are used heavily.
+- As expected, rolled out on its own predictions it drifts: at 8 steps it is worse than holding still (10.7–11.5
+  against 10.19).
+
+By the table: a rollout term that does not shrink the moves.
+
+### P103b. P99a with the rollout's fed-back steps carrying no gradient (27 November, 16:42; P103a's table)
+
+- **One change from P99a:** the 8-step rollout term stays.
+  - Each prediction fed back into the next step is detached: the pushforward trick (Brandstetter, Worrall and Welling,
+    2022, for neural PDE solvers).
+  - Every rollout step still learns from the model's own inputs, so drift is still trained against. But step 8's
+    uncertainty cannot reach step 1 through the chain, and that chain is what taught P99a to hedge (P103a).
+- **Built:** `rollout_detach` in the slot world model's config. The rolled-out values are unchanged, and only the
+  gradient is cut (one new test). GPU against float64: median 2.6e-7, no tensor fails.
+- **Length:** 0.047 s a step. 30,000 steps as P99a, about 23 minutes a seed. Snapshots every 2,500 steps give the
+  shorter lengths free (P103a's validation plateaued by about 12,000).
+- **Bars, both seeds:**
+  - the tapes' first step at most 3.09 px (P103a's gain kept);
+  - **the forecast at 8 steps at least 10% below holding still** (at most 9.17 px; P99a 9.03, P103a 10.7–11.5),
+    which is the rollout's purpose.
+
+  Reported beside them: the predicted move, the forecast at 1 and 4 steps, commands zeroed, the quiet-pair error at 4
+  steps (P99's 2.59) and the response.
+- **What it decides:**
+
+  | Reading | Next |
+  |---|---|
+  | Both pass | The first-person slot world model's recipe candidate. Next: the response to the plan, P68's paired term on it (P98c2's recipe and bar) |
+  | The first step passes, 8 steps fails | The detached rollout does not stop the drift: the recommended fix (the iterate rule) |
+  | The first step fails | Even the detached rollout teaches short moves: the rollout term at a lower weight (the iterate rule) |
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

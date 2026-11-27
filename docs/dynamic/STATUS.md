@@ -8947,3 +8947,27 @@ gone: the reason for the new logging rule (PLAN, "Compute and order").
 - By PLAN P102a's table (the obstacles' predicted first step under half their true move): a step back, to you. It's
   also the third failure in a row since the last step back (P100a, P101a, P102a). So first principles and the
   literature (PLAN, "The step back after P102a").
+
+## P103a: P99a with the rollout term off. Passes: the tapes' first step 2.14 / 2.21 px, beating even the direct fit (27 November)
+
+PLAN P103a (your choice A at the step back). Teacher-forced one step only; 30,000 steps a seed, 16:32–16:39.
+
+| Reading (P99's obstacles and tapes) | P103a seed 0 / 1 | P99a | Direct fit | Bar |
+|---|---|---|---|---|
+| **Tapes' first step, median px** | **2.14 / 2.21** | 5.10 | 3.09 | at most 3.09: **passes** |
+| Hard turn with a full step (34%) | 3.19 / 3.06 | 8.95 | 4.20 | — |
+| **Its predicted size (truth 9.30)** | **6.39 / 6.13** | about 3.0 | — | — |
+| Forecast at 1 / 4 / 8 steps (holding still 2.82 / 8.06 / 10.19) | 1.39 / 5.55 / **11.53**; 1.34 / 5.42 / **10.67** | 2.10 / 6.95 / 9.03 | — | — |
+| Commands zeroed, 1 / 4 steps | 80% / 42% worse; 83% / 44% worse | 12% worse at 4 | — | — |
+| Quiet-pair error, 1 / 4 steps | 2.52 / 5.21; 2.51 / 5.20 | 7.03 at 4 | — | P99's 2.59 at 4 (not P103a's bar) |
+| Response to the plan explained, 1 / 4 / 8 steps (the contrast between plans) | −0.03 / −2.59 / −1.32 (+0.94 / +0.43 / −0.36) | — | — | — |
+
+- **The rollout term was the main cause of the short moves.**
+  - Without it, the obstacles' predicted first move is two thirds of the truth, not a third.
+  - The tapes' first step is the best yet, below even the direct fit.
+  - The commands are used heavily: zeroed, the forecast is 80% worse at one step.
+- **The cost is what was expected.** Rolled out on its own predictions, it drifts. At 8 steps it is worse than holding
+  still (10.7–11.5 against 10.19), and the response and the contrast between plans fade after the first step.
+- **Validation** (the new logging, 256 fixed windows): the teacher-forced loss plateaus by about 12,000 steps (0.564–0.570)
+  and stays flat to 30,000, while the training loss keeps falling (0.42–0.47). Snapshots every 2,500 steps are kept.
+- By PLAN P103a's table: passes on both seeds. Next, a rollout term that does not shrink the moves.

@@ -100,3 +100,22 @@ def test_rollout_off_trains_the_teacher_forced_term_alone():
     assert torch.allclose(off['pred'], on['pred'])
     off['world'].backward()
     assert world.state_in.weight.grad.abs().max() > 0
+
+
+def test_rollout_detach_cuts_the_gradient_between_steps_only():
+    """P103b: with `rollout_detach` the rolled-out values are unchanged, but step k's loss sends no gradient through
+    the predictions fed back before it: only into its own step."""
+    torch.manual_seed(0)
+    on, off = opened(model(scene=0, rollout_detach=True)), opened(model(scene=0))
+    off.load_state_dict(on.state_dict())
+    states, _, _ = inputs()
+    acts = torch.randn(2, 2+4, 3)
+    a = rollout_state(on, states, acts, 4, detach=True)
+    b = rollout_state(off, states, acts, 4)
+    assert torch.allclose(a, b)
+    probe = states.clone().requires_grad_(True)              # the history: step 4 still depends on it directly
+    rollout_state(on, probe, acts, 4, detach=True)[:, -1].sum().backward()
+    direct = probe.grad.clone()
+    probe.grad = None
+    rollout_state(off, probe, acts, 4)[:, -1].sum().backward()
+    assert not torch.allclose(direct, probe.grad)             # without detach, gradient also flows through steps 1-3
