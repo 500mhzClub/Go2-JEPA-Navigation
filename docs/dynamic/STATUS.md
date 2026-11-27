@@ -8971,3 +8971,31 @@ PLAN P103a (your choice A at the step back). Teacher-forced one step only; 30,00
 - **Validation** (the new logging, 256 fixed windows): the teacher-forced loss plateaus by about 12,000 steps (0.564–0.570)
   and stays flat to 30,000, while the training loss keeps falling (0.42–0.47). Snapshots every 2,500 steps are kept.
 - By PLAN P103a's table: passes on both seeds. Next, a rollout term that does not shrink the moves.
+
+## P103b: P99a with the rollout's fed-back steps detached. Passes both bars: the first step kept, and the best forecast yet (27 November)
+
+PLAN P103b (P103a's table). The 8-step rollout term stays, with each fed-back prediction detached (the pushforward
+trick). 30,000 steps a seed, 16:42–17:29.
+
+| Reading (P99's obstacles and tapes) | P103b seed 0 / 1 | P103a (rollout off) | P99a | Bar |
+|---|---|---|---|---|
+| **Tapes' first step, median px** | **2.59 / 2.54** | 2.14 / 2.21 | 5.10 | at most 3.09: **passes** |
+| Hard turn with a full step | 3.44 / 3.43 | 3.19 / 3.06 | 8.95 | — |
+| Its predicted size (truth 9.30) | 5.78 / 5.94 | 6.39 / 6.13 | about 3.0 | — |
+| **Forecast at 1 / 4 / 8 steps** (holding still 2.82 / 8.06 / 10.19) | 1.60 / 4.37 / **6.60**; 1.65 / 4.07 / **6.53** | 1.39 / 5.55 / 11.53; 1.34 / 5.42 / 10.67 | 2.10 / 6.95 / 9.03 | 8 steps at most 9.17: **passes** |
+| Commands zeroed, 4 steps | 82% / 91% worse | 42% / 44% worse | 12% worse | — |
+| Quiet-pair error at 4 steps | 5.59 / 4.65 | 5.21 / 5.20 | 7.03 | P99's 2.59 (not P103b's bar) |
+| Contrast between plans explained at 1 / 4 / 8 steps | +0.88 / +0.63 / +0.33; +0.90 / +0.67 / +0.35 | +0.94 / +0.43 / −0.36 | — | — |
+| Response to the plan at 4 steps | −0.89 [−1.69, −0.40]; −0.70 [−1.34, −0.27] | −2.59; −2.55 | — | P98c2's, above 0 (next rung) |
+| Validation, teacher-forced / 8-step rollout (256 fixed windows) | 0.579 / 1.23; 0.575 / 1.22 | 0.566 / 1.29; 0.569 / 1.31 | — | — |
+
+- **Both bars pass on both seeds, and the seeds agree.**
+- **The best first-person forecast yet at every horizon.** At 4 steps it is 46–50% below holding still (P99a 14%).
+- It keeps most of P103a's first step (2.5–2.6 against 2.1–2.2 px), and the rollout no longer drifts.
+- The commands carry it: zeroed, the forecast is 82–91% worse at 4 steps.
+- The contrast between plans holds better over the rollout than in P103a.
+- **Not yet shown:** the response to the plan (explained below 0 at 4 steps), and P99's quiet-pair bar (4.7–5.6
+  against 2.59). Neither model has trained on paired plans.
+- The validation loss plateaus by about 9,000 steps. Snapshots are kept every 2,500 steps.
+- By PLAN P103b's table: **the first-person slot world model's recipe candidate.** Next, the response to the plan
+  (P68's paired term, P98c2's bar).

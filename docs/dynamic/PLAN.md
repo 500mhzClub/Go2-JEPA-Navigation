@@ -7163,6 +7163,42 @@ By the table: a rollout term that does not shrink the moves.
   | The first step passes, 8 steps fails | The detached rollout does not stop the drift: the recommended fix (the iterate rule) |
   | The first step fails | Even the detached rollout teaches short moves: the rollout term at a lower weight (the iterate rule) |
 
+**In the event** (STATUS, P103b): **both bars pass on both seeds.**
+- The tapes' first step is 2.59 / 2.54 px.
+- The forecast is 1.6 / 4.1–4.4 / 6.5–6.6 px at 1 / 4 / 8 steps: the best first-person forecast at every horizon,
+  46–50% below holding still at 4 steps.
+- The commands carry it (zeroed, 82–91% worse).
+
+It is the first-person slot world model's recipe candidate. Not yet shown: the response to the plan (−0.7 to −0.9 at
+4 steps), and P99's quiet-pair bar (4.7–5.6 against 2.59). Next by the table: the paired term.
+
+### P104. The response to the plan: P103b with P68's paired term (27 November, 17:35; P103b's table)
+
+- **One change from P103b:** P68's term on paired branches, as P98c2 added it to P98c1b.
+  - From one moment's history the model rolls out two of the moment's four tapes.
+  - The difference between its two forecasts is trained towards the difference the slots saw, by L1 over that
+    difference's spread (weight 1).
+  - **Its rollouts are detached as P103b's** (`rollout_detach` now also reaches the paired term), so the term cannot
+    bring back the chain that taught hedging.
+- **The training branches** (`cache/p99_train_branches.npz`, building from 17:32, about 10 minutes):
+  - the coverage corpus's 1,000 training episodes, 3 moments each, 4 tapes of 16 commands;
+  - rendered, encoded by the frozen DINOv2 and carried by P98b round 2's slots, with no labels.
+  - The validation branches (`p99_val_branches`) are the bench's, unchanged. P99's plan had the p99s slots here; they
+    stay P98b round 2's, so this is one change.
+- **Bars, both seeds:**
+  - **P98c2's:** the response to the plan explained above 0 at 4 steps, with its interval above 0 (P103b −0.7 to −0.9);
+  - **kept from P103b:** the tapes' first step at most 3.09 px, and the forecast at 8 steps at most 9.17.
+
+  Reported beside them: the quiet-pair error (P99's 2.59), the contrast between plans and the response at 1 and 8
+  steps.
+- **What it decides:**
+
+  | Reading | Next |
+  |---|---|
+  | All pass on both seeds | C3 shown in first person on learned slots: the planning test in first person, set out for you |
+  | The response passes, a kept bar fails | The term's weight (the iterate rule) |
+  | The response fails | The response's own path. As on the top-down toy (P71b), the interaction head is the next rung |
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

@@ -357,7 +357,7 @@ def branch_losses(world, b, idx, tapes, rollout_steps, kind='l1'):
     flag = b['me'][e, m] if 'me' in b else None      # P68c: the slot on the robot's own known position
     for t in (ta, tb):
         acts = torch.cat((f('hist_actions', e, m), f('branch_actions', e, m, t)[:, :rollout_steps]), 1)
-        rolled.append(rollout_state(world, hist, acts, rollout_steps, flag))
+        rolled.append(rollout_state(world, hist, acts, rollout_steps, flag, detach=world.config.rollout_detach))   # P104
         observed.append(slot_state(world, f('branch_vectors', e, m, t)[:, :rollout_steps],
                                    f('branch_positions', e, m, t)[:, :rollout_steps]))
         weight.append(f('branch_masses', e, m, t)[:, :rollout_steps])
@@ -389,7 +389,8 @@ def branch_losses_all(world, b, idx, rollout_steps, kind='l1'):
     n, t = hist.shape[0], b['branch_actions'].shape[2]
     acts = torch.cat((f('hist_actions', e, m)[:, None].expand(-1, t, -1, -1), f('branch_actions', e, m)[:, :, :rollout_steps]), 2)
     flag = b['me'][e, m].repeat_interleave(t, 0) if 'me' in b else None
-    rolled = rollout_state(world, hist.repeat_interleave(t, 0), acts.flatten(0, 1), rollout_steps, flag).unflatten(0, (n, t))
+    rolled = rollout_state(world, hist.repeat_interleave(t, 0), acts.flatten(0, 1), rollout_steps, flag,
+                           detach=world.config.rollout_detach).unflatten(0, (n, t))
     observed = slot_state(world, f('branch_vectors', e, m)[:, :, :rollout_steps], f('branch_positions', e, m)[:, :, :rollout_steps])
     q, r = rolled-rolled.mean(1, keepdim=True), (observed-observed.mean(1, keepdim=True)).detach()
     w = f('branch_masses', e, m)[:, :, :rollout_steps].min(1).values.detach()[:, None].expand(-1, t, -1, -1)  # (B, T, S, K)
