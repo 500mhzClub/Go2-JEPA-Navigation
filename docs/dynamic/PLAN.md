@@ -6889,6 +6889,30 @@ exist.
   | Fails, and zeroing the commands changes little | The scene stream ignores the action: inverse dynamics on its predicted grid (the Go2 fix) |
   | Fails, and the commands are used | The patch predictor's form: a step back, to you |
 
+**Your approval (about 11:15). Built and checked before the run** (`models.patch_world`, `training.patch_world`,
+`eval.patch_view_shift`; 6 new tests):
+- **Caches** (`cache/p100_{train,val}.npz`): 1,000 and 200 episodes, 64 tokens of 384 features, standardised by the
+  training split.
+- **The matching, changed before anything trained.** The single best-matching token failed the floor: 5.8 px at 1
+  frame on training episodes, worse than holding still (the obstacles move 2.9 px).
+  - The match lands on the right obstacle (98% one frame on).
+  - But a near cylinder covers many tokens, and the best one wanders across it from frame to frame
+    (`diagnosis/p100a_matching.py`).
+  - The locator is now the obstacle's region: the connected tokens whose similarity with its descriptor is at least
+    0.4, chosen on training episodes from 0.2–0.5. Its similarity-weighted centre is the place
+    (`diagnosis/p100a_region.py`).
+- **The floor, on validation (1,302 obstacles):** 0.96 / 1.27 / 1.49 px at 1 / 4 / 8 frames. **It passes the 1.5 px
+  check**, so the grid stays 8 x 8; 16 x 16 would give 0.56 / 0.81 / 0.92 on training. P99's slot floor was 0.76 /
+  1.31 / 1.60.
+- **GPU against float64** (`diagnosis/p100_device_check.py`): median 1.3e-5, the worst 4.8e-5 against the CPU's
+  float32 3.4e-5. No tensor fails.
+- **Timing:** 0.118 s a step at batch 16, 2.1 GiB at the peak, plus the 4.9 GB training cache on the GPU.
+- **Length: 18,000 steps a seed,** about 35 minutes, plus 1 minute of benches. That's within the 45-minute rule.
+  P99a had 30,000 steps at 0.05 s.
+- **The smoke** (300 steps on the validation cache) runs the whole bench in 17 s, on P99's samples (1,245 tapes'
+  first steps; 1,544 / 403 / 275 pairs).
+- **Seeds 0 and 1,** one after the other (`runs/p100a0`, `runs/p100a1`).
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

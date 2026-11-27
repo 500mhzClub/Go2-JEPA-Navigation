@@ -8828,3 +8828,27 @@ already shows the action more than the true steps do).
   - the seeds differ by 2.35 px on the tapes, more than any rung-to-rung gain since P98c1.
 - Single runs at this setting are not readable, and the larger batch at lr 3e-4 can diverge.
 - The cause measured before (the region slots, PLAN and STATUS above) stands.
+
+## P100a's checks before the run: the scene stream's matching floor (27 November)
+
+PLAN P100a (your approval). The scene stream is built (`models.patch_world`, `training.patch_world`,
+`eval.patch_view_shift`; 6 new tests). The caches pool the coverage corpus's DINOv2 features to 8 x 8.
+
+**The matching floor** (finding each obstacle in the TRUE patch features one, four and eight frames on; motion error,
+px; P99's obstacles):
+
+| Locator | Training (1,500–2,000 obstacles) | Validation (1,302) |
+|---|---|---|
+| The best-matching token, softmax over its neighbours | 5.80 / 9.89 / 12.10 | — |
+| The matching region (connected tokens at similarity 0.4 or more), 8 x 8 | 0.95 / 1.28 / 1.42 | **0.96 / 1.27 / 1.49** |
+| The same at 16 x 16 | 0.56 / 0.81 / 0.92 | — |
+| P99's slot floor (the bound slot's own observed move) | — | 0.76 / 1.31 / 1.60 |
+| The obstacles' own move (holding still) | 2.92 / 7.58 / 10.31 | 2.82 / 8.06 / 10.19 |
+
+- The best token lands on the right obstacle 98% of the time one frame on. But a near cylinder covers many tokens, and
+  the best one wanders across it.
+- The region's centre is as stable as a slot.
+- The 1.5 px check passes at 8 x 8.
+
+GPU against float64: median 1.3e-5, no tensor fails. 0.118 s a step. Seeds 0 and 1 run from 11:38, 18,000 steps
+each.
