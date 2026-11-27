@@ -9095,3 +9095,26 @@ PLAN P106 (your choice A). 18,000 steps a seed, 21:04–22:26.
   the chain through its outputs.
 - So P106 did not test open-loop prediction cleanly.
 - Three failures in a row (P104, P105, P106): the iterate rule's step back (PLAN).
+
+## P107: P106 with the head's chain cut. Fails the stop: the quiet-pair error 6.2 / 6.7 px. First-person work re-scoped (27 November)
+
+PLAN P107 (the step back after P106). 18,000 steps a seed, 22:29–23:51.
+
+| Reading | P107 seed 0 / 1 | P106 | P104 | Bar or stop |
+|---|---|---|---|---|
+| **Quiet-pair error, 4 steps** | **6.23 / 6.72** | 7.63 / 7.70 | 4.31 / 4.53 | **the stop: below 4.3 on both seeds; not met** |
+| Response to the plan, 4 steps | −1.35; −1.45 | −1.67; −1.55 | −0.39; −0.26 | above 0 |
+| Tapes' first step | 3.03 / 3.14 | 6.86 / 6.68 | 2.30 / 2.26 | at most 3.09 |
+| Its predicted size (truth 9.30) | 5.44 / 5.30 | 3.20 / 3.41 | 6.05 / 6.83 | — |
+| Forecast at 1 / 4 / 8 steps | 2.14 / 6.88 / 8.70; 2.06 / 6.65 / 8.99 | 2.56 / 7.42 / 8.89 | 1.64 / 4.44 / 6.68 | 8 steps at most 9.17 |
+
+- **Cutting the chain fixed what it was meant to fix.** The first step is back to 3.0–3.1 px (P106 6.7–6.9), with moves
+  at 5.3–5.4 px.
+- **But predicting positions straight from the plan forecasts worse over horizons than P104's stepped rollout:** 6.7–6.9
+  px at 4 steps against 4.1–4.4, and 6.2–6.7 px between plans where nothing reacts against 4.3–4.5.
+- The stepped predictor reads each step's true or predicted recent motion. The open-loop head has only the moment's
+  state, and that is not enough.
+- **By the stop written before the run: C, re-scope.**
+  - First-person forecasting is recorded as shown (P103b, P104).
+  - The first-person response to the plan moves to the Go2 stage, with its limit measured (STATUS, P105).
+  - GPU work stops for the night, and docs/PAPER.md is brought up to date.

@@ -7315,6 +7315,26 @@ pass. By the table: a reassessment with you.
   | The quiet pairs pass, the response fails | The view's shift is fixed and the reactions are now the limit: the response's own path (the iterate rule) |
   | The quiet pairs fail | The open-loop head does not hold the view's shift either: back to you |
 
+### The re-scope after P107 (27 November, 23:55; overnight, by the stop written before P107)
+
+**P107 fails the stop.** Its quiet-pair error is 6.2 / 6.7 px at 4 steps, not below P104's 4.3.
+
+**So, C:**
+- **First-person forecasting is recorded as shown.** P103b / P104 forecast the plans' first step at 2.3 px and the
+  obstacles at 1.6 / 4.1–4.4 / 6.4–6.7 px at 1 / 4 / 8 steps, 45–50% below holding still at 4 steps. The commands
+  carry it.
+- **The first-person response to the plan is not shown,** and moves to the Go2 stage with its limit measured. Between
+  plans, the view's shift (11–15 px) dominates the reactions (5 px), and the rollout shrinks it. Fed the true steps
+  the error is 2.1–2.3 px; rolled out, 4.3–4.4 (STATUS, P105). Two learned fixes failed: the per-slot head (P105) and
+  the open-loop trajectory heads (P106, P107).
+- **The paper's C3 rests on the top-down toy** (P86, P89c).
+
+**For the morning, open to you:**
+- the Go2 stage's plan;
+- whether the ground-frame bridge, ruled out overnight by the fully-learned rule, is worth an exception for the
+  first-person response;
+- the P99s slots and a held-out split, not yet used.
+
 ### Overnight, 27–28 November (your authorisation, 21:25)
 
 **What you said:** "Ensure you have enough approved to run overnight. Use your recommendation, stick to prior rules
