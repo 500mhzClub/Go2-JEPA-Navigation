@@ -7344,6 +7344,57 @@ other than that."
 | The quiet pairs improve on P104 (under 4.3 px) but fail | The open-loop head under-trained, or short of inputs: P107 tests which by the snapshots and a direct fit of the head's form (no training first) |
 | No better than P104 | The open-loop head does not hold the view's shift either. With B ruled out, my recommendation is C, re-scope: record first-person forecasting as shown, and leave the first-person response to the Go2 stage. I would use the night for the paper's write-up of what is shown and stop GPU work |
 
+### The step back after P106 (27 November, 22:27; overnight, my decision)
+
+**Three failures in a row** (P104, P105, P106).
+- P104 moved the response from −0.8 to −0.3 and is the best reading.
+- P105 changed nothing.
+- P106 fell back to P99a's short moves.
+
+**First principles:**
+- **What works** is one step predicted from the slots' true recent motion. Fed the true history, P104 is 2.1–2.3 px off
+  between plans at 4 steps where nothing reacts (P105's check), at the slot floor's gain.
+- **What has failed** is every multi-step training signal, by L1 on the slots' noisy positions, that lets a late,
+  uncertain horizon's error reach an early prediction:
+  - the stepped rollout (P99a; cut by detaching, P103b);
+  - the compounding through the model's own short steps (P104, P105; not cut);
+  - the open-loop head's sum of increments (P106).
+- Each shrinks the moves.
+
+**The literature:**
+- Recursive multi-step forecasts compound their errors. Direct forecasts per horizon do not, but each horizon must be
+  trained on its own (Ben Taieb, Bontempi et al. 2012, a review of multi-step strategies).
+- The pushforward trick (Brandstetter, Worrall and Welling 2022) cuts the gradient between steps and keeps the training
+  on the model's own inputs.
+- Scheduled sampling (Bengio et al. 2015) moves training towards the model's own inputs.
+- Applied to P106's head: each horizon's loss must train only that horizon's own increment.
+
+**Against the pre-written row** ("no better than P104: C, re-scope"):
+- That row assumed a failure would show that open-loop prediction cannot hold the view's shift. P106 does not show
+  that: it rebuilt the chain, and its first step reads exactly as P99a's. So the row's premise did not occur.
+- **My decision:** one more rung, P107, with its stop written now. If P107's quiet-pair error is not below P104's on both
+  seeds (4.3 px), I take C, re-scope, and stop GPU work for the night.
+
+### P107. P106 with the head's chain cut: each horizon's loss trains only its own increment (27 November, launched 22:29; the step back)
+
+- **One change from P106** (`trajectory_detach`):
+  - The head's running sum carries no gradient from earlier increments.
+  - Its recurrent state is detached between horizons.
+  - The slot's encoding joins every horizon's input, so the encoder still learns from every horizon, as the history's
+    true frames train the predictor at every step of P103b's rollout.
+  - This is the pushforward trick inside the head.
+- **Built:** `trajectory_detach` (one new test: horizon 5's loss reaches the output layer once, not five times). GPU
+  against float64: median 3.3e-7, none of 76 tensors fail. Smoke run passes. 18,000 steps a seed from 22:29
+  (`p107.sh`, `runs/p1070`, `runs/p1071`).
+- **Bars, both seeds:** P106's.
+- **What it decides:**
+
+  | Reading | Next |
+  |---|---|
+  | The quiet-pair error not below 4.3 px on both seeds | C, re-scope: first-person forecasting recorded as shown (P103b, P104), the first-person response left to the Go2 stage. GPU work stops for the night; the paper's section on it is drafted |
+  | Below 4.3 but above 2.59 | Progress on the measured cause: the head's training length and inputs, by its snapshots, before anything else trains |
+  | The quiet pairs pass (at most 2.59) | P106's table: the response next (P95's budget if it fails, the checks and the planning test if it passes) |
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

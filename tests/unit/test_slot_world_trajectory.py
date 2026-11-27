@@ -53,3 +53,17 @@ def test_the_rollout_term_trains_the_head():
                              torch.rand(2, 8, 4, generator=g)*10, torch.randn(2, 7, 3, generator=g), 5)
     terms['world'].backward()
     assert world.trajectory_cell.weight_ih.grad.abs().max() > 0 and world.trajectory_in[0].weight.grad.abs().max() > 0
+
+
+def test_trajectory_detach_trains_each_horizon_s_own_increment_only():
+    """P107: horizon h's displacement is the sum of h increments, but its gradient reaches only the last one."""
+    states, acts = inputs()
+    for cut, times in ((False, 5), (True, 1)):
+        world = opened(model(trajectory_detach=cut))
+        d = trajectory_of(world, states, acts[:, 2:])            # 5 horizons
+        d[:, -1].sum().backward()
+        assert torch.allclose(world.trajectory_out.bias.grad, torch.full((2,), float(times*2*4)))
+        assert world.trajectory_in[0].weight.grad.abs().max() > 0
+    with torch.no_grad():
+        assert torch.equal(rollout_state(model(trajectory_detach=True), states, acts, 5)[..., -2:],
+                           states[:, -1:, :, -2:].expand(-1, 5, -1, -1))

@@ -90,6 +90,9 @@ class SlotWorldConfig:
                                     # view's shift between plans cannot compound (P105's diagnosis). The predictor
                                     # still rolls out the vectors and trains its one-step positions
     trajectory_hidden: int = 128
+    trajectory_detach: bool = False  # P107: each horizon's loss trains only its own increment (the running sum and the
+                                     # recurrent state carry no gradient between horizons; the slot's encoding joins
+                                     # every horizon's input): P103b's pushforward inside the head
     rollout_detach: bool = False    # P103b: in training's rollout, each fed-back prediction carries no gradient (the
                                     # pushforward trick, Brandstetter et al. 2022): every step still learns from the
                                     # model's own inputs, but a late, uncertain step cannot teach the early ones to hedge
@@ -206,7 +209,7 @@ class SlotWorldModel(nn.Module):
                 raise ValueError('trajectory_head needs raw_slots and relative, without interaction or scene tokens')
             h = c.trajectory_hidden
             self.trajectory_in = nn.Sequential(nn.Linear(c.slot_dim+8, h), nn.GELU(), nn.Linear(h, h), nn.Tanh())
-            self.trajectory_cell = nn.GRUCell(c.action_dim, h)
+            self.trajectory_cell = nn.GRUCell(c.action_dim+(h if c.trajectory_detach else 0), h)
             self.trajectory_out = nn.Linear(h, 2)
             nn.init.zeros_(self.trajectory_out.weight)
             nn.init.zeros_(self.trajectory_out.bias)
@@ -479,12 +482,16 @@ def trajectory_of(world, states, plan):
     last = states[:, -1]
     x = torch.cat((last, steps[:, -1]/STEP_PX, has[:, -1]), -1)                       # (B, K, D + 8)
     b, k = x.shape[:2]
-    hid = world.trajectory_in(x).reshape(b*k, -1)
+    enc = world.trajectory_in(x).reshape(b*k, -1)
     a = (plan.float()/world.plan_scales)[:, None].expand(-1, k, -1, -1).reshape(b*k, plan.shape[1], -1)
-    total, out = torch.zeros(b*k, 2, device=x.device, dtype=x.dtype), []
+    total, out, hid, cut = torch.zeros(b*k, 2, device=x.device, dtype=x.dtype), [], enc, world.config.trajectory_detach
     for h in range(plan.shape[1]):
-        hid = world.trajectory_cell(a[:, h], hid)
-        total = total+world.trajectory_out(hid)
+        if cut:                                          # P107: only this horizon's increment learns from its loss
+            hid = world.trajectory_cell(torch.cat((enc, a[:, h]), -1), hid.detach() if h else hid)
+            total = total.detach()+world.trajectory_out(hid)
+        else:
+            hid = world.trajectory_cell(a[:, h], hid)
+            total = total+world.trajectory_out(hid)
         out.append(total)
     return torch.stack(out, 1).reshape(b, k, plan.shape[1], 2).transpose(1, 2)
 

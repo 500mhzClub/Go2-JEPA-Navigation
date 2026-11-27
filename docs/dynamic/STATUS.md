@@ -9074,3 +9074,24 @@ states at every step instead of their own predictions:
 - Each single step is good. Fed the true history, the error between plans where nothing reacts is 2.1–2.3 px at 4 steps,
   under P99's bar of 2.59 that no model has passed.
 - The shortfall comes from building each step on the model's own slightly short last steps.
+
+## P106: P104 with an open-loop trajectory head. Fails, worse than P104: the head rebuilt the chain that P103b cut (27 November)
+
+PLAN P106 (your choice A). 18,000 steps a seed, 21:04–22:26.
+
+| Reading | P106 seed 0 / 1 | P104 seed 0 / 1 | P99a | Bar |
+|---|---|---|---|---|
+| **Quiet-pair error, 4 steps** | **7.63 / 7.70** | 4.31 / 4.53 | 7.03 | at most 2.59: **fails** |
+| Response to the plan, 4 steps | −1.67; −1.55 | −0.39; −0.26 | — | above 0: fails |
+| Tapes' first step | **6.86 / 6.68** | 2.30 / 2.26 | 5.10 | at most 3.09: fails |
+| Its predicted size (truth 9.30) | **3.20 / 3.41** | 6.05 / 6.83 | about 3.0 | — |
+| Forecast at 1 / 4 / 8 steps | 2.56 / 7.42 / 8.89; 2.59 / 7.20 / 8.64 | 1.64 / 4.44 / 6.68; 1.65 / 4.12 / 6.39 | 2.10 / 6.95 / 9.03 | 8 steps at most 9.17: passes |
+| Validation, 8-step rollout | 1.31 (seed 0 at 7,000 steps) | 1.20 | — | — |
+
+- **Its first step is back to P99a's signature:** obstacles moved a third as far as they go.
+- **The reason is in the head's form.** Each horizon's position is the sum of the head's increments up to that horizon.
+  So the error at horizon 8 trains increment 1 as well, the same gradient chain from late, uncertain steps into the
+  first that taught P99a to hedge (P103a). The open-loop head removed the compounding through the inputs but rebuilt
+  the chain through its outputs.
+- So P106 did not test open-loop prediction cleanly.
+- Three failures in a row (P104, P105, P106): the iterate rule's step back (PLAN).
