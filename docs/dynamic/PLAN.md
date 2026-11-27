@@ -7083,6 +7083,15 @@ So part of the near obstacles' signal is parallax. On this toy an obstacle's own
 - P1 and P2 run in parallel. P3 waits for both, and P4 waits for P3.
 - P5 step 1 (command representation) can start any time, since it changes no behaviour.
 - Nothing here approaches 3 GPU-days at once. P4's two models are about 28 h.
+- **Every training run logs and keeps its weights as it goes** (your rule, 27 November; `training.run_log`, in the slot
+  and scene trainers):
+  - a resume checkpoint every 1,000 steps;
+  - numbered weight snapshots every 2,500 steps (`snapshots/stepNNNNNN.pt`, loadable by every bench);
+  - a metrics row every 250 steps with the epoch, windows seen, learning rate, time and every loss term;
+  - every 500 steps, the terms on 256 fixed validation windows.
+
+  Before rerunning anything to see it at another length, use a snapshot. The P102 control is the last run made
+  because earlier weights were gone.
 
 ## Risks
 

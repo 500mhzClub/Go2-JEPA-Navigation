@@ -32,6 +32,7 @@ from go2nav.eval.slot_forecasts import carried
 from go2nav.models.slot_world import (SlotWorldConfig, SlotWorldModel, mixture_world_losses, predict_state,
                                      raw_world_losses, rollout_state, self_flag_of, slot_state)
 from go2nav.training.balls import schedule
+from go2nav.training.run_log import RunLog, fixed_windows, snapshot, val_path
 
 SELF_PX = 3.               # P63: a slot within this of the robot's own known position is the robot's
 
@@ -39,6 +40,7 @@ DEFAULTS = dict(steps=8000, batch=16, lr=3e-4, warmup=1000, clip=1., world_weigh
                 branches=None, branch_weight=1., branch_self=True, branch_loss='l1', head_squared=False,
                 init=None, train_only=None, branch_tapes='pair', branch_batch=None,
                 inputs='positions', targets='positions', equal_slots=False, scene=None,
+                log_every=250, val_every=500, val_windows=256, snapshot_every=2500, checkpoint_every=1000,
                 world=dict(slot_identity=True, raw_slots=True, loss='l1', relative=True), memory_fraction=.3)
 
 
@@ -502,6 +504,35 @@ def train(cache_path, out, overrides=None):
             t0 = z['t0'].astype(int)
             agent = torch.from_numpy(lab['agent'][np.arange(len(t0))[:, None], t0].astype(np.float32)).to(device)
             branch_robot(b, agent, not cfg['branch_self'], config.self_flag)
+    validation = None                               # run_log: the world loss's terms on fixed validation windows
+    plain = cfg['targets'] == cfg['inputs'] and not (config.robot_relative or config.interaction_modes or config.self_flag)
+    vp, sp = val_path(cache_path), val_path(cfg['scene'])
+    if plain and cfg['val_every'] and vp is not None and (sc is None or sp is not None):
+        vv, vpos, vm, va = load_cache(vp, device, cfg['inputs'])
+        if cfg['equal_slots']:
+            vm = (vm >= config.held_px).float()
+        vsc = None
+        if sc is not None:
+            zs = np.load(sp)
+            assert np.array_equal(zs['episodes'], np.load(vp)['episodes']), 'the validation scene cache has other episodes'
+            vsc = torch.from_numpy(zs['features']).to(device)
+        ve, vt = (x.to(device) for x in fixed_windows(vv.shape[0], vv.shape[1], window, cfg['val_windows']))
+        validation = (vv, vpos, vm, va, vsc, ve, vt)
+
+    @torch.no_grad()
+    def validate():
+        vv, vpos, vm, va, vsc, ve, vt = validation
+        sums, count = {}, 0
+        for j in range(0, len(ve), cfg['batch']):
+            ej, tj = ve[j:j+cfg['batch']], vt[j:j+cfg['batch']]
+            got = raw_world_losses(world, vv[ej[:, None], tj], vpos[ej[:, None], tj], vm[ej[:, None], tj],
+                                   va[ej[:, None], tj[:, :-1]], cfg['rollout'],
+                                   scene=None if vsc is None else vsc[ej[:, None], tj].float())
+            for k, x in got.items():
+                sums[k] = sums.get(k, 0.)+float(x)*len(ej)
+            count += len(ej)
+        return {f'val_{k}': round(x/count, 5) for k, x in sums.items()}
+
     first, ckpt = 1, out/'checkpoint.pt'
     if ckpt.exists():                                # resume (long runs; a restart picks up where it stopped)
         c = torch.load(ckpt, map_location='cpu', weights_only=False)
@@ -509,7 +540,7 @@ def train(cache_path, out, overrides=None):
         g.set_state(c['generator'].to(g.get_state().device) if hasattr(c['generator'], 'to') else c['generator'])
         first = c['step']+1
         print(f'resumed from step {c["step"]}', flush=True)
-    with open(out/'metrics.jsonl', 'a') as log:
+    with RunLog(out/'metrics.jsonl', episodes*(length-window+1), cfg['batch'], first) as log:
         for step in range(first, cfg['steps']+1):
             e = torch.randint(0, episodes, (cfg['batch'],), generator=g, device=device)
             s = torch.randint(0, length-window+1, (cfg['batch'],), generator=g, device=device)
@@ -564,14 +595,12 @@ def train(cache_path, out, overrides=None):
                 torch.nn.utils.clip_grad_norm_(params, cfg['clip'])
             optimiser.step()
             scheduler.step()
-            if step % 250 == 0:
-                log.write(json.dumps(dict(step=step, pred=round(float(terms['pred']), 5),
-                                          rollout=round(float(terms['rollout']), 5),
-                                          **{k: round(float(terms[k]), 5) for k in ('branch', 'head_pred', 'head_branch', 'modes',
-                                                                                   'inverse', 'scene_pred', 'scene_rollout')
-                                             if k in terms}))+'\n')
-                log.flush()
-            if step % cfg.get('checkpoint_every', 5000) == 0 and step < cfg['steps']:
+            extra = validate() if validation is not None and step % cfg['val_every'] == 0 else None
+            if step % cfg['log_every'] == 0 or step == cfg['steps'] or extra:
+                log.write(step, terms, scheduler.get_last_lr()[0], extra)
+            if cfg['snapshot_every'] and step % cfg['snapshot_every'] == 0 and step < cfg['steps']:
+                snapshot(out, step, config.to_dict(), world)                 # every length kept for the benches
+            if step % cfg['checkpoint_every'] == 0 and step < cfg['steps']:
                 torch.save(dict(model=world.state_dict(), optimiser=optimiser.state_dict(),
                                 scheduler=scheduler.state_dict(), generator=g.get_state(), step=step), ckpt.with_suffix('.tmp'))
                 ckpt.with_suffix('.tmp').replace(ckpt)

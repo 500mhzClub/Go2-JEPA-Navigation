@@ -19,9 +19,10 @@ import torch
 from go2nav.data import reactive_balls as data
 from go2nav.models.patch_world import PatchWorldConfig, PatchWorldModel, losses, pool
 from go2nav.training.balls import schedule
+from go2nav.training.run_log import RunLog, fixed_windows, snapshot, val_path
 
 DEFAULTS = dict(steps=8000, batch=16, lr=3e-4, warmup=1000, clip=1., rollout=8, seed=0, memory_fraction=.4,
-                checkpoint_every=5000, world=dict())
+                checkpoint_every=1000, snapshot_every=2500, log_every=250, val_every=500, val_windows=256, world=dict())
 
 
 def cache(features, split, out, grid=8, stats=None, sample=20000, seed=0):
@@ -70,6 +71,25 @@ def train(cache_path, out, overrides=None):
     window = config.history+cfg['rollout']
     g = torch.Generator(device=device).manual_seed(cfg['seed'])
     (out/'config.json').write_text(json.dumps(cfg | dict(cache=str(cache_path)), indent=1))
+    validation = None                               # run_log: the losses on fixed validation windows
+    vp = val_path(cache_path) if cfg['val_every'] else None
+    if vp is not None:
+        cv = np.load(vp)
+        vz, va = torch.from_numpy(cv['features']).to(device), torch.from_numpy(cv['actions']).to(device)
+        ve, vt = (x.to(device) for x in fixed_windows(vz.shape[0], vz.shape[1], window, cfg['val_windows']))
+        validation = (vz, va, ve, vt)
+
+    @torch.no_grad()
+    def validate():
+        vz, va, ve, vt = validation
+        sums, count = {}, 0
+        for j in range(0, len(ve), cfg['batch']):
+            ej, tj = ve[j:j+cfg['batch']], vt[j:j+cfg['batch']]
+            for k, x in losses(world, vz[ej[:, None], tj].float(), va[ej[:, None], tj[:, :-1]], cfg['rollout']).items():
+                sums[k] = sums.get(k, 0.)+float(x)*len(ej)
+            count += len(ej)
+        return {f'val_{k}': round(x/count, 5) for k, x in sums.items()}
+
     first, ckpt = 1, out/'checkpoint.pt'
     if ckpt.exists():
         k = torch.load(ckpt, map_location='cpu', weights_only=False)
@@ -77,7 +97,7 @@ def train(cache_path, out, overrides=None):
         g.set_state(k['generator'].to(g.get_state().device) if hasattr(k['generator'], 'to') else k['generator'])
         first = k['step']+1
         print(f'resumed from step {k["step"]}', flush=True)
-    with open(out/'metrics.jsonl', 'a') as log:
+    with RunLog(out/'metrics.jsonl', episodes*(length-window+1), cfg['batch'], first) as log:
         for step in range(first, cfg['steps']+1):
             e = torch.randint(0, episodes, (cfg['batch'],), generator=g, device=device)
             s = torch.randint(0, length-window+1, (cfg['batch'],), generator=g, device=device)
@@ -88,10 +108,11 @@ def train(cache_path, out, overrides=None):
             torch.nn.utils.clip_grad_norm_(world.parameters(), cfg['clip'])
             optimiser.step()
             scheduler.step()
-            if step % 250 == 0:
-                log.write(json.dumps(dict(step=step, pred=round(float(terms['pred']), 5),
-                                          rollout=round(float(terms['rollout']), 5)))+'\n')
-                log.flush()
+            extra = validate() if validation is not None and step % cfg['val_every'] == 0 else None
+            if step % cfg['log_every'] == 0 or step == cfg['steps'] or extra:
+                log.write(step, terms, scheduler.get_last_lr()[0], extra)
+            if cfg['snapshot_every'] and step % cfg['snapshot_every'] == 0 and step < cfg['steps']:
+                snapshot(out, step, config.to_dict(), world)                 # every length kept for the benches
             if step % cfg['checkpoint_every'] == 0 and step < cfg['steps']:
                 torch.save(dict(model=world.state_dict(), optimiser=optimiser.state_dict(), scheduler=scheduler.state_dict(),
                                 generator=g.get_state(), step=step), ckpt.with_suffix('.tmp'))
