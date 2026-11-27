@@ -6813,6 +6813,9 @@ float64 at that batch as a gate before training (`diagnosis/p99d_device_check.py
 **What it decides:** passes → P99b on P99e's setting. Otherwise inverse dynamics on the forecast is not the fix here,
 for the reason the check gives.
 
+**Dropped (your choice, about 10:45)** before it started, on the check above. Nothing ran; `runs/p99e*` do not
+exist.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

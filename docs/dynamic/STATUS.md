@@ -8781,3 +8781,32 @@ to read the command, the model uses it less.
 - **One caution:** every rung since P98c1 is a single run. P99a is worse than P98c1b on its own corpus, and P99c,
   with strictly more inputs, worse again, by 1.5 px on the tapes. That pattern fits noisy training as well as it fits
   real effects. The spread between seeds has not been measured.
+
+## P99d seed 0, and the cause of P99's failures: the obstacles' moves predicted at a third of their size (27 November)
+
+**P99d seed 0** (batch 128, 10,000 steps, 09:52–10:26): the tapes' first step is 5.59 px (P99a 5.10; bar 3.09). The
+forecast at 4 / 8 steps is 7.18 / 9.41 (P99a 6.95 / 9.03); with the commands zeroed, 10% worse at 4. **The batch is not
+the limit.** Seed 1 is running.
+
+**P99e** (inverse dynamics on the forecast) was dropped by your choice before it started (PLAN P99e: P99a's forecast
+already shows the action more than the true steps do).
+
+**The cause** (`diagnosis/p99_majority.py`, `p99_regions.py`; CPU, the labels only to say which slot is an obstacle):
+
+| Tapes' first step (median px) | Truth | P98c1b | P99a | P99c | P99d seed 0 |
+|---|---|---|---|---|---|
+| The obstacle's move | **9.30** | 2.84 | 2.97 | 2.16 | 2.72 |
+| The obstacle's move against the other slots' mean step | 9.32 | 3.24 | 3.22 | 2.52 | 3.13 |
+| Error | — | 5.52 | 5.10 | 6.59 | 5.59 |
+
+- Every world model moves the obstacles about a third as far as they go, and about as the other slots go.
+- The other slots (95% of the slot-frames: floor, walls, sky, fragments) are regions whose shape changes from frame
+  to frame. Their centroids jump a median 3.5 px a step on the episodes (obstacles 2.8), in ways the action explains
+  little. Learning mostly from them, an L1 model learns small moves for every slot.
+- The direct fit that can see which slot is which (its vector) reads the obstacles at 2.5–2.9 px. Blind to it, the fit
+  errs 6.7 px, as the world models do.
+- The plans ask for larger moves than the episodes show: 9.3 px against 2.8 px a step. Hard turns with a full step are
+  1.3% of the training samples and 34% of the tapes' first steps.
+- A label-free width rule does not mark the regions. 17% of the other slots touch both side edges of the grid, and 1% of
+  the obstacle slots do.
+- **Every rung so far left this untouched:** the corpus (P99a), the action's path (P99c), the batch (P99d).
