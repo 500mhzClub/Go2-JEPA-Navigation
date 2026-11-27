@@ -7249,6 +7249,37 @@ By the table: the response head.
   | The response fails, but rises above P104's on both seeds | The head's inputs (the slot's size or vector, a depth cue) (the iterate rule) |
   | The response no better than P104's | Two rungs without progress on the response: a reassessment with you |
 
+**In the event** (STATUS, P105): no better than P104. The response at 4 steps is −0.37 / −0.37, and the kept bars
+pass. By the table: a reassessment with you.
+
+### The reassessment after P105 (27 November, 21:00; for your decision)
+
+**Where the first-person world model stands:**
+- **Forecasting passes** (P103b to P105).
+  - The plans' first step is 2.3 px (P99a 5.1).
+  - The forecast is 1.6 / 4.1–4.6 / 6.4–6.9 px at 1 / 4 / 8 steps, the best yet, 45–50% below holding still at 4 steps.
+  - The commands carry it.
+- **The response to the plan does not pass** (−0.26 to −0.39 at 4 steps). It moved from −0.7 to −0.9 with the paired
+  term (P104); the response head added nothing (P105).
+
+**Why** (STATUS, P105):
+- **The view's shift dominates between plans.** In first person every obstacle's difference between two plans is
+  mostly the view's shift: 11–15 px, against reactions of 5.3 px.
+- **The rollout shrinks that difference.** The models get its direction right but shrink it as they roll out: a gain
+  of 0.87 at 1 step, 0.64–0.70 at 4 and about 0.35 at 8. Each step builds on the last step's slightly short move.
+- **It is the compounding, not the step.** Fed the slots' true history, the same models are 2.1–2.3 px off at 4 steps.
+  Rolled out on their own predictions, they are 4.3–4.4 px off, as large as the reactions the response score looks
+  for.
+- **The top-down toy never had this.** Its camera is fixed, so between plans only the robot and the reactions differ.
+
+**The options:**
+
+| Option | What | For | Against |
+|---|---|---|---|
+| **A (recommended): the command's effect per horizon, not stepped** | P105's head made open-loop. For each horizon h, the slot's displacement due to the plan is predicted directly from the slot's state at the moment (its place in view, its last two observed steps) and the plan's commands up to h. It never reads its own predicted steps, so nothing compounds; the predictor still rolls out the rest. Bar: P99's quiet-pair error at 4 steps at most 2.59 on both seeds (rolled out: 4.1–4.4), then P98c2's response bar | It targets the measured cause, and it is learned, with no geometry built in. P94 on the top-down toy: a per-horizon head did not fade over the horizon | A new head (P94's machinery adapted). P94's started low on the reaction, though here it carries the view's shift, which is set by the commands |
+| B: the ground-frame bridge | Each obstacle on the floor plane from the Go2's known camera geometry, the view's shift from odometry; the model learns the obstacles' own motion and reactions (the top-down setting) | It removes the view's shift from the learning altogether | A built geometric step, against your fully-learned rule |
+| C: re-scope | First-person forecasting is shown (P103b); the first-person response moves to the Go2 stage; C3 rests on the top-down toy (P89c) | Protects the paper's time | Leaves C3 unshown in first person |
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

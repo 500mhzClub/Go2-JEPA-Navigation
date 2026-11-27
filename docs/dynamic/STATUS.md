@@ -9022,3 +9022,55 @@ PLAN P104 (P103b's table). 20,000 steps a seed, 17:46–19:14, on the coverage c
   it stays below 0. At 8 steps the point estimates are positive (+0.09, +0.25), with intervals across 0.
 - The term's training loss falls from 1.37–1.39 to 1.10–1.17 over the run.
 - By PLAN P104's table: the response's own path, the response head (P71b on the top-down toy).
+
+## P105: P104 with a per-slot command-response head. No better than P104: the response's limit is the view's shift between plans, which shrinks over the rollout (27 November)
+
+PLAN P105 (P104's table, the iterate rule). 18,000 steps a seed, 19:17–20:46.
+
+| Reading | P105 seed 0 / 1 | P104 seed 0 / 1 | Bar |
+|---|---|---|---|
+| **Response to the plan, 4 steps** | **−0.37 [−1.00, +0.07]; −0.37 [−1.04, +0.08]** | −0.39; −0.26 | above 0: **fails** |
+| Response, 8 steps | +0.22 [−0.21, +0.47]; +0.15 [−0.36, +0.42] | +0.09; +0.25 | — |
+| Contrast between plans, 4 steps | +0.71; +0.72 | +0.73; +0.74 | — |
+| Tapes' first step | 2.25 / 2.29 | 2.30 / 2.26 | at most 3.09: passes |
+| Forecast at 8 steps | 6.74 / 6.85 | 6.68 / 6.39 | at most 9.17: passes |
+| Quiet-pair error, 4 steps | 4.38 / 4.14 | 4.31 / 4.53 | P99's 2.59 |
+
+- The head changes nothing measurable. By the table, the response is no better than P104's: **two rungs without
+  progress on it, a reassessment with you.**
+
+**What limits the response** (`diagnosis/p105_quiet.py`; labels only to score): each model's difference between two
+plans' forecasts against the true difference.
+
+| Gain (least squares) on the between-plan difference | 1 step | 4 steps | 8 steps |
+|---|---|---|---|
+| Quiet pairs (the true difference: median 15.5 / 10.8 / 10.7 px, nearly all view's shift) | | | |
+| P99a | 0.49 | 0.45 | 0.22 |
+| P103b | 0.84 | 0.65 | 0.33 |
+| P104 / P105 | 0.86 / 0.87 | 0.70 / 0.64 | 0.32 / 0.36 |
+| Slot floor (the slots' own outcomes; median ratio) | 0.88 (0.92) | 0.73 (0.92) | 0.63 (0.90) |
+| Angle, P104 / P105 against the floor (median, degrees) | 4.1 / 3.8 against 4.0 | 8.7 / 8.1 against 6.3 | 25 / 21 against 6.5 |
+
+- **The direction is right, the size shrinks over the rollout.**
+  - At one step the models' gain equals the slots' own (0.86–0.87 against 0.88).
+  - Each later step builds on the last step's slightly short move, read back as the slot's recent steps. So the
+    shortfall compounds: the gain is 0.64–0.70 at 4 steps and about 0.35 at 8, where the floor holds 0.9 by median
+    ratio.
+- **That error is larger than what the response must add.** At 4 steps it is about 4.3 px where nothing reacts; the
+  reactions are 5.3 px (median). The response score counts the view's error too, so it cannot rise above 0 until the
+  view's shift between plans holds its size over the rollout.
+- The same held for P98c2 on the first corpus ("the limit is still the view's shift between plans").
+- **On the top-down toy this never arose.** There the camera is fixed, so between plans only the robot and the
+  reactions differ.
+
+**The compounding confirmed** (`diagnosis/p105_teacher.py`). The same models run along each plan, fed the slots' true
+states at every step instead of their own predictions:
+
+| Quiet pairs (P104 seed 0 / P105 seed 0) | 1 step | 4 steps | 8 steps |
+|---|---|---|---|
+| Rolled out on its own predictions (the bench): gain, error px | 0.86–0.87, 2.51 / 2.54 | 0.70 / 0.64, 4.31 / 4.38 | 0.32 / 0.36, 9.55 / 8.99 |
+| Fed the true steps: gain, error px | the same | 0.79, **2.14 / 2.33** | 0.59–0.61, **3.27 / 3.20** |
+
+- Each single step is good. Fed the true history, the error between plans where nothing reacts is 2.1–2.3 px at 4 steps,
+  under P99's bar of 2.59 that no model has passed.
+- The shortfall comes from building each step on the model's own slightly short last steps.
