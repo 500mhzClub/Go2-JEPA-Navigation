@@ -6922,6 +6922,34 @@ exist.
   first steps; 1,544 / 403 / 275 pairs).
 - **Seeds 0 and 1,** one after the other (`runs/p100a0`, `runs/p100a1`).
 
+**In the event** (STATUS, P100a): it fails two of three bars on both seeds. The tapes' first step is 3.37 / 3.24 px
+(bar 3.09) and the quiet-pair error 4.57 / 3.45 (bar 2.59). The commands are used: zeroed, the forecast is holding
+still. It is the best reading yet by about a third, and the seeds agree. The table's row is "fails, and the commands
+are used": a step back, to you (below).
+
+### The step back after P100a (27 November, 13:10; for your decision)
+
+**What the diagnostics found** (STATUS, P100a; no training):
+- The forecast moves obstacles about half as far as they go. Ruled out: the 128-wide output, and depth (pure turns are
+  short too). The locator under-reads blended grids a little.
+- **The deciding reading:** the one-step error is spread over the whole frame. On the obstacles it is 0.435 a token,
+  on the background 0.385 (AUC 0.56).
+- On the background P100a removes 25% of the change above DINOv2's jitter. The best shift of each token's content, an
+  oracle, also removes 25%. So the scene stream is at the bound of any forecast that moves content. The other three
+  quarters is DINOv2 re-describing the view as it moves.
+- So stage 2's premise fails as written. "What the scene stream cannot predict" is, in feature space, the whole
+  background.
+- Motion separates better than feature error: each token's matched motion less the command's gives AUC 0.77 even at a
+  crude 8 x 8. And DINOv2 finds an obstacle again across frames to within 0.96 px.
+
+**The options:**
+
+| Option | What | For | Against |
+|---|---|---|---|
+| **A (recommended): motion, not feature error** | Stage 2 binds slots to each place's matched motion less the motion the scene stream predicts from the action. First a gate with no training: DINOv2's frame-to-frame correspondence at 16 x 16, each match weighted by how peaked it is (plain floor and sky match ambiguously and count little). Bar: obstacles against background, AUC at least 0.85 with the command's motion taken out. If it passes, the scene stream gains a motion head (each token's motion from the action, trained on the matches), and P100b binds slots, a ceiling of 8, to the motion it leaves | What the measurements point to: objects found from motion they make themselves, the paper's C3. The correspondence comes from DINOv2 itself, with no labels | A new signal to build. The toy's plain surfaces may make the gate hard; textured worlds (the Go2's) should match better |
+| B: P100b as planned | Slots on the feature residual | Cheapest; already designed | The measured premise says it fails (AUC 0.56) |
+| C: a bigger scene stream | DINO-WM's form: all 16 x 16 patches at full width, the action joined to every patch | A known recipe for world models on DINOv2 patches | P100a is already at the bound of moving content. DINO-WM's tasks are seen from fixed cameras, not egocentric |
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

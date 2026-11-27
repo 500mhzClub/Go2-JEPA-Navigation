@@ -8852,3 +8852,43 @@ px; P99's obstacles):
 
 GPU against float64: median 1.3e-5, no tensor fails. 0.118 s a step. Seeds 0 and 1 run from 11:38, 18,000 steps
 each.
+
+## P100a: the scene stream alone, two seeds. Fails two of three bars; the best reading yet by a third; and feature error is the wrong signal for stage 2 (27 November)
+
+PLAN P100a. 18,000 steps a seed, 11:38–12:47 (`runs/p100a0`, `runs/p100a1`).
+
+| Reading | Seed 0 | Seed 1 | P99a (the best before) | Bar |
+|---|---|---|---|---|
+| Tapes' first step, median px | 3.37 | 3.24 | 5.10 | at most 3.09 |
+| Hard turn with a full step (34% of the tapes) | 4.40 | 4.58 | 8.95 | — |
+| Forecast at 1 / 4 / 8 steps (holding still 2.82 / 8.06 / 10.19; matching floor 0.96 / 1.27 / 1.49) | 1.95 / 4.21 / 5.80 | 1.88 / 4.18 / 5.53 | 2.10 / 6.95 / 9.03 | — |
+| Commands zeroed at 4 steps | 8.04 (91% worse) | 8.09 (94% worse) | 7.75 (12% worse) | at least 10% worse: **passes** |
+| Quiet-pair error at 4 steps | 4.57 | 3.45 | 7.03 | at most 2.59 |
+
+- **It fails** the tapes' first step (by 5–9%) and the quiet-pair error (by 33–76%) on both seeds. It passes the command
+  bar by far: with the commands zeroed the forecast is holding still.
+- **The best reading yet** on both view-shift bars, by about a third. The seeds agree (3.37 / 3.24 px; P99d's
+  differed by 2.35).
+- By PLAN P100a's table, "fails, and the commands are used": the predictor's form, a step back to you.
+
+**What limits it** (CPU and GPU diagnostics, no training; `diagnosis/p100a_*.py`, results beside each as `.json`):
+
+| Check | Reading | What it means |
+|---|---|---|
+| The read move over the true move, median per sample (`p100a_ratio`) | true future grid 0.95; the forecasts 0.45–0.55 | The forecast moves obstacles about half as far as they go |
+| The true change squeezed through the out layer's 128 dimensions (`p100a_bottleneck`) | reads at the floor (gain 0.86–0.88 against 0.90) | Not the width |
+| Pure turns (no depth needed; `p100a_split`) | gain 0.67 | Not depth |
+| The current grid moved bodily by the true move, read by the locator (`p100a_warp`, `p100a_locator`) | 2 units read 1.4, 4 read 3.35; whole tokens read right | The locator under-reads blended grids a little. A perfect bodily move scores the tapes' first step 1.69 and the quiet pairs 2.60 (bar 2.59) |
+| Where the one-step forecast's error falls, per token (`p100a_residual`) | obstacle tokens 0.435, background 0.385; **AUC 0.56**; 11% of the error on the obstacles, which are 10% of the tokens. Holding still: AUC 0.53 | **The error does not single out the obstacles** |
+| The background's change with the robot nearly still (`p100a_jitter`) | 0.11 (moving: 0.48–0.53) | DINOv2's own jitter is small |
+| The best single shift of the whole grid (`p100a_uniform`) | removes 8–16% of the background's change above the jitter | The view's change in the features is not a shift |
+| **Each token's own best shift, an oracle** (`p100a_token_flow`) | removes **25%** (0.528 to 0.422); on still frames 0.112 to 0.107 | **P100a already removes 25%: it is at the bound of any forecast that only moves content** |
+| Each token's matched motion less the command's (`p100a_flow`, 8 x 8, crude) | AUC 0.76 (0.77 less the command's motion); the command explains 22–28% of the background's matched motion | Motion separates the obstacles better than feature error, but token matching on plain floor and sky is noisy |
+
+- **The scene stream is not the problem.** On the background it does as well as moving the content can. The other
+  three quarters of the change is DINOv2 re-describing the view as it moves (perspective, sub-patch alignment, new
+  context), which no move of the current features captures.
+- **So P100's stage 2 premise fails as written.** Stage 2 binds slots to what the scene stream cannot predict. In
+  feature space that is the whole background, almost as much as the obstacles (AUC 0.56).
+- **What still holds:** DINOv2's features find an obstacle again across frames (the matching floor 0.96 px), and
+  motion, even crudely matched per token, separates obstacles better than feature error.
