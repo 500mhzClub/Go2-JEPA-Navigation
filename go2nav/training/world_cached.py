@@ -556,7 +556,8 @@ def train(cache_path, out, overrides=None):
             if step % 250 == 0:
                 log.write(json.dumps(dict(step=step, pred=round(float(terms['pred']), 5),
                                           rollout=round(float(terms['rollout']), 5),
-                                          **{k: round(float(terms[k]), 5) for k in ('branch', 'head_pred', 'head_branch', 'modes')
+                                          **{k: round(float(terms[k]), 5) for k in ('branch', 'head_pred', 'head_branch', 'modes',
+                                                                                   'inverse')
                                              if k in terms}))+'\n')
                 log.flush()
             if step % cfg.get('checkpoint_every', 5000) == 0 and step < cfg['steps']:

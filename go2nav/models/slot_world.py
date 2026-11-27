@@ -66,6 +66,12 @@ class SlotWorldConfig:
     action_per_token: bool = False  # P99c (raw slots): each token's input to the predictor also carries its frame's
                                     # action (the one leading to the next frame), beside its position, so the action's
                                     # effect can depend on the slot's place in view (first person: the view's shift)
+    inverse_weight: float = 0.      # P99e (raw slots): inverse dynamics on the forecast. A set head recovers each frame's
+                                    # action from the slots' positions and their teacher-forced predicted steps alone
+                                    # (no actions, no vectors), its error added to the world loss at this weight, so the
+                                    # predictor is paid for a forecast that shows the action (LeWM's idm100, moved from
+                                    # the frozen encoder to the predictor)
+    inverse_hidden: int = 128
     interaction: bool = False     # P71: an explicit response head. Each non-robot slot's position step gains
                                   # h(geometry, action) - h(geometry, 0), from its position and velocity relative to the
                                   # robot's slot (by `self_flag`), its own last two steps and the robot's action: the action
@@ -163,8 +169,12 @@ class SlotWorldModel(nn.Module):
             self.state_out = nn.Linear(c.latent, c.slot_dim+2)
             nn.init.zeros_(self.state_out.weight)                     # residual: starts as a copy
             nn.init.zeros_(self.state_out.bias)
-        elif c.action_per_token:
-            raise ValueError('action_per_token needs raw_slots')
+        elif c.action_per_token or c.inverse_weight:
+            raise ValueError('action_per_token and inverse_weight need raw_slots')
+        if c.inverse_weight:                                         # P99e: a set head, per slot then pooled
+            h = c.inverse_hidden
+            self.inverse_phi = nn.Sequential(nn.Linear(5, h), nn.GELU(), nn.Linear(h, h), nn.GELU())
+            self.inverse_rho = nn.Sequential(nn.Linear(h, h), nn.GELU(), nn.Linear(h, c.action_dim))
         self.place = nn.Sequential(nn.Linear(c.latent, 256), nn.GELU(), nn.Linear(256, 2))   # P40b, trained jointly
         if c.interaction:                                            # P71: the response head, starting at no response
             h = c.interaction_hidden
@@ -505,7 +515,24 @@ def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag
     terms = dict(pred=error(pred, target[:, 1:n+1], w[:, 1:n+1]),
                  rollout=error(rolled, target[:, n:n+rollout_steps], w[:, n:n+rollout_steps]))
     terms['world'] = terms['pred']+terms['rollout']
+    if world.config.inverse_weight:                      # P99e: the action from the forecast's steps alone
+        held = (w[:, :n] > 0) & (w[:, 1:n+1] > 0)
+        steps = (pred[..., d:]-s[:, :n, :, d:])*world.config.size
+        act = actions[:, :n].float()
+        scale = act.flatten(0, 1).std(0)+1e-6            # each action part over its own spread
+        terms['inverse'] = ((inverse_actions(world, s[:, :n, :, d:], steps, held)-act)/scale).pow(2).mean()
+        terms['world'] = terms['world']+world.config.inverse_weight*terms['inverse']
     return terms
+
+
+def inverse_actions(world, positions, steps, held):
+    """P99e: each frame's action (B, T, A) recovered from its slots' positions over the frame's size (B, T, K, 2), their
+    next steps in px (B, T, K, 2) and whether each holds something at both frames (B, T, K): a per-slot MLP averaged
+    over the slots that hold something, then an MLP, so slot order does not matter and empty slots do not count."""
+    x = torch.cat((positions, steps/STEP_PX, held[..., None].float()), -1)
+    keep = held[..., None].float()
+    pooled = (world.inverse_phi(x)*keep).sum(-2)/(keep.sum(-2)+1e-6)
+    return world.inverse_rho(pooled)
 
 
 def mixture_world_losses(world, slots, positions, mass, actions, rollout_steps, flag=None):

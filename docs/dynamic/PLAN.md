@@ -6773,6 +6773,46 @@ must pass. For B there is no bar: it is a measurement.
   | Neither improves | The batch is not the limit. The two seeds' spread says how far single runs can be read; to you |
   | The seeds differ by more than the gain | Single runs are not readable at this size. Seeds become standard for every rung; to you |
 
+### P99e. P99d with inverse dynamics on the forecast (your choice, 27 November about 10:00; queued after P99d)
+
+**Why** (your point): the LeWM Go2 runs settled on inverse dynamics for this failure (idm100: weight 100 with SIGReg
+0.08, `go2_idm100.yaml`; later spans 1 and 8), and the slot route dropped it without saying so. LeWM's term trained the
+encoder; here the front end is frozen, so the term moves to the predictor's forecast.
+
+**The change** (`models.slot_world`, `inverse_weight`, 4 new tests): a set head recovers each frame's action from the
+slots' positions and their teacher-forced predicted steps. The head is a per-slot MLP averaged over the slots that hold
+something, then an MLP. Its error, each action part over its own spread, is added to the world loss, and its gradient
+reaches the predictor. Two guards:
+- the head reads positions only, so the action cannot hide in the 128-d vector;
+- it never reads the action history (phase C's copying).
+
+**Weight 1:** at the start the term is 1.18 against the world loss's 2.65 (teacher-forced 0.80, rollout 1.85).
+
+**The check before the run** (`diagnosis/p99e_ceiling.py`, `p99e_room.py`; CPU, no labels). How much of the action
+the slots' steps show (R²; forward / sideways / turn):
+
+| Steps read | Forward | Sideways | Turn |
+|---|---|---|---|
+| True next steps | 0.11 | 0.07 | 0.43 |
+| P99a's predicted steps | 0.37 | 0.25 | 0.81 |
+
+- P99a's forecast already shows the action more than the truth does: a forecast has no noise.
+- So over the slots pooled, the term has no room, and **my prediction is no gain**, with a risk of forecasts that
+  over-respond to the action.
+- The failure is the obstacles' movement under the action, not the action being ignored overall.
+- It runs as you chose; the result will say.
+
+**Settings:** P99d's (batch 128, 10,000 steps, seeds 0 and 1, one after the other, alone on the GPU), with GPU against
+float64 at that batch as a gate before training (`diagnosis/p99d_device_check.py`). `runs/p99e0`, `runs/p99e1`.
+
+**Bars:**
+- the tapes' first step at most 3.09 px on both seeds;
+- P99a's bars reported;
+- **guard:** the forecast at 1 step no more than 10% worse than P99d's same seed.
+
+**What it decides:** passes → P99b on P99e's setting. Otherwise inverse dynamics on the forecast is not the fix here,
+for the reason the check gives.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
