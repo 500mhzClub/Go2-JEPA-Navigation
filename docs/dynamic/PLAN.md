@@ -6750,6 +6750,29 @@ forecast is only 8% / 5% below holding still at 4 / 8 steps; with the commands z
 **Bars for A–D:** the tapes' first step at most 3.09 px (the direct fit's), and P99a's bars reported. For A, both seeds
 must pass. For B there is no bar: it is a measurement.
 
+**Your choice (about 09:50): A.**
+
+### P99d. P99a at 128 windows a step, two seeds (27 November, launched 09:52)
+
+- **The change:** `world_cached train --set batch=128`. Everything else is P99a's: the coverage corpus, P98b round 2's
+  slots and caches, equal slots, lr 3e-4 with the same warm-up and decay.
+- **Length:** 10,000 steps (1.28 million windows, 2.7 times P99a's 480,000). At 0.21 s a step that is about 35
+  minutes, plus about 6 minutes of benches, within the 45-minute rule.
+- **Seeds 0 and 1,** one after the other, alone on the GPU (`runs/p99d0`, `runs/p99d1`).
+- **Before the run** (`diagnosis/p99d_device_check.py`, P98c1's check at the run's batch): GPU against float64 median
+  3.6e-7, the worst 9.4e-7; no tensor fails; 4.4 GiB at the peak, under the 0.3 cap.
+- **Bars:**
+  - the tapes' first step at most 3.09 px **on both seeds**;
+  - P99a's bars reported: the forecast bars, and the quiet-pair error at 4 steps at most 2.59 px.
+- **What it decides:**
+
+  | Reading | Next |
+  |---|---|
+  | Both seeds pass | The batch was the limit. P99b on P99d's setting: the paired term on the coverage branches, the p99s slots, P98c2's bar |
+  | Both improve on P99a (5.10) by 10% or more, short of 3.09 | The batch is part of it. The rest is in the transformer or the rollout term: C or D, to you |
+  | Neither improves | The batch is not the limit. The two seeds' spread says how far single runs can be read; to you |
+  | The seeds differ by more than the gain | Single runs are not readable at this size. Seeds become standard for every rung; to you |
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
