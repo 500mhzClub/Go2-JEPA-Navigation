@@ -8592,3 +8592,57 @@ PLAN P98c1b (your choice after P98c1). P98c1 with one change: each slot in use c
 - **Headroom remains:** step 1 at 2.06 px against the direct fit's 1.63 and the slot floor's 0.76.
 - **The progress ledger:** progress (the best first-person forecast; the P98 path's third rung passes).
 - **What it decides:** P98c2, the response to the plan, on P98c1b's setting.
+
+## P98c2: the paired term on first-person branches. The response rises to about 0 at 4 steps but not above it; the view's shift between plans is still the main error (27 November)
+
+PLAN P98c2. P98c1b's setting plus P68's counterfactual term on the first-person corpus's paired branches (1,000
+training episodes x 3 moments x 4 tapes x 16 steps, rendered at 224 px, encoded by frozen DINOv2, the slots carried
+through), every slot alike, 30,000 steps (23:24–00:37). GPU against float64 first (median 3.8e-6; no tensor fails).
+
+**The response to the plan** (validation branches, bound near and middle obstacles; explained, 95% interval):
+
+| Steps | Pairs (reacting) | **P98c2** | P98c1b (no term) | Slot floor | P98c2 quiet error | P98c1b quiet error |
+|---|---|---|---|---|---|---|
+| 1 | 2,140 (572) | -1.15 [-1.61, -0.76] | -3.23 | +0.53 | 5.08 px | 8.40 px |
+| 4 | 515 (268) | **-0.03 [-0.39, +0.22]** | -0.34 | +0.73 | 4.63 px | 5.18 px |
+| 8 | 328 (196) | -0.44 [-1.18, +0.04] | -0.63 | +0.70 | 8.49 px | 9.62 px |
+
+- The contrast between plans explained: 0.83 / 0.70 / 0.34 (P98c1b 0.65 / 0.63 / 0.27; the view's shift alone 0.97 /
+  0.85 / 0.74).
+- The reactions' median size: 3.9 / 6.1 / 7.9 px.
+- The branch term fell from 1.40 (first 1,000 steps) to 1.28 (halfway) and 1.24 (last 1,000).
+
+**The forecast on the episodes** (motion error, px at 1 / 4 / 8 steps): **1.93 / 4.80 / 5.79**, the best yet (P98c1b
+2.06 / 5.62 / 6.75; holding still 3.02 / 8.01 / 10.37); with the commands zeroed 3.03 / 8.19 / 10.50.
+
+| Bar | Reading | |
+|---|---|---|
+| Response explained above 0 at 4 steps, interval wholly above 0 | -0.03 [-0.39, +0.22] | **fails** |
+| Guard: forecast at 4 steps at most 6.2 px | 4.80 | passes |
+
+**Reading:**
+- **By the bar set before the run, P98c2 fails.**
+- **Progress on every reading:** the response from -0.34 to -0.03 at 4 steps, the contrast between plans from 0.63 to
+  0.70, and the forecast on ordinary episodes 15% better at 4 steps. Seeing the tapes' commands in the branches helped
+  the ordinary forecast too.
+- **The limit is still the view's shift between plans, not the reaction.** Where nothing reacts, the model still errs
+  4.6 px at 4 steps between two plans; exact geometry errs 0. The reaction it would have to add is 6.1 px. The
+  branches give each training episode 3 moments of the unusual commands; the episodes give none (P99's finding).
+- **What the rule says:** between its two failure cases. The contrast is partly learned, and the response stays at
+  0, but the view's shift is not learned well enough for the reaction to show. P99 (your choice, the corpus with the
+  Genesis mix) addresses exactly that, and comes next.
+- **The progress ledger:** P98c2 is the first failure on the P98c path, and progress on the bar's own reading.
+
+**P99's slot re-bench** (P98b round 2's slots on the coverage corpus's validation split, `eval.feature_slot_bench`):
+
+| | Interactive corpus | Coverage corpus |
+|---|---|---|
+| Bound, near and middle | 74.7% | **68.1%** |
+| Bound, near / middle / far | 93.2% / 40.5% / 8.0% | 93.0% / 34.6% / 7.2% |
+| Held 8, near and middle | 94% | 94% |
+| Near obstacles' share of near and middle | 64.9% | 57.4% |
+
+- By PLAN P99's rule (kept at 70% or more and within 5 points of 74.7%), **the slots are not kept**, so the job
+  stopped before the caches.
+- Most of the drop is the mix of distances: the coverage robot faces obstacles less, so fewer are near. Near binding is
+  unchanged. Re-weighted to the first corpus's mix, binding would be 72.0%. Middle binding is 6 points lower.
