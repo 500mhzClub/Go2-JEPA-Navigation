@@ -7185,6 +7185,14 @@ It is the first-person slot world model's recipe candidate. Not yet shown: the r
   - rendered, encoded by the frozen DINOv2 and carried by P98b round 2's slots, with no labels.
   - The validation branches (`p99_val_branches`) are the bench's, unchanged. P99's plan had the p99s slots here; they
     stay P98b round 2's, so this is one change.
+- **Built and checked:**
+  - The branches were built 17:32–17:45. Each history matches the slot cache at its moment exactly, and the tapes'
+    first commands differ by 1.3 a tape on average.
+  - GPU against float64 passes (no tensor fails).
+  - A step takes 0.133 s, so P103b's 30,000 steps would take 66 minutes. **20,000 steps a seed** (about 44 minutes)
+    fits the 45-minute rule: P103b's validation loss plateaued by 9,000. Snapshots every 2,500 steps show the
+    rest.
+  - Two seeds, one after the other (`p104.sh`, `runs/p104{0,1}`).
 - **Bars, both seeds:**
   - **P98c2's:** the response to the plan explained above 0 at 4 steps, with its interval above 0 (P103b −0.7 to −0.9);
   - **kept from P103b:** the tapes' first step at most 3.09 px, and the forecast at 8 steps at most 9.17.
