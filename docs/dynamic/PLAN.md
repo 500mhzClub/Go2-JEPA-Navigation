@@ -6820,6 +6820,75 @@ for the reason the check gives.
 **Dropped (your choice, about 10:45)** before it started, on the check above. Nothing ran; `runs/p99e*` do not
 exist.
 
+### P100. Patches for the scene, slots for the dynamic objects (set out 27 November, 11:10; your direction, for approval)
+
+**Why** (STATUS, the cause after P99d):
+- The slot world model learns mostly from region slots: 95% of slot-frames are floor, walls, sky and fragments. Their
+  centroids are not positions of anything.
+- So it predicts the obstacles' moves at a third of their size: 2.2–3.0 px against 9.3 px on the plans' first step.
+- The view's shift is a field over the whole frame. DINOv2's patches carry it: P98a matched 94–98% of patches from
+  frame to frame.
+- Slots then only have to carry what moves on its own.
+
+**The design** (your direction: slots for dynamic objects, the rest as patches):
+- **Scene tokens:** the frozen DINOv2 ViT-S/14 patch grid (16 x 16 x 384) pooled 2 x 2 to 8 x 8, so 64 tokens a frame.
+  They cover the whole frame, objects included. Not one pooled token for the remainder: one summary of the background
+  barely changes when the view turns, which is P99's failure.
+- **Object slots:** a few slots, only for what moves on its own (stage 2: bound to what the scene stream cannot
+  predict from the action).
+- **One predictor over both,** the robot's action by AdaLN as now. The object slots attend to the scene tokens around
+  them, so each obstacle takes the view's shift at its own place.
+- **Separate loss terms,** each over its own spread: the scene (patch features) and the objects (slot states). 64
+  scene tokens must not drown 1–3 obstacles.
+
+**Stages,** one change each, **two seeds every run** (P99d: the seeds differ by more than any gain since P98c1):
+
+| Stage | What trains | Question | Bar |
+|---|---|---|---|
+| **P100a** | The scene stream alone | Does a world model over patches learn the view's shift? | Below |
+| P100b | Slots on the scene stream's residual | Do slots then bind the dynamic obstacles and leave the background to the scene? | P98b's (bound at least 70%, held 8 at least 65%), plus the share of slots on obstacles, set out with P100a's reading |
+| P100c | The joint model | Does it predict the obstacles' responses to the plan? | P98c2's (response explained above 0 at 4 steps, interval above 0) |
+
+**The settled Go2 parts, carried or not** (the rule from 27 November):
+
+| Part | Here |
+|---|---|
+| The coverage mix and its L0 gate | Carried: the same coverage corpus |
+| Continuous body-frame commands | Carried |
+| Inverse dynamics (idm100) | Held as the planned fix if the scene stream ignores the action. It applies to a whole-view latent, as on the Go2 |
+| SIGReg | Not needed: the encoder is frozen, so nothing upstream can collapse |
+| Seeds | Two a run, from P99d |
+
+**P100a: the scene stream alone (for approval; not built)**
+- **Data:** the coverage corpus's DINOv2 features (1,000 training and 200 validation episodes,
+  `outputs/data/reactive_balls_fp_cover_dinov2s`), pooled to 8 x 8. The validation tapes are re-encoded with their
+  patch features kept (`feature_branches` keeps only the slots today).
+- **Model:** the slot world model's predictor (4 blocks, width 128, AdaLN-zero on the action, residual from the last
+  frame), with 64 tokens a frame and an embedding for each grid position. A linear layer in (384 to 128) and out (128
+  to 384). History 4 frames (256 tokens a window; 12 would be 768): the action, not the history, sets the view's
+  shift.
+- **Loss:** L1, teacher-forced and rolled out 8 steps, on the patch features, each over its spread (as the slot
+  vectors' part now).
+- **Scoring the view's shift** (labels only to pick the obstacles and score them):
+  - At each moment, each bound near or middle obstacle is described by its patches' mean feature (the labels' cover).
+  - In each tape's predicted patch grid at step k it is found by matching: a soft-argmax over the cosine similarities,
+    which gives places finer than a cell.
+  - The same matching on the tapes' true features is **the matching floor**: the error of the method itself.
+  - Then P99's readings: the tapes' first step, and the quiet-pair error between two plans.
+- **Before training:** the matching floor at 1 step at most 1.5 px. If the 8 x 8 grid is too coarse, the measure moves
+  to 16 x 16 before anything trains. GPU against float64; the step time sets the length, 45 minutes or less a seed.
+- **Bars, both seeds:**
+  - the tapes' first step at most 3.09 px (the direct fit's);
+  - the quiet-pair error at 4 steps at most 2.59 px (P99a's bar);
+  - with the commands zeroed, at least 10% worse at 4 steps.
+- **What it decides:**
+
+  | Reading | Next |
+  |---|---|
+  | Passes | P100b, slots on the residual |
+  | Fails, and zeroing the commands changes little | The scene stream ignores the action: inverse dynamics on its predicted grid (the Go2 fix) |
+  | Fails, and the commands are used | The patch predictor's form: a step back, to you |
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
