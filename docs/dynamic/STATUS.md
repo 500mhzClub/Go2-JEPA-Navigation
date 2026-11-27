@@ -8919,3 +8919,31 @@ episodes before validation was read (`diagnosis/p101a_gate.py`, `.json`).
   view when the robot translates. An obstacle moves a median 1.24 px a step in the world (the robot 1.39). In view,
   its own motion looks like a static thing's at another depth. Telling them apart needs depth.
 - By PLAN P101a: fails, back to you.
+
+## P102a: P99a with the scene stream's 64 tokens beside its slots. Fails; at equal length the scene tokens make the slots worse (27 November)
+
+PLAN P102a (your choice A). 6,500 steps a seed, 14:11–15:42. The control is P99a exactly, without the scene, at the
+same 6,500 steps (`runs/p102ctl0`, `runs/p102ctl1`, 15:42–15:53). It was run because P99a's earlier weights were
+gone: the reason for the new logging rule (PLAN, "Compute and order").
+
+| Reading (P99's obstacles and tapes) | P102a seed 0 / 1 | Control (P99a at 6,500) seed 0 / 1 | P99a (30,000) | Bar |
+|---|---|---|---|---|
+| Tapes' first step, median px | **8.21 / 8.11** | 6.73 / 7.01 | 5.10 | at most 3.09 |
+| Its predicted size (truth 9.30) | **1.05 / 1.09** | 2.68 / 2.18 | about 3.0 | — |
+| Forecast at 1 / 4 / 8 steps (holding still 2.82 / 8.06 / 10.19) | 3.02 / 7.36 / 9.81; 2.93 / 7.62 / 9.70 | 2.44 / 7.08 / 9.60; 2.61 / 7.23 / 9.46 | 2.10 / 6.95 / 9.03 | — |
+| Commands zeroed at 4 steps | 4% / 1% worse | 11% / 7% worse | 12% worse | at least 10% worse |
+| Quiet-pair error at 4 steps | 10.03 / 10.15 | 7.65 / 7.70 | 7.03 | at most 2.59 |
+| Training loss, steps 5,000–6,500: slots (teacher-forced / rolled out) | 0.737 / 1.344; 0.714 / 1.352 | 0.698 / 1.266; 0.694 / 1.311 | — | — |
+| The same, scene (P100a at the same steps: 0.43 / 0.56) | 0.461 / 0.609; 0.477 / 0.634 | — | — | — |
+
+- **It fails every bar on both seeds, and the seeds agree.**
+- **Length explains part:** P99a itself at 6,500 steps reads 6.7–7.0 px against its 5.10 at 30,000.
+- **The scene tokens make it worse at equal length:**
+  - the predicted move halves (1.1 against 2.2–2.7 px);
+  - the commands are barely used (1–4% against 7–11%);
+  - both halves' training losses are worse than in their own models at the same steps.
+- One predictor of the same size, its attention spread over 840 tokens a window instead of 72 or 256, fits each part
+  less well. Nothing in the short run makes a slot use the scene.
+- By PLAN P102a's table (the obstacles' predicted first step under half their true move): a step back, to you. It's
+  also the third failure in a row since the last step back (P100a, P101a, P102a). So first principles and the
+  literature (PLAN, "The step back after P102a").

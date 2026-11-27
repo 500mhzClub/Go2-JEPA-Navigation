@@ -7053,6 +7053,60 @@ So part of the near obstacles' signal is parallax. On this toy an obstacle's own
 - **Settled Go2 parts:** as P100's table. The coverage corpus and continuous commands are carried. Inverse dynamics is
   held as the fix if the commands are ignored. SIGReg is not needed (the front end is frozen). Two seeds.
 
+**In the event** (STATUS, P102a): it fails every bar on both seeds. The tapes' first step is 8.21 / 8.11 px, and the
+obstacles' predicted move is 1.1 px against 9.3. The control, P99a at the same 6,500 steps, reads 6.7–7.0 px with a
+predicted move of 2.2–2.7. So the scene tokens make the slots worse at equal length, and both halves fit less well
+than in their own models. By the table: a step back, to you.
+
+### The step back after P102a (27 November, 16:00; for your decision)
+
+**Three failures in a row** since the step back after P99c/P99d: P100a, the P101a gate, and P102a. By the iterate
+rule: first principles and the literature.
+
+**First principles.** An obstacle's move in view is two parts:
+- **the view's shift at its place,** set by the command and the obstacle's depth;
+- **its own motion,** its kind and its reaction (about 1.2 px a step in the world).
+
+On the plans' first step the first part is most of the 9.3 px. Every first-person world model has fallen short on it:
+
+| Model (the tapes' first step, P99's obstacles) | Predicted move (truth 9.30) | Error |
+|---|---|---|
+| The direct fit: an MLP on a bound obstacle slot's position, last two steps and the command, one step, L1 | — | **3.09** |
+| P99a, the slot world model, 30,000 steps | about 3.0 | 5.10 |
+| The same at 6,500 steps (P102a's control) | 2.2–2.7 | 6.7–7.0 |
+| P102a, with the scene tokens | 1.1 | 8.1–8.2 |
+| P100a, patches (read by the locator, another instrument) | about 0.5–0.7 of the move | 3.2–3.4 |
+
+- **The information is in the slots' inputs:** the direct fit reads 3.09.
+- **And the slot vector tells which slot is which.** Trained on every slot with its vector, the fit does as well on the
+  obstacles (P99c's step back). Blind to that, it errs 6.7, as the world models do.
+- **So the slot world model misses what a small MLP gets from the same data.** The P99c step back ruled out:
+  - the corpus, training on every slot, slot weights, the inputs' scale and the vector target (in the fit);
+  - the batch (P99d).
+- **Two suspects that separate the fit from the world model were never run:**
+  - the 8-step rollout term, two thirds of the world loss (1.27 against 0.69 for the teacher-forced term), where
+    compounding uncertainty pays a shrunk step;
+  - the transformer's form, the command arriving only by AdaLN, where the fit takes it as a direct input. P99c's
+    command in every token did worse.
+
+**The literature:**
+- **Fixed cameras.** The object-centric world models that work (SlotFormer, OCVP, SOLD) are all on fixed cameras.
+  Their slots are objects, so region slots never arise. DINO-WM's patch world model also has fixed cameras.
+- **Moving cameras.** Here the systems give the model geometry or predict whole frames. SAVi++ adds depth to cope with
+  camera motion. Motion-based discovery (Guess What Moves) explains optical flow with a model of the camera's motion.
+  Navigation World Models predict whole egocentric frames from the relative pose, by diffusion.
+- **The gap.** None of these learns each object's ego-induced motion from slots alone. That is the step our
+  first-person world models fail.
+
+**The options:**
+
+| Option | What | For | Against |
+|---|---|---|---|
+| **A (recommended): P99a with the rollout term off** | Teacher-forced one step only, as the direct fit is. Two seeds at P99a's 30,000 steps (about 20 minutes each). Bar: the tapes' first step at most 3.09 on both seeds, with the predicted move reported | The cheapest test of the first untested suspect, one change. If it passes, the rollout's compounding is what shrinks the moves, and the fix is in how the rollout trains (no gradient through the fed-back steps, or each step's error over its own spread). If it fails, B | A diagnosis, not a recipe: the planner needs rollouts |
+| B: a per-slot dynamics head | Inside P99a, each slot's step from a small MLP of the direct fit's form (its position, last two steps, vector and the command), the transformer adding the interactions | It builds the fit's form into the world model | Bigger than A, and only needed if A fails |
+| C: the ground-frame bridge | Place each obstacle slot on the floor from where it meets it (the Go2's camera height and lens are known). The robot's own motion then becomes a rigid move from its odometry, and the world model learns only the obstacles' own motion and reactions: the top-down toy's setting, where C3 was shown | The literature's way with moving cameras: give the model the geometry | A built geometric step, against your fully-learned rule. Each slot's floor contact has to be found |
+| D: re-scope | C3 rests on the top-down toy (P89c). First person shows discovery (P98b) and the scene stream (P100a). The first-person world model moves to the Go2 stage | Protects the paper's time | Leaves C3 unshown in first person |
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
