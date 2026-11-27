@@ -63,6 +63,9 @@ class SlotWorldConfig:
                                   # `predict_state`), for predicting in the ground frame where the robot itself moves
     ego_steps: bool = False       # P59: with `relative`, each step is the view's step plus the robot's own action at it:
                                   # the slot's step relative to the ground (the view moves by minus the robot's step)
+    action_per_token: bool = False  # P99c (raw slots): each token's input to the predictor also carries its frame's
+                                    # action (the one leading to the next frame), beside its position, so the action's
+                                    # effect can depend on the slot's place in view (first person: the view's shift)
     interaction: bool = False     # P71: an explicit response head. Each non-robot slot's position step gains
                                   # h(geometry, action) - h(geometry, 0), from its position and velocity relative to the
                                   # robot's slot (by `self_flag`), its own last two steps and the robot's action: the action
@@ -155,10 +158,13 @@ class SlotWorldModel(nn.Module):
         self.head = nn.Sequential(nn.Linear(c.latent, 256), nn.GELU(), nn.Linear(256, 2))
         if c.raw_slots:                                              # SlotFormer's way: linear in and out of the predictor
             self.state_in = nn.Linear(c.slot_dim+2+(6 if c.relative else 0)+(4*c.frequencies if c.position_fourier else 0)
-                                      +(2 if c.robot_relative else 0)+(1 if c.self_flag else 0), c.latent)
+                                      +(2 if c.robot_relative else 0)+(1 if c.self_flag else 0)
+                                      +(c.action_dim if c.action_per_token else 0), c.latent)
             self.state_out = nn.Linear(c.latent, c.slot_dim+2)
             nn.init.zeros_(self.state_out.weight)                     # residual: starts as a copy
             nn.init.zeros_(self.state_out.bias)
+        elif c.action_per_token:
+            raise ValueError('action_per_token needs raw_slots')
         self.place = nn.Sequential(nn.Linear(c.latent, 256), nn.GELU(), nn.Linear(256, 2))   # P40b, trained jointly
         if c.interaction:                                            # P71: the response head, starting at no response
             h = c.interaction_hidden
@@ -420,6 +426,8 @@ def predict_state(world, states, actions, extra=None, flag=None, horizon_first=F
         x = torch.cat((x, extra), -1)
     if world.config.self_flag:                   # P63: (B, K), 1 for the slot on the robot, the same at every frame
         x = torch.cat((x, flag.float()[:, None, :, None].expand(*x.shape[:3], 1)), -1)
+    if world.config.action_per_token:            # P99c: (B, T, A), frame t's action beside every slot's own inputs
+        x = torch.cat((x, actions.float()[:, :, None].expand(-1, -1, x.shape[2], -1)), -1)
     blind = world.config.interaction and world.config.action_blind     # P79: the action only through the head
     latent = world.predictor(world.state_in(x), world.action_encoder(torch.zeros_like(actions) if blind else actions))
     step = world.state_out(latent)

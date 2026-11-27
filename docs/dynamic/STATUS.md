@@ -8646,3 +8646,77 @@ through), every slot alike, 30,000 steps (23:24–00:37). GPU against float64 fi
   stopped before the caches.
 - Most of the drop is the mix of distances: the coverage robot faces obstacles less, so fewer are near. Near binding is
   unchanged. Re-weighted to the first corpus's mix, binding would be 72.0%. Middle binding is 6 points lower.
+
+## P99a: P98c1b's world model on the coverage corpus. Fails: the command's path, not the corpus, is the limit (27 November)
+
+PLAN P99 step 3. P98c1b's setting (equal slots, 30,000 steps) on the coverage corpus's caches, P98b round 2's slots.
+The caches and validation branches 01:13–01:44, training 01:44–04:03, benches to 04:07.
+
+**It ran long.** Training took 2 hours 19 minutes, against P98c1b's 24 minutes alone. It shared the GPU with the
+slots' retraining, which slowed it about sixfold. My estimate assumed a free GPU, and the 45-minute rule was broken
+without a justification in PLAN.
+
+**The bars** (coverage validation split; near and middle obstacles; motion error, px):
+
+| Bar | Reading | |
+|---|---|---|
+| At 4 / 8 steps, 10% below holding still (8.06 / 10.19) and constant velocity (11.87 / 24.58) | 6.95 / 9.03 (14% / 11% below holding still) | passes |
+| With the commands zeroed, 10% worse at 4 steps | 7.75 (12% worse) | passes |
+| The view's shift between plans: quiet-pair median error at 4 steps at most 2.59 px | **7.03 px** | **fails** |
+
+Response explained: -3.17 / -1.38 / -0.07 at 1 / 4 / 8 steps (the slot floor +0.86 / +0.59 / +0.61).
+
+**The cross-check** (benches only, each world model on the other corpus's validation data):
+
+| World model (trained on) | Coverage episodes, 4 steps | Coverage branches, quiet at 4 | First corpus's episodes, 4 steps | First corpus's branches, quiet at 4 |
+|---|---|---|---|---|
+| P98c1b (first corpus) | 5.99 | 4.72 | 5.62 | 5.18 |
+| P98c2 (first corpus, with the branch term) | 5.35 | 5.74 | **4.80** | **4.63** |
+| P99a (coverage corpus) | 6.95 | 7.03 | 6.83 | 5.94 |
+
+P99a is worse than P98c1b on both corpora, its own included. The new corpus did not teach the commands' effect. (One
+run each, so some of the gap may be run-to-run.)
+
+**The direct fit on the tapes** (`diagnosis/p99a_direct_fit.py`). P98c1's direct fit is a small network fitted on the
+coverage training slots, from a bound obstacle slot's position, its last two steps and the command, to its next
+position. It is scored at 1 step against the obstacle's move, on the episodes and on the validation tapes (every bound
+obstacle under each tape's first command):
+
+| Median error, 1 step (px) | All | Standing still | Hard turn with a full step | Abrupt change of command | Steady |
+|---|---|---|---|---|---|
+| Share of the tapes' first steps | 100% | 30% | 34% | 90% | 10% |
+| Share of the training samples | 100% | 5% | 1.3% | 28% | 72% |
+| **Direct fit, tapes** | **3.09** | 1.74 | 4.20 | 3.25 | 1.71 |
+| P99a, tapes | 5.10 | 1.15 | 8.95 | 5.57 | 1.95 |
+| P98c1b, tapes | 5.52 | 1.13 | 8.68 | 5.99 | 1.93 |
+| P98c2, tapes | 3.81 | 0.91 | 6.43 | 4.02 | 2.00 |
+| Holding still, tapes | 9.30 | 0.89 | 15.57 | 11.09 | 2.15 |
+| Slot floor, tapes | 1.22 | 0.48 | 1.99 | 1.29 | 0.76 |
+| Direct fit, episodes | 1.60 | 0.54 | 3.49 | 2.55 | 1.33 |
+
+- The coverage corpus's tape commands mostly fall in well-visited cells: 4.3% fall in cells that hold under 0.1% of
+  its commands, against 22.5% for the first corpus (`diagnosis/p99a_commands.py`). The joint of a hard turn and a full
+  step is still rare: 2.8% of the corpus's commands, 18% of the tapes' and 45% of the tapes' first steps.
+- **The information is in the inputs.** Fitted on positions alone, from the same data, the direct fit reads the
+  tapes' first step 40% better than P99a. The world models fall behind it most where the command changes abruptly or
+  turns hard, which is where the history cannot stand in for the command.
+- **The world model's path for the command is the limit.** The command reaches it only through AdaLN, a scale and
+  shift shared by every token in a frame. The direct fit has the command beside each slot's position.
+
+**The slots' retraining** (`runs/p99s`, P98b round 2's recipe on the coverage features, 01:13–04:03):
+
+| Step | Bound, near and middle | Near | Middle | Far | Held 8 |
+|---|---|---|---|---|---|
+| 5,000 | 38.7% | 63.5% | 5.3% | 0.3% | 93.4% |
+| 10,000 | 67.3% | 92.3% | 33.7% | 4.0% | 92.9% |
+| 15,000 | 69.7% | 92.1% | 39.3% | 5.9% | 94.2% |
+| **20,000** | **71.1%** | 92.5% | 42.4% | 7.8% | 93.6% |
+| P98b round 2's slots on this corpus | 68.1% | 93.0% | 34.6% | 7.2% | 93.7% |
+
+It passes P98b's bars (bound at least 70%, held 8 at least 65%) and binds more than P98b round 2's slots on this
+corpus, mostly through the middle distance (+7.8 points). By PLAN P99's rule, these are the slots for P99b.
+
+**Reading and the rules:**
+- **P99a fails.** By the progress ledger it is no progress (best: P98c2's 4.80 px at 4 steps and 4.63 px quiet).
+- By the iterate rule it is the second failure in a row (P98c2, P99a), so my recommended fix runs: **P99c**, the
+  command in every slot's token (PLAN P99c; launched 04:17). A third failure means the step back.

@@ -6660,6 +6660,63 @@ P98c2 runs on to its end meanwhile (your choice). It reads whether the branches 
     least 70%, held 8 at least 65%) and bind more than P98b round 2's slots on this corpus.
   - Both from 01:13, one GPU process each.
 
+**In the event** (STATUS P99a):
+- **P99a fails** the view-shift bar. The quiet-pair error at 4 steps is 7.03 px (bar at most 2.59). The forecast bars
+  pass narrowly: 6.95 / 9.03 px at 4 / 8 steps, 14% and 11% below holding still; with the commands zeroed, 12% worse at
+  4 steps.
+- **It ran long.** Training took 2 hours 19 minutes (01:44–04:03) against P98c1b's 24 minutes alone. Sharing the GPU
+  with the slots' retraining slowed it about sixfold. My estimate assumed a free GPU; the 45-minute rule was broken
+  without a justification in PLAN.
+- **The cross-check** (benches only): P99a is worse than P98c1b on both corpora, its own included (6.95 against 5.99
+  px at 4 steps on the coverage episodes). The corpus did not teach the commands' effect.
+- **The direct fit on the tapes** (`diagnosis/p99a_direct_fit.py`): P98c1's direct fit (a small network fitted on the
+  coverage training slots' positions alone) reads the tapes' first step at 3.09 px. P99a reads it at 5.10, P98c1b at
+  5.52 and P98c2 at 3.81. On a hard turn with a full step (34% of the tapes' first steps, 1.3% of the training samples),
+  the direct fit errs 4.20 px and the world models 6.4–9.0. **The information is in the inputs; the world model's path
+  for the command is the limit, not the corpus.**
+- **The slots' retraining (`runs/p99s`)** binds 71.1% near and middle at 20,000 steps (near 92.5%, middle 42.4%), held
+  8 93.6%. It passes P98b's bars and binds more than P98b round 2's 68.1%, so by the rule above it is the slots for
+  P99b.
+- **The rules:**
+  - The progress ledger: P99a is no progress on the bars' readings (best: P98c2's 4.80 px at 4 steps and 4.63 px
+    quiet).
+  - The iterate rule: the second failure in a row (P98c2, P99a), so my recommended fix runs (P99c). A third failure
+    means the step back.
+
+### P99c. P99a with the command in every slot's token (27 November, launched 04:17; the iterate rule)
+
+**Why:** the direct fit has the command beside each slot's position and reads the tapes' first step at 3.09 px.
+The world model gets the command only through AdaLN, a scale and shift shared by every token in a frame, and errs
+5.10 px. A slot's shift in view depends on the command and the slot's place in view together:
+- a turn moves everything sideways by about the same amount;
+- a step moves things outward from the centre, the nearer ones more.
+
+This is the first-person form of P98c1's planned fix for "the action's path is the limit" (P59's `ego_steps` adds
+the robot's step to each slot's step; in first person the view's shift is not the robot's step).
+
+**The change** (`models.slot_world`, option `action_per_token`): each token's input to the predictor also carries
+its frame's command (forward, sideways, turn: the one leading to the next frame), beside its position and last two
+steps. Everything else is P99a's: the corpus, P98b round 2's slots and caches, equal slots, 30,000 steps. AdaLN is
+unchanged.
+
+**Before the run:**
+- a unit test (the option adds three inputs and starts as P99a's model);
+- GPU against float64 on the validation cache, with every weight perturbed;
+- about 25 minutes alone on the GPU.
+
+**Bars:**
+- **The tapes' first step** (P99a's direct-fit reading, every bound near and middle obstacle under each tape's first
+  command): median error at most 3.09 px, the direct fit's. The command's path then reads what the inputs hold.
+- P99a's bars, reported again: the forecast bars, and the quiet-pair error at 4 steps at most 2.59 px.
+
+**What it decides:**
+
+| Reading | Next |
+|---|---|
+| Passes the tapes' bar | P99b on P99c's setting (the paired term on the coverage branches, P98c2's bar), on the p99s slots by P99's rule; the caches rebuilt |
+| Better than P99a by 10% or more (4.59 px or less), short of 3.09 | The path helps but is not all of it; this is the third failure in a row, so the step back |
+| Within 10% of P99a | The path is not the limit; the suspect becomes the objective (the 128-d vector learned with the position). Third failure: the step back, and two rungs without progress mean the reassessment with you |
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
