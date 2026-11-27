@@ -6950,6 +6950,64 @@ are used": a step back, to you (below).
 | B: P100b as planned | Slots on the feature residual | Cheapest; already designed | The measured premise says it fails (AUC 0.56) |
 | C: a bigger scene stream | DINO-WM's form: all 16 x 16 patches at full width, the action joined to every patch | A known recipe for world models on DINOv2 patches | P100a is already at the bound of moving content. DINO-WM's tasks are seen from fixed cameras, not egocentric |
 
+**Your choice (13:15): A.**
+
+### P101. Objects from their own motion: slots bound to the motion the action does not explain (27 November, 13:20; your choice A)
+
+**Stages,** one change each:
+
+| Stage | What | Bar |
+|---|---|---|
+| **P101a** | The gate, no training: does matched motion less the command's single out the moving obstacles? | Below |
+| P101b | P100a's scene stream gains a motion head: each token's motion from the action, trained on DINOv2's matches (no labels) | Set out with P101a's reading |
+| P101c | Slots, a ceiling of 8, bound to the motion the head leaves (P100b with the new signal) | P100b's, held-out 4–5 obstacles included |
+| P101d | The joint model | P100c's: the response to the plan explained above 0 at 4 steps |
+
+**P101a: the gate** (CPU or GPU, no training; labels only to score):
+- **Features:** the 16 x 16 DINOv2 patches of the coverage corpus, standardised as P100's caches.
+- **Matched motion:** for each token at t, the cosine similarity with every token at t+k within a window (radius 4
+  tokens at k = 1, 8 at k = 4). A soft arg-max at temperature τ gives where it went. **The match's confidence** is
+  1 less the softmax's entropy over the log of the window's size. Plain floor and sky match flatly, so they score
+  low.
+- **The command's motion:** for each grid position, a linear map from the commands summed over the k steps (and a
+  constant). It is fitted on training background tokens, weighted by confidence. It's crude: P101b's head will read
+  the features too, and so depth.
+- **Each token's score:** its confidence times the size of its matched motion less the command's.
+- **Chosen on training episodes,** before validation is read: τ from 0.02, 0.05 and 0.1, and the confidence weight on
+  or off, by the AUC at k = 4.
+- **The bar** (validation, P99's moments t = 11, 15, …): **AUC at least 0.85 at k = 4**. It compares the tokens
+  covered by obstacles moving on their own (cover over 0.5, and world speed over 0.5 px a step over the window; 89%
+  of visible obstacle steps) with background tokens (cover under 0.05). k = 1 and all obstacles are also reported.
+  P100a's feature error gives 0.56; crude 8 x 8 matching 0.77.
+- **What it decides:** passes → P101b. Fails → back to you, with the AUC by distance and by obstacle size.
+- **Settled Go2 parts** (the rule from 27 November): none apply to a gate without training. P101b carries P100's list.
+
+**In the event** (STATUS, P101a): it fails, at AUC 0.759 at 4 frames. By distance: under 10, 0.81; beyond 30, 0.49.
+The confidence weight hurts, because the plain cylinders match less surely than the background. A label-free
+dominant-motion fit makes it worse (0.59): a near cylinder fills enough of the frame that a smooth fit absorbs it.
+So part of the near obstacles' signal is parallax. On this toy an obstacle's own motion (1.24 px a step, the robot
+1.39) looks in view like a static thing's at another depth. Back to you.
+
+### The reassessment after P101a (27 November, 13:55; for your decision)
+
+**Where things stand:**
+- P100a and P101a fail since the step back. The progress ledger and P101a's table both call for a reassessment.
+- **Finding the obstacles from motion is weak on this toy, for two physical reasons:**
+  - The plain cylinders match only at their edges.
+  - Their own motion is about the robot's speed, so in view it looks like a static thing's parallax.
+- Feature error is weaker still (P100a).
+- **What has worked:**
+  - Appearance finds the obstacles: P98b round 2's slots bind 75% of near and middle obstacles, and 93% of near ones.
+  - Patches learn the view's shift: P100a is the best reading yet by a third.
+
+**The options:**
+
+| Option | What | For | Against |
+|---|---|---|---|
+| **A (recommended): appearance finds the objects, and the world model gets the scene** | P98b round 2's slots and P100a's 64 scene tokens in one predictor, with separate losses. The slots attend to the scene tokens, so each obstacle can take the view's shift at its own place, as learned from the whole frame. This is P100c without stage 2's binding. Bars: P99's on the obstacle-bound slots, both seeds (the tapes' first step at most 3.09, quiet pairs at most 2.59, commands zeroed at least 10% worse). Then the response to the plan (P98c2's bar) | It goes straight at C3, the response to the plan, with the two parts that have each passed or gained. It tests P99's cause directly: do the scene tokens stop the region slots teaching small moves? | The slots still carve the background (5 of 6), so it's not yet "slots only for dynamic objects". On this toy, the claim becomes objects found by appearance, with their dynamics from the world model. Discovery from motion would wait for textured worlds (the Go2's) |
+| B: a textured toy, then the gate again | Re-render the coverage corpus with textured obstacles and walls, as the Go2's world has. Re-encode, rerun P101a. About half an hour | Tests whether plain surfaces are the limit | The parallax ambiguity stays. P98a found stripes hurt DINOv2's grouping |
+| C: P101b anyway | A motion head that reads the features (so depth, from where an obstacle meets the floor and its size), trained on the matches. Then the gate again | It's what a full route from motion would need | A third layer of machinery before any slot trains, on matches that are weak on this toy |
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

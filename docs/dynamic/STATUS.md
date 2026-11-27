@@ -8892,3 +8892,30 @@ PLAN P100a. 18,000 steps a seed, 11:38–12:47 (`runs/p100a0`, `runs/p100a1`).
   feature space that is the whole background, almost as much as the obstacles (AUC 0.56).
 - **What still holds:** DINOv2's features find an obstacle again across frames (the matching floor 0.96 px), and
   motion, even crudely matched per token, separates obstacles better than feature error.
+
+## P101a: the motion gate. Fails: matched motion less the command's gives AUC 0.76 at 4 frames (bar 0.85) (27 November)
+
+PLAN P101a (your choice A). No training; 16 x 16 DINOv2 patches; τ and the confidence weight chosen on 250 training
+episodes before validation was read (`diagnosis/p101a_gate.py`, `.json`).
+
+| Matching (validation, 200 episodes) | AUC at 1 frame | AUC at 4 frames (bar 0.85) |
+|---|---|---|
+| **τ 0.1, no confidence weight (chosen on training: 0.763 at 4)** | 0.729 | **0.759** |
+| τ 0.05 / 0.02, no confidence weight | 0.705 / 0.668 | 0.727 / 0.682 |
+| With the confidence weight (best of three τ) | 0.589 | 0.648 |
+| Matched motion alone, nothing taken out | 0.631–0.659 | 0.682–0.696 |
+| For reference: P100a's feature error (8 x 8); crude 8 x 8 matching | 0.56; 0.77 | —; 0.76 |
+
+- **By distance** (the obstacles are identical cylinders, so distance is size), at 4 frames: under 10 0.81, 10–20
+  0.72, 20–30 0.57, beyond 30 0.49. All obstacles, moving or not: 0.76 (89% of visible obstacle steps are moving).
+- **The confidence weight hurts:** obstacles match less surely than the background (0.29 against 0.36). The plain
+  cylinders' interiors are uniform, so only their edges say where they went.
+- The command's map per position explains 51% of the background's matched motion at 16 x 16 (22% at 8 x 8).
+- **A better model of the robot's own motion does not rescue it** (`p101a_dominant.py`). Each frame's dominant
+  motion, fitted from its own matches (label-free, robust, a quadratic flow), explains 64% of the background's
+  matched motion. But it leaves AUC 0.59 at 4 frames, and 0.53 on near obstacles. A near cylinder fills enough of the
+  frame that a smooth fit absorbs its motion.
+- **So part of the gate's 0.81 on near obstacles is parallax, not their own motion.** Near things slide further in
+  view when the robot translates. An obstacle moves a median 1.24 px a step in the world (the robot 1.39). In view,
+  its own motion looks like a static thing's at another depth. Telling them apart needs depth.
+- By PLAN P101a: fails, back to you.
