@@ -7207,6 +7207,48 @@ It is the first-person slot world model's recipe candidate. Not yet shown: the r
   | The response passes, a kept bar fails | The term's weight (the iterate rule) |
   | The response fails | The response's own path. As on the top-down toy (P71b), the interaction head is the next rung |
 
+**In the event** (STATUS, P104): **the response bar fails on both seeds.**
+- At 4 steps the response is −0.39 / −0.26 (P103b −0.89 / −0.70). At 8 steps it is +0.09 / +0.25, with intervals
+  across 0.
+- Everything else improves or holds: the contrast between plans (0.73–0.74 at 4 steps), the first step (2.30 / 2.26),
+  the forecast (8 steps 6.4–6.7) and validation.
+
+By the table: the response head.
+
+### P105. P104 with a per-slot command-response head (27 November, 19:17; P104's table, the iterate rule)
+
+- **The head:** each slot's position step gains h(x, a) − h(x, 0) px.
+  - x is the slot's place in view, its last two steps (and whether they exist); a is the frame's command over its
+    range. h is a small network (two layers of 128), zero at birth.
+  - So it is exactly the command's effect on that slot, and zero with no command. The predictor (with the command by
+    AdaLN, as before) carries every other motion.
+- **Why this form:**
+  - It is the response head's first-person form. The top-down head (P71) reads each obstacle relative to the robot's
+    own slot, and in first person there is none: the robot is the camera, so the slot's place in view *is* its place
+    relative to the robot.
+  - Its inputs are exactly the direct fit's (P98c1: 3.09 px on the tapes' first step). So it is also the step back's
+    option B: the fit's form inside the world model.
+  - The paired term then trains the head directly on how two commands' outcomes differ.
+- **One change from P104;** everything else is P104's, the detached rollouts included.
+- **Built:** `command_head` in the slot world model (3 new tests). GPU against float64: median 4.1e-7, none of 72 tensors
+  fail.
+- **Length:** 0.148 s a step. **18,000 steps a seed** (about 44 minutes); P104's 17,500-step snapshot is the
+  like-for-like comparison.
+- **Bars, both seeds** (P104's):
+  - the response to the plan explained above 0 at 4 steps, its interval above 0;
+  - the tapes' first step at most 3.09 px;
+  - the forecast at 8 steps at most 9.17.
+
+  Reported: the quiet-pair error (P99's 2.59; a per-slot command effect is the view's shift at each place) and the
+  response at 1 and 8 steps.
+- **What it decides:**
+
+  | Reading | Next |
+  |---|---|
+  | All pass on both seeds | C3 in first person on learned slots: the first-person planning test, set out for you |
+  | The response fails, but rises above P104's on both seeds | The head's inputs (the slot's size or vector, a depth cue) (the iterate rule) |
+  | The response no better than P104's | Two rungs without progress on the response: a reassessment with you |
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

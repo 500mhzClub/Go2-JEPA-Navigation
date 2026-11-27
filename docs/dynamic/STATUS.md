@@ -8999,3 +8999,26 @@ trick). 30,000 steps a seed, 16:42–17:29.
 - The validation loss plateaus by about 9,000 steps. Snapshots are kept every 2,500 steps.
 - By PLAN P103b's table: **the first-person slot world model's recipe candidate.** Next, the response to the plan
   (P68's paired term, P98c2's bar).
+
+## P104: P103b with P68's paired term. The response bar fails on both seeds; the response moves most of the way and nothing else is lost (27 November)
+
+PLAN P104 (P103b's table). 20,000 steps a seed, 17:46–19:14, on the coverage corpus's new training branches.
+
+| Reading (P99's obstacles and tapes) | P104 seed 0 / 1 | P103b seed 0 / 1 | Bar |
+|---|---|---|---|
+| **Response to the plan explained, 4 steps** | **−0.39 [−1.07, +0.06]; −0.26 [−0.79, +0.11]** | −0.89; −0.70 | above 0, interval above 0: **fails** |
+| Response, 1 / 8 steps | −0.53 / +0.09 [−0.38, +0.37]; −0.35 / +0.25 [−0.13, +0.48] | −0.95 / −0.12; −0.96 / −0.05 | — |
+| Contrast between plans explained, 4 / 8 steps | +0.73 / +0.45; +0.74 / +0.50 | +0.63 / +0.33; +0.67 / +0.35 | — |
+| Tapes' first step, median px | 2.30 / 2.26 | 2.59 / 2.54 | at most 3.09: passes |
+| Its predicted size (truth 9.30) | 6.05 / 6.83 | 5.78 / 5.94 | — |
+| Forecast at 1 / 4 / 8 steps | 1.64 / 4.44 / 6.68; 1.65 / 4.12 / 6.39 | 1.60 / 4.37 / 6.60; 1.65 / 4.07 / 6.53 | 8 steps at most 9.17: passes |
+| Commands zeroed, 4 steps | 81% / 91% worse | 82% / 91% worse | — |
+| Quiet-pair error at 4 steps | 4.31 / 4.53 | 5.59 / 4.65 | P99's 2.59 |
+| Validation, teacher-forced / 8-step rollout | 0.571 / 1.20; 0.573 / 1.20 | 0.579 / 1.23; 0.575 / 1.22 | — |
+
+- **The paired term helps everything it touches and costs nothing.** The response, the contrast between plans, the
+  first step and the predicted move all improve, and the forecast and validation losses hold.
+- **The response bar fails.** At 4 steps it more than halves its deficit (−0.26 to −0.39 against −0.70 to −0.89), but
+  it stays below 0. At 8 steps the point estimates are positive (+0.09, +0.25), with intervals across 0.
+- The term's training loss falls from 1.37–1.39 to 1.10–1.17 over the run.
+- By PLAN P104's table: the response's own path, the response head (P71b on the top-down toy).

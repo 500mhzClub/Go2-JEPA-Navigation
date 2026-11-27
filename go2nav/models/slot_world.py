@@ -77,6 +77,12 @@ class SlotWorldConfig:
                                     # in and out (zero-initialised: it starts holding still) and its own L1 term, so each
                                     # slot can read the view's shift at its place from the whole frame
     scene_dim: int = 384
+    command_head: bool = False      # P105 (raw slots, relative): each slot's step gains its response to the frame's
+                                    # command, h(x, a) - h(x, 0), from the slot's place in view, its last two steps and
+                                    # the command: the direct fit's inputs (P98c1, 3.09 px on the tapes' first step),
+                                    # in first person the response head's form (no robot slot: the robot is the camera)
+    command_hidden: int = 128
+    command_scale: tuple = (3., 3., 0.3491)   # each command part over its range (forward, sideways px; turn rad)
     rollout_detach: bool = False    # P103b: in training's rollout, each fed-back prediction carries no gradient (the
                                     # pushforward trick, Brandstetter et al. 2022): every step still learns from the
                                     # model's own inputs, but a late, uncertain step cannot teach the early ones to hedge
@@ -179,6 +185,15 @@ class SlotWorldModel(nn.Module):
             nn.init.zeros_(self.state_out.bias)
         elif c.action_per_token or c.inverse_weight or c.scene_tokens:
             raise ValueError('action_per_token, inverse_weight and scene_tokens need raw_slots')
+        if c.command_head:                                           # P105: starts with no response
+            if not (c.raw_slots and c.relative) or c.interaction or len(c.command_scale) != c.action_dim:
+                raise ValueError('command_head needs raw_slots and relative, without interaction, a scale per command part')
+            h = c.command_hidden
+            self.command_head = nn.Sequential(nn.Linear(8+c.action_dim, h), nn.GELU(), nn.Linear(h, h), nn.GELU(),
+                                              nn.Linear(h, 2))
+            nn.init.zeros_(self.command_head[-1].weight)
+            nn.init.zeros_(self.command_head[-1].bias)
+            self.register_buffer('command_scales', torch.tensor(c.command_scale, dtype=torch.float32), persistent=False)
         if c.scene_tokens:                                           # P102: the scene stream's own layers in and out
             if not c.slot_identity or c.own_history or c.interaction or c.robot_relative or c.inverse_weight:
                 raise ValueError('scene_tokens needs slot_identity (the grid places), without own_history or the heads')
@@ -437,6 +452,16 @@ def interaction_response(world, states, actions, flag, latent=None):
     return r[..., mode, :]
 
 
+def command_response(world, states, actions):
+    """P105: each slot's response to its frame's command, (B, T, K, 2) px: h(x, a) - h(x, 0), x being the slot's place
+    in view over the frame's size (2), its last two steps over STEP_PX (4) and whether they exist (2), a the command over
+    its range. Zero with no command, so the predictor alone carries every other motion."""
+    steps, has = steps_px(world, states)
+    base = torch.cat((states[..., -2:], steps/STEP_PX, has), -1)
+    a = (actions.float()/world.command_scales)[:, :, None].expand(-1, -1, states.shape[2], -1)
+    return world.command_head(torch.cat((base, a), -1))-world.command_head(torch.cat((base, torch.zeros_like(a)), -1))
+
+
 def predict_state(world, states, actions, extra=None, flag=None, horizon_first=False, scene=None):
     """Raw slot states (B, T, K, D + 2) and actions (B, T, 2) to the next states at every position, residual. With
     `relative` (P42) the inputs add the last two steps in px and the position step comes out in px. `horizon_first`
@@ -468,6 +493,8 @@ def predict_state(world, states, actions, extra=None, flag=None, horizon_first=F
         scene_next = scene+world.scene_out(latent[:, :, k:])
         latent = latent[:, :, :k]
     step = world.state_out(latent)
+    if world.config.command_head:                # P105: in px, as `relative` gives the position step
+        step = torch.cat((step[..., :-2], step[..., -2:]+command_response(world, states, actions)), -1)
     if world.config.interaction:                 # P71: the response, in px (`relative` gives the position step in px)
         response = interaction_response(world, states, actions, flag,
                                         latent if world.config.interaction_memory else None)
