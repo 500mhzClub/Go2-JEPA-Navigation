@@ -550,9 +550,12 @@ def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag
         return (e*m).sum()/(m.sum()+1e-8)
 
     pred = predict_state(world, s[:, :n], actions[:, :n], flag=flag, horizon_first=True)   # P94c: no-op unless horizon_response
-    rolled = rollout_state(world, s[:, :n], actions, rollout_steps, flag=flag)
-    terms = dict(pred=error(pred, target[:, 1:n+1], w[:, 1:n+1]),
-                 rollout=error(rolled, target[:, n:n+rollout_steps], w[:, n:n+rollout_steps]))
+    terms = dict(pred=error(pred, target[:, 1:n+1], w[:, 1:n+1]))
+    if rollout_steps:
+        rolled = rollout_state(world, s[:, :n], actions, rollout_steps, flag=flag)
+        terms['rollout'] = error(rolled, target[:, n:n+rollout_steps], w[:, n:n+rollout_steps])
+    else:                                                # P103: teacher-forced one step only, the rollout term off
+        terms['rollout'] = torch.zeros_like(terms['pred'])
     terms['world'] = terms['pred']+terms['rollout']
     if world.config.inverse_weight:                      # P99e: the action from the forecast's steps alone
         held = (w[:, :n] > 0) & (w[:, 1:n+1] > 0)

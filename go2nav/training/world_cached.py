@@ -488,7 +488,7 @@ def train(cache_path, out, overrides=None):
     params = [q for q in world.parameters() if q.requires_grad]
     optimiser = torch.optim.Adam(params, lr=cfg['lr'])
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimiser, schedule(cfg['warmup'], cfg['steps']))
-    window = config.history+cfg['rollout']
+    window = config.history+max(cfg['rollout'], 1)    # P103: rollout 0 trains teacher-forced only
     g = torch.Generator(device=device).manual_seed(cfg['seed'])
     (out/'config.json').write_text(json.dumps(cfg | dict(cache=str(cache_path)), indent=1))
     b = None
@@ -516,7 +516,8 @@ def train(cache_path, out, overrides=None):
             zs = np.load(sp)
             assert np.array_equal(zs['episodes'], np.load(vp)['episodes']), 'the validation scene cache has other episodes'
             vsc = torch.from_numpy(zs['features']).to(device)
-        ve, vt = (x.to(device) for x in fixed_windows(vv.shape[0], vv.shape[1], window, cfg['val_windows']))
+        vr = cfg['rollout'] or 8                     # validation always reads a rollout, even when training has none
+        ve, vt = (x.to(device) for x in fixed_windows(vv.shape[0], vv.shape[1], config.history+vr, cfg['val_windows']))
         validation = (vv, vpos, vm, va, vsc, ve, vt)
 
     @torch.no_grad()
@@ -526,7 +527,7 @@ def train(cache_path, out, overrides=None):
         for j in range(0, len(ve), cfg['batch']):
             ej, tj = ve[j:j+cfg['batch']], vt[j:j+cfg['batch']]
             got = raw_world_losses(world, vv[ej[:, None], tj], vpos[ej[:, None], tj], vm[ej[:, None], tj],
-                                   va[ej[:, None], tj[:, :-1]], cfg['rollout'],
+                                   va[ej[:, None], tj[:, :-1]], vr,
                                    scene=None if vsc is None else vsc[ej[:, None], tj].float())
             for k, x in got.items():
                 sums[k] = sums.get(k, 0.)+float(x)*len(ej)

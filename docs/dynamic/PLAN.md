@@ -7107,6 +7107,27 @@ On the plans' first step the first part is most of the 9.3 px. Every first-perso
 | C: the ground-frame bridge | Place each obstacle slot on the floor from where it meets it (the Go2's camera height and lens are known). The robot's own motion then becomes a rigid move from its odometry, and the world model learns only the obstacles' own motion and reactions: the top-down toy's setting, where C3 was shown | The literature's way with moving cameras: give the model the geometry | A built geometric step, against your fully-learned rule. Each slot's floor contact has to be found |
 | D: re-scope | C3 rests on the top-down toy (P89c). First person shows discovery (P98b) and the scene stream (P100a). The first-person world model moves to the Go2 stage | Protects the paper's time | Leaves C3 unshown in first person |
 
+**Your choice (16:05): A.**
+
+### P103a. P99a with the rollout term off (27 November, 16:10; your choice A at the step back)
+
+- **One change from P99a:** the world loss is the teacher-forced term alone, each history frame's next state. There is
+  no 8-step rollout term, the direct fit's setting. Everything else is P99a's: the slots, settings, equal slot
+  weights, 12-frame history, batch 16 and 30,000 steps.
+- **Built:** `rollout=0` in the trainer (a window of the history plus one frame). Validation still reads an 8-step
+  rollout. One new test; GPU against float64 median 3.7e-7, no tensor fails. 0.006 s a step, so about 4 minutes a
+  seed, plus snapshots every 2,500 steps.
+- **The bench:** P99's, with the rollouts made at test time as always, plus P99's cause measure.
+- **Bars, both seeds:** the tapes' first step at most 3.09 px (P99a 5.10). Reported beside it: the predicted move
+  (truth 9.30, P99a about 3.0), the forecast at 1 / 4 / 8 steps, commands zeroed, the quiet-pair error.
+- **What it decides:**
+
+  | Reading | Next |
+  |---|---|
+  | Passes on both seeds | The rollout's compounding shrinks the moves. Next: a rollout term that does not, for example no gradient through the fed-back steps, so planning keeps its rollouts |
+  | Fails, but the predicted move reaches at least half the truth (4.65 px) on both seeds | The rollout term is part of it. B (the per-slot head) with the rollout off |
+  | Fails, with the predicted move near P99a's | Not the rollout term: B, the per-slot head (the iterate rule) |
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

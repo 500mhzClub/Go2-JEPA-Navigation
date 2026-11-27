@@ -24,7 +24,8 @@ def inputs(t=3):
 def opened(world):
     """Outputs made non-trivial: the out layers and the AdaLN-zero blocks opened."""
     torch.nn.init.normal_(world.state_out.weight, std=.1)
-    torch.nn.init.normal_(world.scene_out.weight, std=.1)
+    if world.config.scene_tokens:
+        torch.nn.init.normal_(world.scene_out.weight, std=.1)
     for blk in world.predictor.layers:
         for p in blk.parameters():
             p.data.add_(.05*torch.randn_like(p))
@@ -85,3 +86,17 @@ def test_without_scene_tokens_nothing_changes():
     assert torch.is_tensor(out) and out.shape == states.shape
     assert world.predictor.space_embedding.shape[2] == 4
     assert model().predictor.space_embedding.shape[2] == 4+S
+
+
+def test_rollout_off_trains_the_teacher_forced_term_alone():
+    """P103: rollout_steps = 0 gives the teacher-forced term alone, the same as with a rollout, and its gradient."""
+    world = opened(model(scene=0))
+    g = torch.Generator().manual_seed(3)
+    slots, pos = torch.randn(2, 3+4, 4, 8, generator=g), torch.rand(2, 3+4, 4, 2, generator=g)*64
+    mass, acts = torch.rand(2, 3+4, 4, generator=g)*10, torch.randn(2, 6, 3, generator=g)
+    off = raw_world_losses(world, slots, pos, mass, acts, 0)         # the same window: the spreads are the window's
+    on = raw_world_losses(world, slots, pos, mass, acts, 4)
+    assert float(off['rollout']) == 0. and torch.equal(off['world'], off['pred'])
+    assert torch.allclose(off['pred'], on['pred'])
+    off['world'].backward()
+    assert world.state_in.weight.grad.abs().max() > 0
