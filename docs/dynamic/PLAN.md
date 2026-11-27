@@ -7008,6 +7008,51 @@ So part of the near obstacles' signal is parallax. On this toy an obstacle's own
 | B: a textured toy, then the gate again | Re-render the coverage corpus with textured obstacles and walls, as the Go2's world has. Re-encode, rerun P101a. About half an hour | Tests whether plain surfaces are the limit | The parallax ambiguity stays. P98a found stripes hurt DINOv2's grouping |
 | C: P101b anyway | A motion head that reads the features (so depth, from where an obstacle meets the floor and its size), trained on the matches. Then the gate again | It's what a full route from motion would need | A third layer of machinery before any slot trains, on matches that are weak on this toy |
 
+**Your choice (14:00): A.**
+
+### P102. Appearance slots and the scene stream in one world model (27 November, 14:10; your choice A)
+
+**Stages:**
+
+| Stage | What | Bar |
+|---|---|---|
+| **P102a** | P99a with P100a's 64 scene tokens beside its 6 slots: one change | Below |
+| P102b | P102a with P68's paired term on the tapes (P98c2's recipe) | P98c2's: the response to the plan explained above 0 at 4 steps, the interval above 0 |
+
+**P102a:**
+- **The model:** P99a's slot world model unchanged, with its slots, settings, equal slot weights and 12-frame
+  history. Beside each frame's 6 slot tokens go the 64 scene tokens of P100a's cache (8 x 8 DINOv2 patches,
+  standardised).
+  - Each scene token has its own linear layer in (384 to 128) and out (128 to 384, zero-initialised, added to its last
+    value). One predictor covers both, with a learned embedding for each slot index and grid place, and the action by
+    AdaLN as before.
+  - So each slot can attend to the scene at its place and read the view's shift there.
+- **Loss:** the slots' terms exactly as P99a's. The scene's are P100a's L1, teacher-forced and rolled out 8 steps,
+  added at weight 1.
+- **The bench:** P99's, unchanged, on the obstacle-bound slots: the forecast, the response and the tapes' first step,
+  plus P99's cause measure (how far the obstacles' moves are predicted against their true 9.3 px).
+- **Built and checked** (`models.slot_world` `scene_tokens`, `training.world_cached` `scene`, the benches' `--scene`;
+  5 new tests, 510 passing in all). GPU against float64: median 1.1e-6, no tensor fails.
+- **Length:** a step takes 0.394 s at batch 16 (12 frames of 70 tokens; P99a's 0.05 s), 6.7 GiB at the peak, plus the
+  4.9 GB scene cache on the GPU (a cap of 0.5). **6,500 steps a seed,** about 43 minutes, within the 45-minute rule.
+  P99a had 30,000 steps. P98c1 was flat from 2,500 and P83a reached most of P79b's level at 8,000.
+- **Two seeds** (0 and 1), one after the other (`p102a.sh`, `runs/p102a0`, `runs/p102a1`; launched 14:11). The
+  smoke run (60 steps) ran every bench end to end and reads as holding still. P99a's row reproduces its 5.10, so
+  the benches are unchanged for slot-only models.
+- **Bars, both seeds** (P99's):
+  - the tapes' first step at most 3.09 px (P99a 5.10);
+  - the quiet-pair error at 4 steps at most 2.59 px (P99a 7.03);
+  - commands zeroed at least 10% worse at 4 steps.
+- **What it decides:**
+
+  | Reading | Next |
+  |---|---|
+  | Passes | P102b, the response to the plan |
+  | Fails, with the obstacles' predicted first step still under half their true move (P99a: a third) | The scene tokens do not fix P99's cause: a step back, to you |
+  | Fails otherwise | The recommended fix (the iterate rule) |
+- **Settled Go2 parts:** as P100's table. The coverage corpus and continuous commands are carried. Inverse dynamics is
+  held as the fix if the commands are ignored. SIGReg is not needed (the front end is frozen). Two seeds.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

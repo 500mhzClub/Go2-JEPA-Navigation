@@ -54,7 +54,14 @@ def bound_slots(assign, cover, slots):
 
 
 @torch.no_grad()
-def score(cache_path, world_path, corpus=None, features=None, device='cuda'):
+def scene_features(path, episodes, device):
+    """P102: the scene stream's standardised features (E, T, S, F) from P100's cache, checked against the slots' episodes."""
+    z = np.load(path)
+    assert np.array_equal(z['episodes'][:len(episodes)], episodes), 'the scene cache has other episodes'
+    return torch.from_numpy(z['features'][:len(episodes)]).to(device)
+
+
+def score(cache_path, world_path, corpus=None, features=None, device='cuda', scene=None):
     device = torch.device(device)
     if device.type == 'cuda':
         torch.cuda.set_per_process_memory_fraction(.3)
@@ -73,13 +80,21 @@ def score(cache_path, world_path, corpus=None, features=None, device='cuda'):
     world.load_state_dict(st['model'])
     world.eval()
     n, size, slots = world.config.history, world.config.size, v.shape[2]
+    sc = scene_features(scene, episodes, device) if world.config.scene_tokens else None   # P102
+
+    @torch.no_grad()
+    def roll(hist, acts, t0):
+        if sc is None:
+            return rollout_state(world, hist, acts, max(AHEAD))
+        return torch.cat([rollout_state(world, hist[j:j+50], acts[j:j+50], max(AHEAD), scene=sc[j:j+50, t0-n+1:t0+1].float())
+                          for j in range(0, len(hist), 50)])
     rows = []                                    # per obstacle and moment: band, turning, then per way and step the error
     turn = np.abs(c['actions'][..., 2])
     for t0 in range(n-1, v.shape[1]-max(AHEAD), EVERY):
         acts = a[:, t0-n+1:t0+max(AHEAD)]
         hist = slot_state(world, v[:, t0-n+1:t0+1], p[:, t0-n+1:t0+1])
-        guess = {'model': rollout_state(world, hist, acts, max(AHEAD))[..., -2:]*size,
-                 'model, commands zeroed': rollout_state(world, hist, torch.zeros_like(acts), max(AHEAD))[..., -2:]*size}
+        guess = {'model': roll(hist, acts, t0)[..., -2:]*size,
+                 'model, commands zeroed': roll(hist, torch.zeros_like(acts), t0)[..., -2:]*size}
         guess = {k: x.cpu().numpy() for k, x in guess.items()}
         p0, p1 = p[:, t0].cpu().numpy(), p[:, t0-1].cpu().numpy()
         cov = np.asarray(cover[:len(episodes), t0]).reshape(len(episodes), cover.shape[2], -1)
@@ -135,8 +150,9 @@ def main():
     s.add_argument('--world', required=True)
     s.add_argument('--device', default='cuda')
     s.add_argument('--out', default=None)
+    s.add_argument('--scene', default=None, help='P102: the scene cache (P100\'s), for a world model with scene tokens')
     args = parser.parse_args()
-    out = score(args.cache, args.world, device=args.device)
+    out = score(args.cache, args.world, device=args.device, scene=args.scene)
     if args.out:
         Path(args.out).write_text(json.dumps(out, indent=1))
     print(report(out, Path(args.world).parent.name))

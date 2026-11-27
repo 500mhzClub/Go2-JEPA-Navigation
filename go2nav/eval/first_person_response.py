@@ -29,7 +29,7 @@ import numpy as np
 import torch
 
 from go2nav.data import reactive_balls as data
-from go2nav.eval.first_person_forecast import bound_slots
+from go2nav.eval.first_person_forecast import bound_slots, scene_features
 from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, rollout_state, slot_state
 
 AHEAD, REACTS, QUIET, RESAMPLES = (1, 4, 8), 1., .1, 1000
@@ -37,8 +37,13 @@ WAYS = ('model', 'slot floor', "view's shift alone")
 
 
 @torch.no_grad()
-def forecasts(world, b, device, batch=256):
-    """The model's slot positions (E, M, A, max(AHEAD), K, 2) px under every tape from each moment's history."""
+def forecasts(world, b, device, batch=256, scene=None):
+    """The model's slot positions (E, M, A, max(AHEAD), K, 2) px under every tape from each moment's history. With
+    scene tokens (P102), `scene` is the episodes' scene features (E, T, S, F) on the device, rows as `b`'s episodes."""
+    if world.config.scene_tokens:
+        batch = min(batch, 64)
+        n = world.config.history
+        start = torch.from_numpy(b['t0'].reshape(-1).astype(np.int64)-n+1)
     e, m, a = b['branch_actions'].shape[:3]
     hv, hp = b['hist_vectors'], b['hist_positions']
     out = np.zeros((e*m*a, max(AHEAD), hv.shape[-2], 2), np.float32)
@@ -51,7 +56,12 @@ def forecasts(world, b, device, batch=256):
         hist = slot_state(world, torch.from_numpy(hv[r].astype(np.float32)).to(device),
                           torch.from_numpy(hp[r]).to(device))
         acts = torch.from_numpy(np.concatenate((ha[r], ba[r, t, :max(AHEAD)]), 1).astype(np.float32)).to(device)
-        out[i:i+batch] = (rollout_state(world, hist, acts, max(AHEAD))[..., -2:]*world.config.size).cpu().numpy()
+        view = None
+        if world.config.scene_tokens:                # each row's moment: its episode's scene over the history
+            rr = torch.from_numpy(r)
+            frames = start[rr][:, None]+torch.arange(n)
+            view = scene[(rr//b['t0'].shape[1])[:, None].to(scene.device), frames.to(scene.device)].float()
+        out[i:i+batch] = (rollout_state(world, hist, acts, max(AHEAD), scene=view)[..., -2:]*world.config.size).cpu().numpy()
     return out.reshape(e, m, a, max(AHEAD), *out.shape[-2:])
 
 
@@ -68,7 +78,7 @@ def explained(err, ref, episode, sel, rng):
                 high=float(np.percentile(boot, 97.5)), n=int(len(ep)))
 
 
-def score(branches, cache, world_path, device='cuda'):
+def score(branches, cache, world_path, device='cuda', scene=None):
     device = torch.device(device)
     if device.type == 'cuda':
         torch.cuda.set_per_process_memory_fraction(.3)
@@ -78,7 +88,8 @@ def score(branches, cache, world_path, device='cuda'):
     world = SlotWorldModel(SlotWorldConfig(**st['config'])).to(device)
     world.load_state_dict(st['model'])
     world.eval()
-    guess = forecasts(world, b, device)
+    sc = scene_features(scene, b['episodes'], device) if world.config.scene_tokens else None   # P102
+    guess = forecasts(world, b, device, scene=sc)
     t0, episodes = b['t0'], b['episodes']
     cover = np.load(Path(str(c['features']))/'lewm_val_cover.npy', mmap_mode='r')
     _, lab, _ = data.load(str(c['data']), str(c['policy']), 'val', 't2', mmap=True)
@@ -147,8 +158,9 @@ def main():
     s.add_argument('--world', required=True)
     s.add_argument('--device', default='cuda')
     s.add_argument('--out', default=None)
+    s.add_argument('--scene', default=None, help='P102: the scene cache (P100\'s), for a world model with scene tokens')
     args = parser.parse_args()
-    out = score(args.branches, args.cache, args.world, args.device)
+    out = score(args.branches, args.cache, args.world, args.device, args.scene)
     if args.out:
         Path(args.out).write_text(json.dumps(out, indent=1))
     print(report(out, Path(args.world).parent.name))

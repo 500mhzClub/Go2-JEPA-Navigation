@@ -72,6 +72,11 @@ class SlotWorldConfig:
                                     # predictor is paid for a forecast that shows the action (LeWM's idm100, moved from
                                     # the frozen encoder to the predictor)
     inverse_hidden: int = 128
+    scene_tokens: int = 0           # P102 (raw slots): the scene stream's tokens a frame (P100a's 8 x 8 grid of DINOv2
+                                    # patch features) beside the slots in one predictor, each with its own linear layer
+                                    # in and out (zero-initialised: it starts holding still) and its own L1 term, so each
+                                    # slot can read the view's shift at its place from the whole frame
+    scene_dim: int = 384
     interaction: bool = False     # P71: an explicit response head. Each non-robot slot's position step gains
                                   # h(geometry, action) - h(geometry, 0), from its position and velocity relative to the
                                   # robot's slot (by `self_flag`), its own last two steps and the robot's action: the action
@@ -154,7 +159,7 @@ class SlotWorldModel(nn.Module):
         self.action_encoder = Embedder(c.action_dim, 10, c.latent, 4)
         self.predictor = (OwnHistoryPredictor if c.own_history else ARPredictor)(
             num_frames=c.history, depth=c.depth, heads=c.heads, dim_head=c.head_dim, mlp_dim=c.mlp, dim=c.latent,
-            tokens=c.slots)
+            tokens=c.slots+c.scene_tokens)
         if not c.slot_identity:                                       # P40-P40b: no per-index embedding
             nn.init.zeros_(self.predictor.space_embedding)
             self.predictor.space_embedding.requires_grad_(False)
@@ -169,8 +174,15 @@ class SlotWorldModel(nn.Module):
             self.state_out = nn.Linear(c.latent, c.slot_dim+2)
             nn.init.zeros_(self.state_out.weight)                     # residual: starts as a copy
             nn.init.zeros_(self.state_out.bias)
-        elif c.action_per_token or c.inverse_weight:
-            raise ValueError('action_per_token and inverse_weight need raw_slots')
+        elif c.action_per_token or c.inverse_weight or c.scene_tokens:
+            raise ValueError('action_per_token, inverse_weight and scene_tokens need raw_slots')
+        if c.scene_tokens:                                           # P102: the scene stream's own layers in and out
+            if not c.slot_identity or c.own_history or c.interaction or c.robot_relative or c.inverse_weight:
+                raise ValueError('scene_tokens needs slot_identity (the grid places), without own_history or the heads')
+            self.scene_in = nn.Linear(c.scene_dim, c.latent)
+            self.scene_out = nn.Linear(c.latent, c.scene_dim)
+            nn.init.zeros_(self.scene_out.weight)                     # residual: starts as a copy of the last frame
+            nn.init.zeros_(self.scene_out.bias)
         if c.inverse_weight:                                         # P99e: a set head, per slot then pooled
             h = c.inverse_hidden
             self.inverse_phi = nn.Sequential(nn.Linear(5, h), nn.GELU(), nn.Linear(h, h), nn.GELU())
@@ -422,10 +434,15 @@ def interaction_response(world, states, actions, flag, latent=None):
     return r[..., mode, :]
 
 
-def predict_state(world, states, actions, extra=None, flag=None, horizon_first=False):
+def predict_state(world, states, actions, extra=None, flag=None, horizon_first=False, scene=None):
     """Raw slot states (B, T, K, D + 2) and actions (B, T, 2) to the next states at every position, residual. With
     `relative` (P42) the inputs add the last two steps in px and the position step comes out in px. `horizon_first`
-    (P94c, the one-step term only): with `horizon_response`, the obstacles also get the recurrence's first step."""
+    (P94c, the one-step term only): with `horizon_response`, the obstacles also get the recurrence's first step. With
+    `scene_tokens` (P102) the scene's features (B, T, S, F) join the slots in the predictor, and the return is the pair
+    (next states, next scene)."""
+    joint = world.config.scene_tokens
+    if joint and scene is None:
+        raise ValueError('a world model with scene tokens needs the scene')
     x = states
     if world.config.relative:
         x = torch.cat((states, *steps_px(world, states, actions)), -1)
@@ -439,7 +456,14 @@ def predict_state(world, states, actions, extra=None, flag=None, horizon_first=F
     if world.config.action_per_token:            # P99c: (B, T, A), frame t's action beside every slot's own inputs
         x = torch.cat((x, actions.float()[:, :, None].expand(-1, -1, x.shape[2], -1)), -1)
     blind = world.config.interaction and world.config.action_blind     # P79: the action only through the head
-    latent = world.predictor(world.state_in(x), world.action_encoder(torch.zeros_like(actions) if blind else actions))
+    tokens = world.state_in(x)
+    k = tokens.shape[2]
+    if joint:                                    # P102: the scene's tokens after the slots, one predictor over both
+        tokens = torch.cat((tokens, world.scene_in(scene)), 2)
+    latent = world.predictor(tokens, world.action_encoder(torch.zeros_like(actions) if blind else actions))
+    if joint:
+        scene_next = scene+world.scene_out(latent[:, :, k:])
+        latent = latent[:, :, :k]
     step = world.state_out(latent)
     if world.config.interaction:                 # P71: the response, in px (`relative` gives the position step in px)
         response = interaction_response(world, states, actions, flag,
@@ -467,18 +491,29 @@ def predict_state(world, states, actions, extra=None, flag=None, horizon_first=F
         step = torch.cat((step[..., :-2], step[..., -2:]+response), -1)
     if world.config.relative:
         step = torch.cat((step[..., :-2], step[..., -2:]/world.config.size), -1)
-    return states+step
+    return (states+step, scene_next) if joint else states+step
 
 
-def rollout_state(world, states, actions, steps, flag=None):
-    """The history's raw states (B, N, K, D + 2) and N - 1 + steps actions to the next `steps` states, each fed back."""
+def rollout_state(world, states, actions, steps, flag=None, scene=None, return_scene=False):
+    """The history's raw states (B, N, K, D + 2) and N - 1 + steps actions to the next `steps` states, each fed back.
+    With `scene_tokens` (P102) the history's scene (B, N, S, F) is rolled out beside them and fed back too; it is
+    returned as well with `return_scene`."""
     n = world.config.history
-    sequence, predicted = states, []
+    joint = world.config.scene_tokens
+    sequence, predicted, view, seen = states, [], scene, []
     for k in range(steps):
-        nxt = predict_state(world, sequence[:, -n:], actions[:, k:k+n], flag=flag)[:, -1:]
+        if joint:
+            nxt, nxt_view = predict_state(world, sequence[:, -n:], actions[:, k:k+n], flag=flag, scene=view[:, -n:])
+            nxt, nxt_view = nxt[:, -1:], nxt_view[:, -1:]
+            seen.append(nxt_view)
+            view = torch.cat((view, nxt_view), dim=1)
+        else:
+            nxt = predict_state(world, sequence[:, -n:], actions[:, k:k+n], flag=flag)[:, -1:]
         predicted.append(nxt)
         sequence = torch.cat((sequence, nxt), dim=1)
     rolled = torch.cat(predicted, dim=1)
+    if joint and return_scene:
+        return rolled, torch.cat(seen, dim=1)
     if world.config.horizon_response and flag is not None:   # P94: added per horizon, never fed back
         plan = actions[:, n-1:n-1+steps]
         assert plan.shape[1] == steps, (actions.shape, n, steps)
@@ -487,10 +522,14 @@ def rollout_state(world, states, actions, steps, flag=None):
     return rolled
 
 
-def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag=None, loss=None):
+def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag=None, loss=None, scene=None):
     """SlotFormer's way on the raw slot states: teacher-forced (`pred`) and rolled out (`rollout`) against the slots'
     own states, the vector and the position each scaled by its own spread (P39's latent loss), each slot weighted by
-    the mass it holds; `world` = pred + rollout. The targets carry no gradient."""
+    the mass it holds; `world` = pred + rollout. The targets carry no gradient. With `scene_tokens` (P102), the
+    window's standardised scene features (B, n + rollout_steps, S, F) roll out beside the slots, and their own L1 terms
+    (`scene_pred`, `scene_rollout`, P100a's) are added to `world`."""
+    if world.config.scene_tokens:
+        return joint_world_losses(world, slots, positions, mass, actions, rollout_steps, scene, loss)
     n, d = world.config.history, world.config.slot_dim
     s = slot_state(world, slots, positions)
     target, w = s.detach(), mass.detach()
@@ -522,6 +561,38 @@ def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag
         scale = act.flatten(0, 1).std(0)+1e-6            # each action part over its own spread
         terms['inverse'] = ((inverse_actions(world, s[:, :n, :, d:], steps, held)-act)/scale).pow(2).mean()
         terms['world'] = terms['world']+world.config.inverse_weight*terms['inverse']
+    return terms
+
+
+def joint_world_losses(world, slots, positions, mass, actions, rollout_steps, scene, loss=None):
+    """P102: `raw_world_losses` with the scene stream beside the slots. The slots' terms are exactly
+    `raw_world_losses`'s; the scene's are P100a's L1 on the standardised features, teacher-forced and rolled out."""
+    if scene is None:
+        raise ValueError('a world model with scene tokens needs the scene')
+    n, d = world.config.history, world.config.slot_dim
+    s = slot_state(world, slots, positions)
+    target, w, view = s.detach(), mass.detach(), scene.detach()
+    spread_v = target[..., :d].var()+1e-8
+    spread_p = target[..., d:].var()+1e-8
+    if world.config.step_scale:                          # P72: the spread of one step's motion, mass-weighted
+        moved = target[:, 1:, :, d:]-target[:, :-1, :, d:]
+        keep = (w[:, 1:] > 0) & (w[:, :-1] > 0)
+        spread_p = moved[keep].var()+1e-8 if keep.any() else spread_p
+
+    def error(a, b, m):
+        if (loss or world.config.loss) == 'l1':
+            e = (a[..., :d]-b[..., :d]).abs().mean(-1)/spread_v.sqrt()+(a[..., d:]-b[..., d:]).abs().mean(-1)/spread_p.sqrt()
+        else:
+            e = (a[..., :d]-b[..., :d]).square().mean(-1)/spread_v+(a[..., d:]-b[..., d:]).square().mean(-1)/spread_p
+        return (e*m).sum()/(m.sum()+1e-8)
+
+    pred, pred_view = predict_state(world, s[:, :n], actions[:, :n], scene=scene[:, :n])
+    rolled, rolled_view = rollout_state(world, s[:, :n], actions, rollout_steps, scene=scene[:, :n], return_scene=True)
+    terms = dict(pred=error(pred, target[:, 1:n+1], w[:, 1:n+1]),
+                 rollout=error(rolled, target[:, n:n+rollout_steps], w[:, n:n+rollout_steps]),
+                 scene_pred=(pred_view-view[:, 1:n+1]).abs().mean(),
+                 scene_rollout=(rolled_view-view[:, n:n+rollout_steps]).abs().mean())
+    terms['world'] = terms['pred']+terms['rollout']+terms['scene_pred']+terms['scene_rollout']
     return terms
 
 

@@ -38,7 +38,7 @@ SELF_PX = 3.               # P63: a slot within this of the robot's own known po
 DEFAULTS = dict(steps=8000, batch=16, lr=3e-4, warmup=1000, clip=1., world_weight=.0102, rollout=8, seed=0, data=None,
                 branches=None, branch_weight=1., branch_self=True, branch_loss='l1', head_squared=False,
                 init=None, train_only=None, branch_tapes='pair', branch_batch=None,
-                inputs='positions', targets='positions', equal_slots=False,
+                inputs='positions', targets='positions', equal_slots=False, scene=None,
                 world=dict(slot_identity=True, raw_slots=True, loss='l1', relative=True), memory_fraction=.3)
 
 
@@ -464,7 +464,13 @@ def train(cache_path, out, overrides=None):
     v, p, m, a = load_cache(cache_path, device, cfg['inputs'])
     pt = load_cache(cache_path, device, cfg['targets'])[1] if cfg['targets'] != cfg['inputs'] else p
     episodes, length = v.shape[:2]
-    config = SlotWorldConfig(**(dict(slot_dim=v.shape[-1], slots=v.shape[2], action_dim=a.shape[-1]) | cfg['world']))
+    sc, joint = None, {}
+    if cfg['scene']:                                 # P102: the scene stream's features (P100's cache), the same episodes
+        z = np.load(cfg['scene'])
+        assert np.array_equal(z['episodes'], np.load(cache_path)['episodes']), 'the scene cache has other episodes'
+        sc = torch.from_numpy(z['features']).to(device)                                     # (E, T, S, F), half
+        joint = dict(scene_tokens=sc.shape[2], scene_dim=sc.shape[3])
+    config = SlotWorldConfig(**(dict(slot_dim=v.shape[-1], slots=v.shape[2], action_dim=a.shape[-1]) | joint | cfg['world']))
     me = None
     if config.self_flag:                             # P63: the robot's own position (proprioception) marks its slot
         _, lab, _ = data.load(cfg['data'], str(np.load(cache_path)['policy']), 'train', 't2', mmap=True)
@@ -520,8 +526,13 @@ def train(cache_path, out, overrides=None):
                     if cfg['head_squared']:                  # P71c: the base by L1 with the head fixed
                         world.train_part = 'base'
                     losses = mixture_world_losses if config.interaction_modes else raw_world_losses   # P77
-                    terms = losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t],
-                                   a[e[:, None], t[:, :-1]], cfg['rollout'], flag)
+                    if sc is not None:                       # P102: the scene's window beside the slots'
+                        terms = raw_world_losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t],
+                                                 a[e[:, None], t[:, :-1]], cfg['rollout'], flag,
+                                                 scene=sc[e[:, None], t].float())
+                    else:
+                        terms = losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t],
+                                       a[e[:, None], t[:, :-1]], cfg['rollout'], flag)
             if b is not None:
                 be = torch.randint(0, b_e, (cfg['branch_batch'] or cfg['batch'],), generator=g, device=device)
                 bm = torch.randint(0, b_m, (cfg['branch_batch'] or cfg['batch'],), generator=g, device=device)
@@ -557,7 +568,7 @@ def train(cache_path, out, overrides=None):
                 log.write(json.dumps(dict(step=step, pred=round(float(terms['pred']), 5),
                                           rollout=round(float(terms['rollout']), 5),
                                           **{k: round(float(terms[k]), 5) for k in ('branch', 'head_pred', 'head_branch', 'modes',
-                                                                                   'inverse')
+                                                                                   'inverse', 'scene_pred', 'scene_rollout')
                                              if k in terms}))+'\n')
                 log.flush()
             if step % cfg.get('checkpoint_every', 5000) == 0 and step < cfg['steps']:
