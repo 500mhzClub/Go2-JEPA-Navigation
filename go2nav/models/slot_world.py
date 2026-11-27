@@ -83,6 +83,13 @@ class SlotWorldConfig:
                                     # in first person the response head's form (no robot slot: the robot is the camera)
     command_hidden: int = 128
     command_scale: tuple = (3., 3., 0.3491)   # each command part over its range (forward, sideways px; turn rad)
+    trajectory_head: bool = False   # P106 (raw slots, relative): every rollout's positions come open loop from a head:
+                                    # each slot's displacement from the history's last frame at each horizon, from its
+                                    # state there (vector, place, last two steps) and the plan's commands up to that
+                                    # horizon, by a recurrence over the plan; it never reads a predicted step, so the
+                                    # view's shift between plans cannot compound (P105's diagnosis). The predictor
+                                    # still rolls out the vectors and trains its one-step positions
+    trajectory_hidden: int = 128
     rollout_detach: bool = False    # P103b: in training's rollout, each fed-back prediction carries no gradient (the
                                     # pushforward trick, Brandstetter et al. 2022): every step still learns from the
                                     # model's own inputs, but a late, uncertain step cannot teach the early ones to hedge
@@ -194,6 +201,16 @@ class SlotWorldModel(nn.Module):
             nn.init.zeros_(self.command_head[-1].weight)
             nn.init.zeros_(self.command_head[-1].bias)
             self.register_buffer('command_scales', torch.tensor(c.command_scale, dtype=torch.float32), persistent=False)
+        if c.trajectory_head:                                        # P106: holding still at birth
+            if not (c.raw_slots and c.relative) or c.interaction or c.scene_tokens or len(c.command_scale) != c.action_dim:
+                raise ValueError('trajectory_head needs raw_slots and relative, without interaction or scene tokens')
+            h = c.trajectory_hidden
+            self.trajectory_in = nn.Sequential(nn.Linear(c.slot_dim+8, h), nn.GELU(), nn.Linear(h, h), nn.Tanh())
+            self.trajectory_cell = nn.GRUCell(c.action_dim, h)
+            self.trajectory_out = nn.Linear(h, 2)
+            nn.init.zeros_(self.trajectory_out.weight)
+            nn.init.zeros_(self.trajectory_out.bias)
+            self.register_buffer('plan_scales', torch.tensor(c.command_scale, dtype=torch.float32), persistent=False)
         if c.scene_tokens:                                           # P102: the scene stream's own layers in and out
             if not c.slot_identity or c.own_history or c.interaction or c.robot_relative or c.inverse_weight:
                 raise ValueError('scene_tokens needs slot_identity (the grid places), without own_history or the heads')
@@ -452,6 +469,26 @@ def interaction_response(world, states, actions, flag, latent=None):
     return r[..., mode, :]
 
 
+def trajectory_of(world, states, plan):
+    """P106: each slot's displacement from the history's last frame at each of the plan's horizons, (B, H, K, 2) px, open
+    loop: from the slot's state there (its vector, its place over the frame's size, its last two steps over STEP_PX and
+    whether they exist) and the plan's commands (B, H, A) over their ranges, a GRU over the plan whose increments add
+    up. It never reads a predicted step."""
+    d = world.config.slot_dim
+    steps, has = steps_px(world, states)
+    last = states[:, -1]
+    x = torch.cat((last, steps[:, -1]/STEP_PX, has[:, -1]), -1)                       # (B, K, D + 8)
+    b, k = x.shape[:2]
+    hid = world.trajectory_in(x).reshape(b*k, -1)
+    a = (plan.float()/world.plan_scales)[:, None].expand(-1, k, -1, -1).reshape(b*k, plan.shape[1], -1)
+    total, out = torch.zeros(b*k, 2, device=x.device, dtype=x.dtype), []
+    for h in range(plan.shape[1]):
+        hid = world.trajectory_cell(a[:, h], hid)
+        total = total+world.trajectory_out(hid)
+        out.append(total)
+    return torch.stack(out, 1).reshape(b, k, plan.shape[1], 2).transpose(1, 2)
+
+
 def command_response(world, states, actions):
     """P105: each slot's response to its frame's command, (B, T, K, 2) px: h(x, a) - h(x, 0), x being the slot's place
     in view over the frame's size (2), its last two steps over STEP_PX (4) and whether they exist (2), a the command over
@@ -546,6 +583,9 @@ def rollout_state(world, states, actions, steps, flag=None, scene=None, return_s
     rolled = torch.cat(predicted, dim=1)
     if joint and return_scene:
         return rolled, torch.cat(seen, dim=1)
+    if world.config.trajectory_head:             # P106: the positions open loop from the history's last frame
+        d = trajectory_of(world, states, actions[:, n-1:n-1+steps])
+        rolled = torch.cat((rolled[..., :-2], states[:, -1:, :, -2:]+d/world.config.size), -1)
     if world.config.horizon_response and flag is not None:   # P94: added per horizon, never fed back
         plan = actions[:, n-1:n-1+steps]
         assert plan.shape[1] == steps, (actions.shape, n, steps)

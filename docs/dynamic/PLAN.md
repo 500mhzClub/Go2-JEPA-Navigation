@@ -7280,6 +7280,41 @@ pass. By the table: a reassessment with you.
 | B: the ground-frame bridge | Each obstacle on the floor plane from the Go2's known camera geometry, the view's shift from odometry; the model learns the obstacles' own motion and reactions (the top-down setting) | It removes the view's shift from the learning altogether | A built geometric step, against your fully-learned rule |
 | C: re-scope | First-person forecasting is shown (P103b); the first-person response moves to the Go2 stage; C3 rests on the top-down toy (P89c) | Protects the paper's time | Leaves C3 unshown in first person |
 
+**Your choice (about 21:00): A.**
+
+### P106. P104 with an open-loop trajectory head (27 November, launched 21:04; your choice A at the reassessment)
+
+- **The head:** each slot's positions over a rollout come from a head that never reads a predicted step.
+  - Its inputs are the slot's state at the history's last frame (its vector, its place in view, its last two observed
+    steps and whether they exist) and the plan's commands up to each horizon.
+  - A GRU runs over the plan (hidden 128), and its increments add up to the slot's displacement at each horizon. It is
+    zero at birth, so it starts by holding still.
+- **The predictor is unchanged.** It still rolls out the vectors (its own positions fed back internally, detached) and
+  trains its one-step positions by the teacher-forced term.
+- The rollout term and the paired term now train the head on the positions at every horizon.
+- **Why not the command's effect added on top** (how option A was worded): the predictor sees the commands too.
+  - If the head only added the commands' effect, the view's shift would be counted twice, and the predictor's share of
+    it would still compound.
+  - Splitting it cleanly needs a world with no commands, but the history's observed steps already carry past commands'
+    view shift.
+  - So the positions over the horizon come from the open-loop head alone. That is the measured cause's direct fix
+    (P105: fed the true steps, 2.1–2.3 px at 4 steps).
+- **One change from P104.** P105's per-step command head is dropped: it added nothing.
+- **Built:** `trajectory_head` in the slot world model. Three new tests: it holds still at birth, its positions are
+  independent of the predictor's rollout and causal in the plan, and the rollout term trains it. GPU against float64:
+  median 3.7e-7, none of 76 tensors fail. 0.136 s a step; **18,000 steps a seed** (about 41 minutes); two seeds.
+- **Bars, both seeds:**
+  - **the quiet-pair error at 4 steps at most 2.59 px** (P99's; P104 4.3–4.5, no model has passed it);
+  - the response to the plan explained above 0 at 4 steps, its interval above 0 (P98c2's);
+  - kept: the tapes' first step at most 3.09, and the forecast at 8 steps at most 9.17.
+- **What it decides:**
+
+  | Reading | Next |
+  |---|---|
+  | All pass | C3 in first person on learned slots: the first-person planning test, set out for you |
+  | The quiet pairs pass, the response fails | The view's shift is fixed and the reactions are now the limit: the response's own path (the iterate rule) |
+  | The quiet pairs fail | The open-loop head does not hold the view's shift either: back to you |
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns
