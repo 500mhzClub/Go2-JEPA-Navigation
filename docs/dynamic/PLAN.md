@@ -6571,6 +6571,10 @@ whichever is better").**
     view.
   - **The contrast is not learned either:** the term does not take. Its weight and its slots are read first.
 
+**In the event** (STATUS P98c2): **fails.** Response explained at 4 steps -0.03 [-0.39, +0.22] (P98c1b -0.34); the
+forecast on the episodes improves to 1.93 / 4.80 / 5.79 px. Where nothing reacts, the view's shift between plans still
+errs 4.6 px at 4 steps. That is the gap P99 addresses.
+
 ### P99. The first-person corpus rebuilt with the Genesis corpus's collection mix (your choice, 27 November 00:00)
 
 **Why** (your point): the first-person corpus reused P33's chase-and-wander policy without the Genesis corpus's
@@ -6646,6 +6650,15 @@ P98c2 runs on to its end meanwhile (your choice). It reads whether the branches 
   Standing still and obstacles in view pass narrowly. Round 1's corpus was removed (it fails the gate and its mix is
   gone).
 - Features from 00:15 (`outputs/data/reactive_balls_fp_cover_dinov2s`).
+- **Step 2, the slots re-benched** (STATUS): 68.1% near and middle on the coverage corpus, short of the 70% rule. Near
+  binding is unchanged (93.0%). Most of the drop is the mix of distances (57% of near and middle obstacles are near,
+  against 65%; re-weighted, 72.0%). Middle binding is 6 points lower.
+- **Your choice (01:10): P99a now on P98b round 2's slots, the slots retrained beside.** P99a's question is the
+  commands, not the slots.
+  - The slots are retrained on the coverage features with P98b round 2's recipe (20,000 steps, about 2.6 hours,
+    benches at 5,000, 10,000 and 15,000; `runs/p99s`). They are used for P99b if they pass P98b's bars (bound at
+    least 70%, held 8 at least 65%) and bind more than P98b round 2's slots on this corpus.
+  - Both from 01:13, one GPU process each.
 
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
