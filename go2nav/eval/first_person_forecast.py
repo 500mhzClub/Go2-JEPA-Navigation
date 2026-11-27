@@ -66,7 +66,7 @@ def score(cache_path, world_path, corpus=None, features=None, device='cuda'):
     a = torch.from_numpy(c['actions']).to(device)
     assign = c['assign']
     cover = np.load(Path(features)/'lewm_val_cover.npy', mmap_mode='r')
-    _, labels, _ = data.load(corpus, 'interactive', 'val', 't2', mmap=True)
+    _, labels, _ = data.load(corpus, str(c['policy']), 'val', 't2', mmap=True)
     obst, live, vis, dist = (labels[k][episodes] for k in ('obstacle', 'active', 'visible', 'distance'))
     st = torch.load(world_path, map_location='cpu', weights_only=False)
     world = SlotWorldModel(SlotWorldConfig(**st['config'])).to(device)

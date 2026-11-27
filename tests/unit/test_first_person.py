@@ -206,6 +206,62 @@ def test_a_wandering_robot_does_not_press_into_a_wall():
     assert abs(fp.wall_ahead(np.array([[56., 20.]]), np.array([0.]))[0]-8.) < 1e-9
 
 
+
+def coverage_run(steps=400, batch=64, seed=3):
+    from go2nav.sim import reactive_balls as world
+    rng = np.random.default_rng(seed)
+    state, policy = world.reset(rng, batch, 3), fp.Coverage(rng, batch)
+    world.harden(rng, state, (1, 3))
+    heading, commands, sources = rng.uniform(-np.pi, np.pi, batch), [], []
+    for _ in range(steps):
+        sources.append(policy.source.copy())
+        step, executed, heading = fp.drive(policy(state, heading), heading)   # the commands as executed (and recorded)
+        commands.append(executed)
+        state = world.step(state, step)
+    return np.stack(commands, 1), np.stack(sources, 1)
+
+
+def test_coverage_commands_stay_in_range_and_the_mix_holds():
+    c, source = coverage_run()
+    assert np.all(np.linalg.norm(c[..., :2], axis=-1) <= 3.+1e-6) and np.all(np.abs(c[..., 2]) <= fp.TURN+1e-9)
+    share = np.bincount(source.ravel(), minlength=4)/source.size
+    assert np.all(np.abs(share-np.array(fp.Coverage.MIX)) < .05)
+    switches = (np.diff(source, axis=1) != 0).sum(1)
+    assert switches.mean() > 400/16*.5                                        # sources change within an episode
+
+
+def test_coverage_reaches_what_the_chase_never_does():
+    c, _ = coverage_run()
+    a = c.reshape(-1, 3)
+    assert np.mean(np.abs(a).max(1) < .05) > .03                              # standing still
+    assert np.mean(np.abs(a[:, 1]) > 1.) > .05                                # sidesteps
+    assert np.mean(a[:, 0] < -1.) > .01                                       # reversing
+
+
+def test_coverage_is_deterministic():
+    a, s = coverage_run(steps=50, seed=9)
+    b, t = coverage_run(steps=50, seed=9)
+    assert np.array_equal(a, b) and np.array_equal(s, t)
+
+
+def test_coverage_does_not_walk_into_a_wall_outside_the_chase():
+    from go2nav.sim import reactive_balls as world
+    state = world.reset(np.random.default_rng(6), 1, 3)
+    state.active = np.array([[True, False, False]])
+    state.agent = np.array([[60., 20.]])                                    # 4 px from the wall at x = 64, facing it
+    policy = fp.Coverage(np.random.default_rng(6), 1)
+    policy.left[:], policy.source[:], policy.primitive[:] = 10, 2, (3., 0., 0.)   # a full-forward primitive, held
+    command = policy(state, np.array([0.]))
+    assert command[0, 0] <= 0.
+
+
+def test_command_towards_is_one_step_of_commands():
+    rng = np.random.default_rng(4)
+    steps, heading = rng.uniform(-3, 3, (5, 6, 2)), rng.uniform(-np.pi, np.pi, 5)
+    c, h = fp.commands(steps, heading)
+    for i in range(6):
+        np.testing.assert_allclose(fp.command_towards(steps[:, i], h[:, i]), c[:, i])
+
 @pytest.mark.skipif(not torch.cuda.is_available(), reason='no GPU')
 def test_the_gpu_renders_what_the_cpu_does():
     rng = np.random.default_rng(3)

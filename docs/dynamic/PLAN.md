@@ -6571,6 +6571,82 @@ whichever is better").**
     view.
   - **The contrast is not learned either:** the term does not take. Its weight and its slots are read first.
 
+### P99. The first-person corpus rebuilt with the Genesis corpus's collection mix (your choice, 27 November 00:00)
+
+**Why** (your point): the first-person corpus reused P33's chase-and-wander policy without the Genesis corpus's
+command-coverage gate (P3's L0). Its robot never stands still, never sidesteps more than 1 px, and seldom turns hard
+(it turns to face its steps). The planner's tapes do all three. P98c2's reference showed the cost: P98c1b gets the
+view's shift between two plans wrong by 5–10 px where nothing reacts. The Genesis corpus was built with a mix of
+collectors for exactly this (data-spec section 13: route teacher 30%, frontier 20%, primitive curriculum 20%, OU noise
+10%, recovery 10%, loop revisit 10%).
+
+**The policy** (`sim.first_person.Coverage`, `--policy coverage`; P33's world, kinds, bars and branch tapes unchanged).
+Each robot switches source every 8–16 steps:
+
+| Source | Share | Commands |
+|---|---|---|
+| Interactive (the first corpus's chase and wander) | 40% | Realistic approaches |
+| OU noise in command space | 20% | Forward, sideways and turn each mean-reverting to 0, across their ranges |
+| Primitive curriculum | 20% | Hold still, turn in place, sidestep, reverse, full forward, arc, orbit |
+| Planner-like tapes (P33's branch tapes) | 20% | Hold, approach, retreat, random world steps, turned into commands |
+
+- Outside the chase, the forward command is limited near a wall straight ahead, as the wander's rule limits it.
+- **A sample of 200 episodes, against the first corpus:** the smallest of 10 bins over each command's range holds
+  2.8% / 2.9% / 4.3% of steps (forward / sideways / turn; the first corpus 0% / 0% / 1.2%). Standing still 9.0%
+  (0%), sidesteps over 1 px 23.4% (0%), turns at 90% of the maximum or more 21.2% (17.5%). Facing a wall within
+  6 px 5.6% (0.7%). Steps cut short at a wall or an obstacle 5.5% (3.1%).
+- 6 new tests (ranges, the mix, sources switching within an episode, standing still, sidesteps and reversing reached,
+  determinism, the wall guard, `command_towards` as one step of `commands`).
+
+**The corpus:** `outputs/data/reactive_balls_fp/coverage/{train,val}`, the first corpus's sizes (2,000 training and
+200 validation episodes; 3 and 6 branch moments), with P33's 4 tapes at each moment.
+
+**The L0 gate, before anything trains on it** (training split):
+
+| Check | Bar |
+|---|---|
+| Each of 10 bins over forward (-3 to 3 px), sideways (-3 to 3) and turn (±20°) | at least 1% of steps |
+| Standing still (every command under 0.05) | at least 5% |
+| Sidesteps over 1 px | at least 10% |
+| Turns at 90% of the maximum or more | at least 5% |
+| Frames with an obstacle more than half visible | at least 0.8 x the first corpus's 59.5% (47.6%) |
+| Frames facing a wall within 6 px | at most 10% |
+
+**Then:**
+1. Features (DINOv2 ViT-S, 1,000 training and 200 validation episodes), as P98b's.
+2. **P98b round 2's slots re-benched** on the new validation split (`eval.feature_slot_bench`). The slots are kept
+   if near and middle binding stays within 5 points of 74.7% and above the bar of 70%; otherwise retrained (P98b
+   round 2's recipe) on the new features.
+3. **P99a:** P98c1b's world model (equal slots, 30,000 steps) on the new corpus. The forecast bench on the new
+   validation split, and the response bench on its branches. Bars:
+   - forecast: P98c1's three bars on the new split;
+   - the view's shift between plans: the median quiet-pair error at 4 steps at most half P98c1b's 5.18 px.
+4. **P99b:** P98c2's term on the new corpus's branches, with P98c2's bar (response explained above 0 at 4 steps,
+   interval above 0), if P99a passes.
+
+P98c2 runs on to its end meanwhile (your choice). It reads whether the branches alone teach the commands' effect.
+
+**In the event** (`diagnosis/p99_gate.py`):
+- **Round 1 (00:11–00:12) fails the gate on one check:** an obstacle more than half visible in 42.5% of frames (bar
+  47.3%; the first corpus 59.1%). Every coverage check passes. My mix gave goal-directed driving only 40%, where the
+  Genesis mix gives it 60% (route teacher 30%, frontier 20%, loop revisit 10%). The other sources turn away from
+  obstacles more.
+- **Round 2 (00:13–00:15), the Genesis shares:** interactive 60%, primitive curriculum 20%, OU noise 10%,
+  planner-like tapes 10% (in recovery's slot). The gate unchanged. **Passes:**
+
+  | Check | Round 2 | Bar | First corpus |
+  |---|---|---|---|
+  | Smallest bin: forward / sideways / turn | 1.7% / 2.0% / 3.2% | at least 1% | 0% / 0% / 1.4% |
+  | Standing still | 5.9% | at least 5% | 0% |
+  | Sidesteps over 1 px | 14.0% | at least 10% | 0% |
+  | Turns at 90% of the maximum or more | 19.2% | at least 5% | 17.7% |
+  | Obstacle more than half visible | 47.6% | at least 47.3% | 59.1% |
+  | Facing a wall within 6 px | 3.7% | at most 10% | 0.6% |
+
+  Standing still and obstacles in view pass narrowly. Round 1's corpus was removed (it fails the gate and its mix is
+  gone).
+- Features from 00:15 (`outputs/data/reactive_balls_fp_cover_dinov2s`).
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

@@ -54,14 +54,14 @@ def episode_frames(labels, e, stripes, device):
     return img, lab['cover']
 
 
-def build(corpus, out, counts, device='cuda'):
+def build(corpus, out, counts, device='cuda', policy='interactive'):
     out, device = Path(out), torch.device(device)
     model = load_encoder(device)
-    index = dict(encoder=ENCODER, image=IMAGE, grid=[GRID, GRID], corpus=str(corpus), units={}, frames={})
+    index = dict(encoder=ENCODER, image=IMAGE, grid=[GRID, GRID], corpus=str(corpus), policy=policy, units={}, frames={})
     for role, split in (('lewm_train', 'train'), ('lewm_val', 'val')):        # `training.slots`'s role names
-        meta = json.loads((Path(corpus)/'interactive'/split/'meta.json').read_text())
+        meta = json.loads((Path(corpus)/policy/split/'meta.json').read_text())
         stripes = int(meta.get('stripes') or 0)
-        _, labels, _ = rb.load(corpus, 'interactive', split, 't2')
+        _, labels, _ = rb.load(corpus, policy, split, 't2')
         n = min(counts[split], len(labels['heading']))
         (out/role).mkdir(parents=True, exist_ok=True)
         covers = np.zeros((n, labels['heading'].shape[1], labels['obstacle_world'].shape[2], GRID, GRID), np.float16)
@@ -92,10 +92,11 @@ def main():
     b.add_argument('--out', required=True)
     b.add_argument('--train', type=int, default=1000)
     b.add_argument('--val', type=int, default=200)
+    b.add_argument('--policy', default='interactive', help="the corpus's policy folder (P99: 'coverage')")
     b.add_argument('--memory-fraction', type=float, default=.25)
     args = parser.parse_args()
     torch.cuda.set_per_process_memory_fraction(args.memory_fraction)
-    build(args.corpus, args.out, dict(train=args.train, val=args.val))
+    build(args.corpus, args.out, dict(train=args.train, val=args.val), policy=args.policy)
 
 
 if __name__ == '__main__':

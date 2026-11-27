@@ -66,7 +66,7 @@ def score(model_path, features, corpus, episodes=200, device='cuda'):
     index = json.loads((root/'index.json').read_text())
     units = index['units']['lewm_val'][:episodes]
     cover = np.load(root/'lewm_val_cover.npy', mmap_mode='r')
-    _, labels, _ = rb.load(corpus, 'interactive', 'val', 't2')
+    _, labels, _ = rb.load(corpus, index.get('policy', 'interactive'), 'val', 't2')
     k = model.config.slots
     rows = []                                    # (episode, frame, obstacle, distance, bound slot or -1, purity of it)
     slots_on, slots_pure = 0, 0

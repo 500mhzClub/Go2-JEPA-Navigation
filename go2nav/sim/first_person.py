@@ -55,13 +55,18 @@ def commands(steps, heading):
     b, t = steps.shape[:2]
     headings, out = [np.asarray(heading, np.float64)], []
     for i in range(t):
-        d, h = steps[:, i], headings[-1]
-        turn = np.where(np.linalg.norm(d, axis=-1) < STILL, 0., np.clip(wrap(np.arctan2(d[:, 1], d[:, 0])-h), -TURN, TURN))
-        mid = h+turn/2
-        c, s = np.cos(mid), np.sin(mid)
-        out.append(np.stack((c*d[:, 0]+s*d[:, 1], -s*d[:, 0]+c*d[:, 1], turn), -1))
-        headings.append(wrap(h+turn))
+        out.append(command_towards(steps[:, i], headings[-1]))
+        headings.append(wrap(headings[-1]+out[-1][:, 2]))
     return np.stack(out, 1), np.stack(headings, 1)
+
+
+def command_towards(d, h):
+    """One step of `commands`: world steps (B, 2) at headings (B,) to the commands (B, 3) of a robot that turns towards
+    the step by at most TURN (not at all under STILL), the step expressed halfway through the turn."""
+    turn = np.where(np.linalg.norm(d, axis=-1) < STILL, 0., np.clip(wrap(np.arctan2(d[:, 1], d[:, 0])-h), -TURN, TURN))
+    mid = h+turn/2
+    c, s = np.cos(mid), np.sin(mid)
+    return np.stack((c*d[:, 0]+s*d[:, 1], -s*d[:, 0]+c*d[:, 1], turn), -1)
 
 
 def world_steps(command, heading):
@@ -129,7 +134,75 @@ class Still:
         return np.zeros((len(heading), 3))
 
 
-POLICIES = dict(interactive=Interactive, still=Still)
+class Coverage:
+    """P99 (your choice, 27 November): the Genesis corpus's collection mix (data-spec section 13, `corpus.collectors`)
+    in the first-person toy, so the data cover the commands a planner will ask about. Each robot switches source every
+    8-16 steps, drawn by MIX, the Genesis mix's shares (goal-directed 60%: route teacher, frontier and loop revisit;
+    primitive curriculum 20%; OU noise 10%; recovery's 10% to the planner-like tapes):
+    - **interactive** (60%): `Interactive`, the chase and wander of the first corpus (called every step, so its own
+      segments run on underneath);
+    - **ou** (10%): Ornstein-Uhlenbeck noise in command space, each of forward, sideways and turn mean-reverting to 0
+      (OU_THETA a step, noise OU_SIGMA of its range), clipped to its range (3, 3 px, TURN);
+    - **primitive** (20%): one of PRIMITIVES held for the segment: hold still, turn in place, sidestep, reverse, full
+      forward, an arc, or a sidestep while turning (an orbit), sizes and signs drawn each segment;
+    - **tape** (10%): P33's branch tapes (`reactive_balls.branches`): hold, approach or retreat at 3 px from the
+      obstacle nearest at the segment's start, or a random world step (length up to 3 px, redrawn every 1-5 steps),
+      each as `command_towards` turns it into a command.
+    Outside **interactive**, the forward command is limited as `Interactive`'s wary rule limits it, so a robot does not
+    walk into a wall straight ahead. Neither the sources nor their draws depend on the obstacles' kinds."""
+    SOURCES = ('interactive', 'ou', 'primitive', 'tape')
+    MIX = (.6, .1, .2, .1)              # P99 round 2: P99's 40 / 20 / 20 / 20 left obstacles in view too rarely
+    PRIMITIVES = ('hold', 'turn', 'sidestep', 'reverse', 'forward', 'arc', 'orbit')
+    OU_THETA, OU_SIGMA = .15, .35
+
+    def __init__(self, rng, batch):
+        self.rng, self.inner = rng, Interactive(rng, batch)
+        self.left, self.source = np.zeros(batch, int), np.zeros(batch, int)
+        self.ou, self.primitive = np.zeros((batch, 3)), np.zeros((batch, 3))
+        self.tape, self.target = np.zeros(batch, int), np.zeros(batch, int)
+        self.hold, self.random = np.zeros(batch, int), np.zeros((batch, 2))
+
+    def primitives(self, n):
+        rng = self.rng
+        sign = lambda: rng.choice((-1., 1.), n)
+        big = lambda lo, hi: rng.uniform(lo, hi, n)
+        turn = lambda: sign()*big(.5, 1.)*TURN
+        zero = np.zeros(n)
+        table = np.stack((np.stack((zero, zero, zero), -1), np.stack((zero, zero, turn()), -1),
+                          np.stack((zero, sign()*big(1., 3.), zero), -1), np.stack((-big(1., 3.), zero, zero), -1),
+                          np.stack((big(2., 3.), zero, zero), -1), np.stack((big(1., 3.), zero, turn()), -1),
+                          np.stack((zero, sign()*big(1., 3.), turn()), -1)), 1)                       # (n, 7, 3)
+        return table[np.arange(n), rng.integers(0, len(self.PRIMITIVES), n)]
+
+    def __call__(self, state, heading):
+        rng, n = self.rng, len(self.left)
+        span = np.array((3., 3., TURN))
+        new = self.left <= 0
+        self.left = np.where(new, rng.integers(8, 17, n), self.left)-1
+        self.source = np.where(new, rng.choice(len(self.SOURCES), n, p=self.MIX), self.source)
+        self.primitive = np.where(new[:, None], self.primitives(n), self.primitive)
+        self.tape = np.where(new, rng.integers(0, 4, n), self.tape)
+        far = np.where(state.active, np.linalg.norm(state.obstacle-state.agent[:, None], axis=-1), np.inf)
+        self.target = np.where(new, far.argmin(-1), self.target)
+        self.ou = np.clip(self.ou*(1-self.OU_THETA)+self.OU_SIGMA*span*rng.normal(size=(n, 3)), -span, span)
+        inner = self.inner(state, heading)
+        to = state.obstacle[np.arange(n), self.target]-state.agent
+        unit = to/np.maximum(np.linalg.norm(to, axis=-1), 1e-9)[:, None]
+        redraw = self.hold <= 0
+        self.hold = np.where(redraw, rng.integers(1, 6, n), self.hold)-1
+        angle, norm = rng.uniform(0, 2*np.pi, n), rng.uniform(0, 3., n)
+        self.random = np.where(redraw[:, None], np.stack((norm*np.cos(angle), norm*np.sin(angle)), -1), self.random)
+        world_step = np.select([self.tape[:, None] == 0, self.tape[:, None] == 1, self.tape[:, None] == 2],
+                               [np.zeros((n, 2)), 3.*unit, -3.*unit], self.random)
+        tape = command_towards(world_step, heading)
+        out = np.select([self.source[:, None] == i for i in range(4)], [inner, self.ou, self.primitive, tape])
+        ahead = wall_ahead(state.agent, heading)
+        guarded = np.minimum(out[:, 0], np.maximum((ahead-6.)/2, 0.))
+        out[:, 0] = np.where(self.source == 0, out[:, 0], guarded)
+        return out
+
+
+POLICIES = dict(interactive=Interactive, still=Still, coverage=Coverage)
 
 
 def drive(command, heading):

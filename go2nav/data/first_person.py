@@ -32,7 +32,7 @@ from go2nav.sim import reactive_balls as world
 BATCH = 1000                                 # frames rendered at once
 
 
-POLICY_INDEX = dict(interactive=0, still=4)
+POLICY_INDEX = dict(interactive=0, still=4, coverage=5)
 
 
 def seed(split, index, counts=None, policy='interactive'):

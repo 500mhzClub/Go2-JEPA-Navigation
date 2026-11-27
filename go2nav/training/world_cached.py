@@ -148,12 +148,13 @@ def cache_features(slots_path, features, split, out, corpus=None):
     corpus = corpus or index['corpus']
     units = index['units'][dict(train='lewm_train', val='lewm_val')[split]]
     episodes = [int(u[2:]) for u in units]
-    _, labels, _ = data.load(corpus, 'interactive', split, 't2', mmap=True)
+    policy = index.get('policy', 'interactive')
+    _, labels, _ = data.load(corpus, policy, split, 't2', mmap=True)
     parts = [feature_slot_states(model, np.load(root/('lewm_'+split)/f'{u}.npy', mmap_mode='r'), device) for u in units]
     v, p, m, assign = (np.stack([x[j] for x in parts]) for j in range(4))
     np.savez(out, vectors=v.astype(np.float16), positions=p.astype(np.float32), masses=m.astype(np.float16),
              assign=assign, actions=labels['actions'][episodes].astype(np.float32), episodes=np.array(episodes),
-             slots=str(slots_path), data=str(corpus), features=str(features), split=split, policy='interactive')
+             slots=str(slots_path), data=str(corpus), features=str(features), split=split, policy=policy)
     print(f'cached {len(v)} episodes of {v.shape[1]} frames from {slots_path} to {out}', flush=True)
 
 
@@ -206,7 +207,8 @@ def cache_feature_branches(slots_path, features, split, out, history=12, labels=
     index = json.loads((root/'index.json').read_text())
     units = index['units'][dict(train='lewm_train', val='lewm_val')[split]][:limit]
     episodes = np.array([int(u[2:]) for u in units])
-    _, lab, br = data.load(index['corpus'], 'interactive', split, 't2', mmap=True)
+    policy = index.get('policy', 'interactive')
+    _, lab, br = data.load(index['corpus'], policy, split, 't2', mmap=True)
     t0 = br['t0'][episodes].astype(int)
     n_e, n_m = t0.shape
     tapes, steps = br['commands'].shape[2:4]
@@ -257,7 +259,7 @@ def cache_feature_branches(slots_path, features, split, out, history=12, labels=
     np.savez(out, **{f'hist_{k}': x for k, x in out_h.items()}, **{f'branch_{k}': x for k, x in out_b.items()},
              hist_actions=hist_actions.astype(np.float32), branch_actions=br['commands'][episodes].astype(np.float32),
              t0=t0, episodes=episodes, **extra, slots=str(slots_path), data=index['corpus'], features=str(features),
-             split=split, policy='interactive')
+             split=split, policy=policy)
     print(f'cached the branches of {n_e} episodes to {out}', flush=True)
 
 

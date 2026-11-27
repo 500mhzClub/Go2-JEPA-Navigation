@@ -81,7 +81,7 @@ def score(branches, cache, world_path, device='cuda'):
     guess = forecasts(world, b, device)
     t0, episodes = b['t0'], b['episodes']
     cover = np.load(Path(str(c['features']))/'lewm_val_cover.npy', mmap_mode='r')
-    _, lab, _ = data.load(str(c['data']), 'interactive', 'val', 't2', mmap=True)
+    _, lab, _ = data.load(str(c['data']), str(c['policy']), 'val', 't2', mmap=True)
     cen, vis = b['label_centroid'], b['label_visible'].astype(np.float32)
     tapes = cen.shape[2]
     pairs = [(x, y) for x in range(tapes) for y in range(tapes) if x < y]
