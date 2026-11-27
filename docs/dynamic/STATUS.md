@@ -8810,3 +8810,21 @@ already shows the action more than the true steps do).
 - A label-free width rule does not mark the regions. 17% of the other slots touch both side edges of the grid, and 1% of
   the obstacle slots do.
 - **Every rung so far left this untouched:** the corpus (P99a), the action's path (P99c), the batch (P99d).
+
+## P99d: P99a at 128 windows a step, two seeds. Fails; the batch is not the limit, and one seed diverged (27 November)
+
+| Reading | Seed 0 | Seed 1 | P99a (batch 16) | Bar |
+|---|---|---|---|---|
+| Tapes' first step, median | 5.59 | **7.94** | 5.10 | at most 3.09 |
+| Hard turn with a full step | 9.67 | 15.21 | 8.95 | — |
+| Forecast at 1 / 4 / 8 steps (holding still 2.82 / 8.06 / 10.19) | 2.43 / 7.18 / 9.41 | 3.38 / 7.94 / 9.72 | 2.10 / 6.95 / 9.03 | 10% below holding still at 4 and 8 |
+| Commands zeroed at 4 steps | 7.91 (10% worse) | 7.93 (no worse) | 7.75 | 10% worse |
+| Quiet-pair error at 4 steps | 6.91 | 10.43 | 7.03 | at most 2.59 |
+
+- **Seed 1 diverged.** Its teacher-forced loss rose from 0.68 at 2,250 steps to 1.08 at 5,250, then settled at 0.76
+  (seed 0: 0.67). It ends worse than holding still at 1 step and ignores the commands (zeroed, the same).
+- **By PLAN P99d's table, two rows hold:**
+  - neither seed improves on P99a, so the batch is not the limit;
+  - the seeds differ by 2.35 px on the tapes, more than any rung-to-rung gain since P98c1.
+- Single runs at this setting are not readable, and the larger batch at lr 3e-4 can diverge.
+- The cause measured before (the region slots, PLAN and STATUS above) stands.

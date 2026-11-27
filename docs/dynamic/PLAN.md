@@ -6773,6 +6773,10 @@ must pass. For B there is no bar: it is a measurement.
   | Neither improves | The batch is not the limit. The two seeds' spread says how far single runs can be read; to you |
   | The seeds differ by more than the gain | Single runs are not readable at this size. Seeds become standard for every rung; to you |
 
+**In the event** (STATUS P99d): **fails.** The tapes' first step is 5.59 px on seed 0 and 7.94 on seed 1 (P99a 5.10).
+Seed 1 diverged at about 5,000 steps and ends ignoring the commands. The batch is not the limit, and the seeds
+differ by more than any gain since P98c1, so single runs at this setting are not readable.
+
 ### P99e. P99d with inverse dynamics on the forecast (your choice, 27 November about 10:00; queued after P99d)
 
 **Why** (your point): the LeWM Go2 runs settled on inverse dynamics for this failure (idm100: weight 100 with SIGReg
