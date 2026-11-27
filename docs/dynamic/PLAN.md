@@ -6836,6 +6836,15 @@ exist.
   barely changes when the view turns, which is P99's failure.
 - **Object slots:** a few slots, only for what moves on its own (stage 2: bound to what the scene stream cannot
   predict from the action).
+  - **The number is a ceiling, not a count** (your question, 27 November). A slot with nothing to bind stays empty,
+    carries no weight in the object loss (as an empty slot does now, under 1 px of mass), and costs one token a frame
+    beside the 64 scene tokens.
+  - Binding to the residual is what lets slots stay empty. Today's slots rebuild every patch, so they must cover the
+    background, which is why 5 of 6 went on it. The residual is about zero where nothing moves on its own, so no
+    keep-or-drop gate is needed (P97e's AdaSlot gate failed).
+  - The toy's ceiling is 8 (episodes have 1–3 obstacles; a held-out first-person split with 4–5 is to be generated).
+    On the Go2 the ceiling only has to cover the things moving on their own at once; everything static stays in the
+    scene stream.
 - **One predictor over both,** the robot's action by AdaLN as now. The object slots attend to the scene tokens around
   them, so each obstacle takes the view's shift at its own place.
 - **Separate loss terms,** each over its own spread: the scene (patch features) and the objects (slot states). 64
@@ -6846,7 +6855,7 @@ exist.
 | Stage | What trains | Question | Bar |
 |---|---|---|---|
 | **P100a** | The scene stream alone | Does a world model over patches learn the view's shift? | Below |
-| P100b | Slots on the scene stream's residual | Do slots then bind the dynamic obstacles and leave the background to the scene? | P98b's (bound at least 70%, held 8 at least 65%), plus the share of slots on obstacles, set out with P100a's reading |
+| P100b | Slots on the scene stream's residual, **a ceiling of 8 slots, not a count** | Do slots then bind the dynamic obstacles and leave the background to the scene? | P98b's (bound at least 70%, held 8 at least 65%), plus the share of slots on obstacles, set out with P100a's reading; **also on held-out episodes with 4–5 obstacles** (training has 1–3; your rule of 18 November: a ceiling is allowed, a known count is not) |
 | P100c | The joint model | Does it predict the obstacles' responses to the plan? | P98c2's (response explained above 0 at 4 steps, interval above 0) |
 
 **The settled Go2 parts, carried or not** (the rule from 27 November):
