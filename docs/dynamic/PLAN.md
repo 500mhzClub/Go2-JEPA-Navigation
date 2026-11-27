@@ -6717,6 +6717,39 @@ unchanged.
 | Better than P99a by 10% or more (4.59 px or less), short of 3.09 | The path helps but is not all of it; this is the third failure in a row, so the step back |
 | Within 10% of P99a | The path is not the limit; the suspect becomes the objective (the 128-d vector learned with the position). Third failure: the step back, and two rungs without progress mean the reassessment with you |
 
+**In the event** (STATUS P99c): **fails every bar, worse than P99a.** The tapes' first step is 6.59 px (P99a 5.10); the
+forecast is only 8% / 5% below holding still at 4 / 8 steps; with the commands zeroed it is only 5% worse.
+- With more ways to read the command, the model uses it less.
+- It is the third failure in a row (the step back) and the second rung without progress (the reassessment with you).
+
+### The step back after P99c (27 November, 04:50; for your decision)
+
+**What the diagnosis rules out** (STATUS P99c, all on the CPU with a direct fit on the same data):
+- the corpus: the fit reads the tapes' first step at 2.5–2.9 px;
+- training on every slot (the background's 96% of the loss): with the slot's vector the fit does better on every slot
+  than on obstacles alone;
+- weighting by slot size: obstacle slots are the larger ones;
+- the inputs' scale;
+- the vector target.
+
+**What it finds:**
+- The world model's small batch (16 windows a step) costs the fit about 0.6 px overall and 2 px on hard turns.
+- About 1.6–1.9 px of P99a's gap remains in what the fit lacks: the transformer over 12 frames, the rollout term, or
+  run-to-run spread. Every rung since P98c1 is one run, and the pattern (P99a below P98c1b on its own corpus, P99c below
+  P99a with strictly more inputs) fits noisy training as well as real effects.
+
+**The options:**
+
+| Option | What | Why | Cost |
+|---|---|---|---|
+| **A (recommended): P99d, the batch, two seeds** | P99a with 128 windows a step instead of 16; the steps set so that each run takes 45 minutes or less (measured in the device check); two seeds | The one part of the world model's training measured to cost the fit; the two seeds measure the spread | Two runs, about 45 minutes each |
+| B: the spread first | P99a twice more, unchanged, with seeds 1 and 2 | Says whether rung-to-rung differences of 1–1.5 px are real before anything else changes | Two runs, about 25 minutes each |
+| C: a per-slot step head | A small network gives each slot's position step from its position, last two steps, vector and the command, added to the predictor's step and trained with it (P71's pattern, first person) | That form reads the tapes at 2.5–2.9 px from the same data | One run, about 25 minutes, plus a build |
+| D: the rollout term off | P99a trained teacher-forced only | L1 on an 8-step rollout favours damped forecasts, which use the command less | One run, about 25 minutes |
+
+**Bars for A–D:** the tapes' first step at most 3.09 px (the direct fit's), and P99a's bars reported. For A, both seeds
+must pass. For B there is no bar: it is a measurement.
+
 ### Priorities from 19 November (your direction): dynamic obstacles first, as the Go2 sees them
 
 - **What you said:** on the Go2 the robot is not visible in its own egocentric camera. The aim is a model that learns

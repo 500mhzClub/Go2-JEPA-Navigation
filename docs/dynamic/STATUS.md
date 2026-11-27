@@ -8720,3 +8720,64 @@ corpus, mostly through the middle distance (+7.8 points). By PLAN P99's rule, th
 - **P99a fails.** By the progress ledger it is no progress (best: P98c2's 4.80 px at 4 steps and 4.63 px quiet).
 - By the iterate rule it is the second failure in a row (P98c2, P99a), so my recommended fix runs: **P99c**, the
   command in every slot's token (PLAN P99c; launched 04:17). A third failure means the step back.
+
+## P99c: the command in every slot's token. Fails, worse than P99a; the step back's findings (27 November)
+
+PLAN P99c. P99a with one change (`action_per_token`): each slot's token also carries the frame's command. 30,000
+steps alone on the GPU, 04:17–04:40 (23 minutes). GPU against float64 first (median 8.9e-7; no tensor fails).
+
+| Bar | P99c | P99a | |
+|---|---|---|---|
+| The tapes' first step, median at most 3.09 px | **6.59** | 5.10 | **fails** |
+| Forecast at 4 / 8 steps, 10% below holding still (8.06 / 10.19) | 7.42 / 9.68 (8% / 5%) | 6.95 / 9.03 | **fails** |
+| Commands zeroed, 10% worse at 4 steps | 7.76 (5% worse) | 7.75 (12%) | **fails** |
+| Quiet-pair error at 4 steps, at most 2.59 px | 7.26 | 7.03 | **fails** |
+
+On a hard turn with a full step the tapes' first step errs 12.74 px (P99a 8.95, holding still 15.57). With more ways
+to read the command, the model uses it less.
+
+**The step back's diagnosis** (CPU, the labels only to say which slots are obstacles):
+
+1. **Where the world loss goes** (`diagnosis/p99c_diagnosis.py`). Only 5.4% of the slot-frames that hold something are
+   bound to a near or middle obstacle, and they carry 4% of the teacher-forced loss in every model (P98c1b, P98c2,
+   P99a, P99c). The other slots (floor, walls, sky and fragments) carry 96%, three quarters of it their centroids.
+2. **A direct fit trained as the world model trains, on every slot:** without the slot's vector it errs 6.69 px on
+   the tapes' first step, which is P99c's reading (6.59). With the vector, 2.75 px, better than the obstacle-only fit
+   (3.09). So training on every slot is not the problem for a model that reads the vector. The world models behave
+   like the fit that cannot tell an obstacle from the floor.
+3. **Label-free weighting by slot size does not help** (`diagnosis/p99c_weights.py`). Obstacle-bound slots are the
+   larger ones (median 1,049 px against 417; most are near), so weighting small slots up gives obstacles less of
+   the loss (1/mass: 1%; mass: 10%).
+4. **The world model's raw inputs are not the problem** (`diagnosis/p99c_scaling.py`). The fit on raw inputs, as the
+   world model gets them, errs 2.52 px (standardised 2.75).
+5. **The objective and the training, added to the fit one at a time** (`diagnosis/p99c_objective.py`):
+
+   | Direct fit on every slot, with its vector (tapes' first step, px) | All | Hard turn with a full step | Abrupt |
+   |---|---|---|---|
+   | Position target, 512 samples a step at 1e-3, 4,000 steps | 2.85 | 3.70 | 2.98 |
+   | + the vector's next step as a target (as the world loss has it) | 2.59 | 3.96 | 2.71 |
+   | + the world model's training (16 samples a step at 3e-4, 30,000 steps) | 3.46 | 5.88 | 3.65 |
+   | + both | 3.24 | 5.69 | 3.40 |
+   | P99a (the world model) | 5.10 | 8.95 | 5.57 |
+
+   The vector target costs nothing. The world model's small batch costs about 0.6 px overall and 2 px on hard turns.
+   That leaves about 1.6–1.9 px of P99a's gap in what the fit still lacks: the transformer over 12 frames, its
+   rollout term, or run-to-run spread.
+
+**Literature** (the iterate rule's step back):
+- DINO-WM concatenates the action to every patch token, and SOLD projects it into every slot. P99c tried that here,
+  and it made things worse.
+- Action Forcing (arXiv 2609.30595) reports that AdaLN and action tokens together converge fastest and respond best to
+  counterfactual actions.
+- Slot Structured World Models (arXiv 2402.03326) note that a per-object loss lets the background count as much as the
+  objects, and suggest a loss on the change between frames.
+- None of these models ego-motion within slot dynamics, as this toy needs.
+
+**Reading and the rules:**
+- **P99c fails every bar.** It is the third failure in a row (P98c2, P99a, P99c), so the step back, and the second rung
+  without progress (P99a, P99c), so the reassessment with you.
+- **What the step back rules out:** the corpus, the slots' weighting, the inputs' scale and the vector target.
+- **What it finds:** the small batch accounts for part of the gap.
+- **One caution:** every rung since P98c1 is a single run. P99a is worse than P98c1b on its own corpus, and P99c,
+  with strictly more inputs, worse again, by 1.5 px on the tapes. That pattern fits noisy training as well as it fits
+  real effects. The spread between seeds has not been measured.
