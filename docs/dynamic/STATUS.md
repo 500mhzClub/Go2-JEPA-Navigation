@@ -9284,3 +9284,22 @@ PLAN P112 (a diagnosis with labels, never a recipe). 10,000 steps a seed, 06:07�
 - **The limit, restated:** the response test in first person needs multi-step forecasts about twice as precise as any
   so far. The view's shift was one part of it, not all. Six changes aimed at the view's shift could not reach it, and
   the obstacle-only loss improved the forecast but not enough.
+
+## P113: P104 with the paired term at P95's budget. The forecast gains 4–6%, short of the 10% bar (28 November)
+
+PLAN P113 (a label-free weight on the obstacles). 6,500 steps a seed, 06:56–08:22. Compared with P104 at the matched
+length (its 7,500-step snapshots, benched without retraining):
+
+| Reading | P113 seed 0 / 1 | P104 at 7,500 steps | P112 (obstacles only, labels) | Bar |
+|---|---|---|---|---|
+| **Forecast on the episodes, 4 steps** | **4.38 / 4.58** | 4.64 / 4.76 | 3.75 / 3.48 | at most 4.18 / 4.28: **fails** |
+| Forecast at 1 / 8 steps | 1.70 / 6.25; 1.77 / 6.51 | 1.83 / 6.71; 1.77 / 6.45 | 1.37 / 5.42; 1.38 / 5.49 | — |
+| Quiet-pair error, 4 steps | 4.75 / 4.39 | — | 4.60 / 4.86 | at most 2.59 |
+| Response to the plan, 4 steps | −0.60; −0.59 | — | −0.38; −0.51 | above 0 |
+| Tapes' first step | 2.38 / 2.42 | — | 2.23 / 2.09 | at most 3.09 |
+
+- The paired term at 16 times its budget improves the forecast by 4–6%, a quarter of what weighing the obstacles alone
+  gives with labels (15–22%).
+- So the paired term's plan-sensitivity weights the obstacles too weakly.
+- By the table written before the run: not by this route. The rungs stop for the night (08:25); the next steps are
+  yours (PLAN).

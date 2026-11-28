@@ -7582,6 +7582,33 @@ progress: a reassessment, mine.
   episodes' forecast at 4 steps at 4.64 / 4.76 px (at 20,000 steps, 4.44 / 4.12). So "10% below" is at most
   4.18 / 4.28 px on seeds 0 / 1. (The snapshots made this comparison without retraining.)
 
+**In the event** (STATUS, P113): the episodes' 4-step forecast reads 4.38 / 4.58 px, 4–6% below P104 at the same
+length, against the 10% bar (P112 with labels: 15–22%). Not by this route. The rungs stop (08:25).
+
+### The night's close (28 November, 08:30): where the first-person world model stands, and my recommendations
+
+**Shown:**
+- forecasting in first person (P103b, P104), best with labels weighing the obstacles (P112, a diagnosis);
+- the measured route of every failure since P99 (STATUS, P105–P113).
+
+**Not shown:** the response to the plan in first person.
+
+**The limit, measured:** per-plan precision. Each plan's 4-step forecast is 3.7–3.9 px off, and the two plans' errors
+nearly independent. The between-plan bar needs about 2.2 px; the slots' own outcomes reach 1.4.
+
+**My recommendations, in order:**
+1. **A first-person planning test** (P86's form) on P104, as the response's real test.
+   - On the top-down toy the planning gain was the response to the plan (P89c), while the between-plan score was
+     much weaker than here.
+   - A planner compares candidates from one shared history, so errors common to the candidates matter less.
+   - The test needs a first-person planner and task, to be built and set out for you.
+2. **A label-free weight on the obstacles.**
+   - P112 shows the region slots' share of the loss costs a fifth of the forecast.
+   - Three cues are weak: turn-following (confounded), compactness (it measures size), and the paired term (4–6%).
+   - The cue that should work is the interventional one: slots whose outcome differs between the branches' plans
+     as the geometry says. Measured once per moment and carried by the slot's identity through the window.
+3. **The Go2 stage,** with the recipe as it stands (P104), the response test there being the planner's.
+
 ### Overnight, 27–28 November (your authorisation, 21:25)
 
 **Extended (28 November, about 02:30):** "Iterate until 10am, I trust your recommendations as next steps, iterate until
