@@ -7449,6 +7449,13 @@ sky regions (most slots) stay put in view under a turn.
   - 1,000 episodes x 3 moments x 4 tapes, already cached (no labels).
 - **Bars and table:** P108's. If the quiet pairs pass and the response fails: P95's budget for the paired term.
 - **Otherwise:** the episodes' share. Train on the branches alone, or rebuild the corpus with less chasing.
+- **Built and checked:**
+  - `branch_world_losses` and `branch_world_weight` (one new test: the window is the moment's history, then the
+    tape, the same loss as an episode window).
+  - GPU against float64 with the term: median 4.3e-7, none of 66 tensors fail.
+  - 0.187 s a step on a free GPU, so **14,000 steps a seed** (about 44 minutes). P108's validation plateaued by
+    about 12,000; its 12,500-step snapshot compares.
+  - Launched 03:03 (`p110.sh`). P109 seed 1 agrees with seed 0 (quiet pairs 4.54, gate 0.04).
 
 ### Overnight, 27–28 November (your authorisation, 21:25)
 

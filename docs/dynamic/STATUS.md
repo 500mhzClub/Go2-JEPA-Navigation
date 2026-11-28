@@ -9174,3 +9174,10 @@ change on a turning step, regressed on what the turn alone does (pure rotation o
   0.66–0.70, and the gate turning the geometry off.
 - The training branches' tapes are interventional (chosen at the moment, blind to the obstacles after it), and there
   are 192,000 frames of them. They have trained only the paired term so far. Next: P110 (PLAN).
+
+**P109 seed 1** (02:18–03:02) agrees with seed 0:
+- the quiet-pair error at 4 steps is 4.54 px, and the response −0.27 [−0.83, +0.12];
+- the first step is 2.20, and the forecast at 8 steps 6.59;
+- the gate is at 0.04 on obstacle slots and 0.00 on the others.
+
+P109 fails on both seeds; its cause is the episodes' confounding (above).
