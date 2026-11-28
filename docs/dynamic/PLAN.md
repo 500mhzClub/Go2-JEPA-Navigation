@@ -7422,7 +7422,7 @@ sky regions (most slots) stay put in view under a turn.
 
 ### Overnight, 27–28 November (your authorisation, 21:25)
 
-**Extended (28 November, about 01:45):** "Iterate until 10am, I trust your recommendations as next steps, iterate until
+**Extended (28 November, about 02:30):** "Iterate until 10am, I trust your recommendations as next steps, iterate until
 then."
 - Until 10:00 I take my recommendation at every decision point. I write it here before acting.
 - Every rule below still holds. Your approval of the ground-frame step (the lens and the odometry) stands as given.
