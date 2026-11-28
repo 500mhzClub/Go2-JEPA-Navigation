@@ -7420,6 +7420,36 @@ sky regions (most slots) stay put in view under a turn.
 - **Bars and table:** P108's. If the quiet pairs fail again, the gate's values are read per slot kind (labels to score
   only) before anything else trains.
 
+**In the event (P109, seed 0; seed 1 running):**
+- The quiet pairs read 4.05 px and the response −0.55, as P108.
+- **The gate learned to switch the compensation off for every slot:** 0.04 on obstacle slots, 0.00 on the others
+  (`diagnosis/p109_gates.py`).
+
+**Why** (`diagnosis/p109_confound.py`; labels only to score):
+- In the training episodes an obstacle's true view move under a turn is only **0.73** of what the turn alone does (the
+  turn explains 58%).
+- On the plans' tapes it is **1.06** (92%).
+- The behaviour policy mostly chases obstacles. When it turns, the obstacle has usually moved that way already, so in
+  the episodes a turn carries information about the obstacle's own motion. A world model trained on them learns that
+  turns move obstacles about 0.7 as far as geometry says, and the plans, which do not chase, expose it.
+- This is the confounding the literature names:
+  - [BECAUSE](https://arxiv.org/abs/2407.10967): "sub-optimal behavior policies introduce spurious correlations
+    between actions and states" in offline model-based RL;
+  - [de Haan et al. 2019](https://arxiv.org/abs/1905.11979): interventions, not observational data, settle the
+    causal model.
+
+### P110. P108 trained on the interventional tapes too: the world loss on the training branches as trajectories (28 November, 02:35; my decision, until 10:00)
+
+- **One change from P108** (the heading frame, no gate). Beside the episodes' world loss and the paired term, each
+  step trains the same world loss on 16 windows from the training branches:
+  - the moment's 12 observed history frames, then the first 8 steps of one of its tapes (hold, approach, retreat,
+    random), at weight 1;
+  - the tapes are chosen at the moment and do not follow the obstacles afterwards, so on them a turn's effect is the
+    geometry's, which the heading frame states;
+  - 1,000 episodes x 3 moments x 4 tapes, already cached (no labels).
+- **Bars and table:** P108's. If the quiet pairs pass and the response fails: P95's budget for the paired term.
+- **Otherwise:** the episodes' share. Train on the branches alone, or rebuild the corpus with less chasing.
+
 ### Overnight, 27–28 November (your authorisation, 21:25)
 
 **Extended (28 November, about 02:30):** "Iterate until 10am, I trust your recommendations as next steps, iterate until

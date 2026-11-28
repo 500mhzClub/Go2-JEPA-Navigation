@@ -41,6 +41,7 @@ DEFAULTS = dict(steps=8000, batch=16, lr=3e-4, warmup=1000, clip=1., world_weigh
                 init=None, train_only=None, branch_tapes='pair', branch_batch=None,
                 inputs='positions', targets='positions', equal_slots=False, scene=None,
                 log_every=250, val_every=500, val_windows=256, snapshot_every=2500, checkpoint_every=1000,
+                branch_world_weight=0.,
                 world=dict(slot_identity=True, raw_slots=True, loss='l1', relative=True), memory_fraction=.3)
 
 
@@ -378,6 +379,29 @@ def branch_losses(world, b, idx, tapes, rollout_steps, kind='l1'):
     return (err*w).sum()/(w.sum()+1e-8)
 
 
+def branch_world_losses(world, b, batch, rollout_steps, generator, equal_slots, idx=None):
+    """P110: `raw_world_losses` on windows from the paired branches: a moment's observed history (H frames), then the first
+    `rollout_steps` steps of one of its tapes, which are chosen at the moment and do not follow the obstacles after it,
+    so they are interventional data on the commands' effect."""
+    dev = b['branch_actions'].device
+    n_e, n_m, n_t = b['branch_actions'].shape[:3]
+    if idx is None:
+        e = torch.randint(0, n_e, (batch,), generator=generator, device=dev)
+        m = torch.randint(0, n_m, (batch,), generator=generator, device=dev)
+        t = torch.randint(0, n_t, (batch,), generator=generator, device=dev)
+    else:                                            # given (moment's episode, moment, tape) indices: the device check
+        e, m, t = idx
+    f = lambda key, *ix: b[key][ix].float()
+    hm = f('hist_masses', e, m)
+    if equal_slots:                                  # as the episodes' masses (the branches' are set at load)
+        hm = (hm >= world.config.held_px).float()
+    v = torch.cat((f('hist_vectors', e, m), f('branch_vectors', e, m, t)[:, :rollout_steps]), 1)
+    p = torch.cat((f('hist_positions', e, m), f('branch_positions', e, m, t)[:, :rollout_steps]), 1)
+    w = torch.cat((hm, f('branch_masses', e, m, t)[:, :rollout_steps]), 1)
+    a = torch.cat((f('hist_actions', e, m), f('branch_actions', e, m, t)[:, :rollout_steps]), 1)
+    return raw_world_losses(world, v, p, w, a, rollout_steps)['world']
+
+
 def branch_losses_all(world, b, idx, rollout_steps, kind='l1'):
     """P95: `branch_losses` over every tape of each moment at once: each tape's rollout minus the tapes' mean against the
     observed outcome minus its mean (the offline fits' contrast, STATUS "The step back after P94d"), by the observed
@@ -575,6 +599,10 @@ def train(cache_path, out, overrides=None):
                 else:
                     terms['branch'] = branch_losses(world, b, (be, bm), (pair[0], pair[1]), cfg['rollout'], cfg['branch_loss'])
                 terms['world'] = terms['world']+cfg['branch_weight']*terms['branch']
+                if cfg['branch_world_weight']:               # P110: the tapes as trajectories (interventional data)
+                    terms['branch_world'] = branch_world_losses(world, b, cfg['branch_batch'] or cfg['batch'], cfg['rollout'],
+                                                                g, cfg['equal_slots'])
+                    terms['world'] = terms['world']+cfg['branch_world_weight']*terms['branch_world']
             if cfg['head_squared']:                          # P71c: the head alone by squared error, the base fixed
                 world.train_part = 'head'
                 head = raw_world_losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t],

@@ -9147,3 +9147,30 @@ PLAN P108 (your approval of the ground-frame step). 18,000 steps a seed, 00:10�
   - The predictor cannot tell them from obstacles cleanly. So it partly cancels the rotation for every slot, and that
     learned step compounds over the rollout.
 - **Not the translation:** the turns alone already read 3.0 px, and training made it worse.
+
+## P109 seed 0, and the confound in the training episodes (28 November)
+
+PLAN P109 (a learned gate per slot on the heading frame). Seed 0, 01:35–02:18:
+- The quiet-pair error at 4 steps is 4.05 px (P108 4.32), the response −0.55 [−1.25, −0.06], the first step 2.39, the
+  forecast at 8 steps 6.69. It fails as P108 did.
+- **The gate learned to switch the compensation off for every slot** (`diagnosis/p109_gates.py`): a mean of 0.04 on
+  obstacle slots (90th percentile 0.07) and 0.00 on the others.
+
+**Why the data refuses the geometry** (`diagnosis/p109_confound.py`; labels only to score): an obstacle's true column
+change on a turning step, regressed on what the turn alone does (pure rotation of the level camera).
+
+| Data | Steps | Slope | The turn alone explains |
+|---|---|---|---|
+| Training episodes (the behaviour policy) | 29,145 | **0.73** | 58% |
+| — turns under half the maximum | 18,366 | 0.66 | — |
+| — turns over half the maximum | 10,779 | 0.75 | — |
+| The plans' tapes (first step) | 1,586 | **1.06** | 92% |
+
+- **The episodes are confounded.** The behaviour policy mostly chases obstacles. When it turns, the obstacle has
+  usually moved that way, so it stays nearer its place in view than the geometry says.
+- A world model trained on the episodes learns that a turn moves an obstacle about 0.7 as far as it does. The plans,
+  which do not chase, then expose it.
+- This fits every reading since P99: the predicted moves short of the truth, the between-plan difference's gain of
+  0.66–0.70, and the gate turning the geometry off.
+- The training branches' tapes are interventional (chosen at the moment, blind to the obstacles after it), and there
+  are 192,000 frames of them. They have trained only the paired term so far. Next: P110 (PLAN).
