@@ -103,6 +103,9 @@ class SlotWorldConfig:
     heading_gate: bool = False      # P109 (with heading_frame): each slot's compensation scaled by a learned g in [0, 1]
                                     # from its vector at the window's last frame: 1 fixed in the world (an obstacle), 0
                                     # fixed in the view (the floor, the sky); 0.88 at birth
+    size_channel: bool = False      # P114a: the vector's last channel is the slot's log apparent size, log(mass + 1); it
+                                    # gets its own term (over its own spread) in the world loss, as the position does,
+                                    # so the planner can read range from the forecast size
     rollout_detach: bool = False    # P103b: in training's rollout, each fed-back prediction carries no gradient (the
                                     # pushforward trick, Brandstetter et al. 2022): every step still learns from the
                                     # model's own inputs, but a late, uncertain step cannot teach the early ones to hedge
@@ -670,7 +673,10 @@ def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag
     n, d = world.config.history, world.config.slot_dim
     s = slot_state(world, slots, positions)
     target, w = s.detach(), mass.detach()
-    spread_v = target[..., :d].var()+1e-8 if d else None
+    sized = world.config.size_channel
+    dv = d-1 if sized else d                             # P114a: the vector's own channels, the size apart
+    spread_v = target[..., :dv].var()+1e-8 if dv else None
+    spread_s = target[..., dv:d].var()+1e-8 if sized else None
     spread_p = target[..., d:].var()+1e-8
     if world.config.step_scale:                          # P72: the spread of one step's motion, mass-weighted
         moved = target[:, 1:, :, d:]-target[:, :-1, :, d:]
@@ -679,11 +685,13 @@ def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag
 
     def error(a, b, m):
         if (loss or world.config.loss) == 'l1':          # P41: absolute error over each part's own spread (its std)
-            e = ((a[..., :d]-b[..., :d]).abs().mean(-1)/spread_v.sqrt() if d else 0.) \
-                + (a[..., d:]-b[..., d:]).abs().mean(-1)/spread_p.sqrt()
+            e = ((a[..., :dv]-b[..., :dv]).abs().mean(-1)/spread_v.sqrt() if dv else 0.) \
+                + (a[..., d:]-b[..., d:]).abs().mean(-1)/spread_p.sqrt() \
+                + ((a[..., dv:d]-b[..., dv:d]).abs().mean(-1)/spread_s.sqrt() if sized else 0.)
         else:
-            e = ((a[..., :d]-b[..., :d]).square().mean(-1)/spread_v if d else 0.) \
-                + (a[..., d:]-b[..., d:]).square().mean(-1)/spread_p
+            e = ((a[..., :dv]-b[..., :dv]).square().mean(-1)/spread_v if dv else 0.) \
+                + (a[..., d:]-b[..., d:]).square().mean(-1)/spread_p \
+                + ((a[..., dv:d]-b[..., dv:d]).square().mean(-1)/spread_s if sized else 0.)
         return (e*m).sum()/(m.sum()+1e-8)
 
     inp = s

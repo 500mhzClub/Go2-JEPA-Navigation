@@ -7657,6 +7657,23 @@ errors common to them matter less than in the between-plan bench (STATUS, P112).
 - On the GPU, a few hours a forecaster (perception at every step of 1,000 tasks by 48 steps, plus the CEM rollouts).
 - About a day for the full table.
 
+**Your choices (about 10:00–11:05):**
+- **The range: A,** P104 also predicts each slot's apparent size (P114a, training from 10:50 on the size caches).
+- **Obstacle slots for the planner: solve objectness first** (P115).
+
+### P115. Objectness from the robot's own interventions (28 November, 11:10; your choice)
+
+**P115a, done without training** (STATUS, P115): the interventional score and a head learned from it. The head
+separates obstacle-bound slots at every frame at AUC 0.93, with no labels.
+
+**P115b: the world loss weighted by the head**, P112's gain without labels (written before the run):
+- **One change from P114a:** each slot-frame's weight in the episodes' world loss is clip((h − 0.3) / 0.4, 0.05, 1),
+  h the head's objectness from the slot's vector. So the floor and sky weigh about 0.05 and obstacles about 1.
+- **Two seeds,** at P114a's length, after P114a.
+- **Bar:** the episodes' 4-step forecast at least 10% below P114a's on both seeds (P112 with labels reached 15–22%).
+- **Then P114** (the planning test) runs on the better of P114a and P115b. Its obstacle slots are those with h above
+  0.5, and their range comes from the predicted size.
+
 ### Overnight, 27–28 November (your authorisation, 21:25)
 
 **Extended (28 November, about 02:30):** "Iterate until 10am, I trust your recommendations as next steps, iterate until

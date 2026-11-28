@@ -9303,3 +9303,31 @@ length (its 7,500-step snapshots, benched without retraining):
 - So the paired term's plan-sensitivity weights the obstacles too weakly.
 - By the table written before the run: not by this route. The rungs stop for the night (08:25); the next steps are
   yours (PLAN).
+
+## P115: objectness learned from the robot's own interventions, no labels (28 November)
+
+Your choice (11:05): solve objectness before the first-person planning test (P114), which must know which slots are
+obstacles. Five of six slots are the floor, walls and sky, and a floor slot looks huge, so very near.
+
+**The interventional cue** (`diagnosis/p115_interventional.py`):
+- At each branch moment the same world is replayed under four plans that turn the robot differently.
+- A world-fixed thing's view position differs between two plans as the turns' geometry says; the floor and sky, which
+  stay put in view, do not differ.
+- Per slot, its observed between-plan differences are regressed on the geometric ones, on the steps where the point
+  stays in the view. Out-of-view steps first swamped the score: a slot that leaves the view rebinds.
+
+**A head learned from that cue** (`diagnosis/p115_head.py`): a small network on the slot's vector, trained on the
+training branches' scores (17,984 slot-moments).
+
+| Objectness | Obstacle-bound slots (10 / 50 / 90%) | Other slots | AUC (labels only to score) |
+|---|---|---|---|
+| The score, validation moments | 0.26 / 0.74 / 1.12 | −0.27 / 0.19 / 0.68 | 0.836 |
+| **The head, every validation frame** | **0.57 / 0.74 / 0.92** | **−0.20 / 0.20 / 0.62** | **0.928** |
+
+- **Objects learned from the robot's own motion, with no labels.** The head beats the raw score because it learns what
+  world-fixed slots look like across many moments.
+- The "other" slots above 0.5 include walls, bars and far obstacles. They are world-fixed too, and a planner avoids
+  them.
+- **Two uses:**
+  - the planner's choice of obstacle slots (P114);
+  - a label-free weight on the obstacles in the world loss, P112's fifth without labels (P115b).
