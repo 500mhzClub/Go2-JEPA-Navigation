@@ -9251,3 +9251,36 @@ PLAN P111. 20,000 steps a seed, 04:36–06:04.
   make-up.
   - The floor, walls and sky slots are 95% of the slot-frames (P99), so they carry 95% of every term.
   - The obstacles' multi-step behaviour gets about a twentieth of the training signal.
+
+## P112: diagnosis, the world loss on the obstacle-bound slots alone (labels choose them). The forecast improves by a fifth; the between-plan error does not (28 November)
+
+PLAN P112 (a diagnosis with labels, never a recipe). 10,000 steps a seed, 06:07–06:51.
+
+| Reading | P112 seed 0 / 1 | P104 | Bar |
+|---|---|---|---|
+| Quiet-pair error, 4 steps | 4.60 / 4.86 | 4.31 / 4.53 | at most 2.59 |
+| Response to the plan, 4 steps | −0.38; −0.51 | −0.39; −0.26 | above 0 |
+| **Forecast on the episodes, 1 / 4 / 8 steps** (holding still 2.82 / 8.06 / 10.19) | **1.37 / 3.75 / 5.42; 1.38 / 3.48 / 5.49** | 1.64 / 4.44 / 6.68 | — |
+| Tapes' first step | 2.23 / 2.09 | 2.30 / 2.26 | at most 3.09 |
+
+- **Weighing only the obstacles gives the best first-person forecast yet,** 15–22% below P104 at 4 and 8 steps. The
+  region slots' share of the loss does cost the forecast.
+- **The between-plan error does not move.** By the table written before the run (4.0 or worse): not the loss's
+  make-up, and the rungs stop.
+
+**What the between-plan error is made of** (`diagnosis/p112_pair_errors.py`; quiet pairs; labels only to score):
+
+| | Each tape's move error, 1 / 4 / 8 steps | Correlation of the two tapes' errors at 4 steps | The difference's error at 4 steps |
+|---|---|---|---|
+| Slot floor (the slots' own outcomes) | 1.23 / 1.40 / 1.29 | +0.06 | 1.72 |
+| P104 | 2.05 / 3.71 / 5.14 | +0.19 | 4.31 |
+| P112 | 1.89 / 3.87 / 6.27 | +0.19 | 4.60 |
+
+- **The between-plan error is two plans' forecast errors that barely share anything,** so they do not cancel. At 4
+  steps each plan's forecast is 3.7–3.9 px off, and the difference about 1.2 times that.
+- **So P99's bar of 2.59 px needs each plan's 4-step forecast within about 2.2 px.** No first-person forecaster here is
+  better than about 3.5 px at 4 steps (P112's episodes, with labels). The slots' own outcomes, at 1.4 px, show it is
+  not impossible.
+- **The limit, restated:** the response test in first person needs multi-step forecasts about twice as precise as any
+  so far. The view's shift was one part of it, not all. Six changes aimed at the view's shift could not reach it, and
+  the obstacle-only loss improved the forecast but not enough.

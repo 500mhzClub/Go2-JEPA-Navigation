@@ -7537,6 +7537,24 @@ progress: a reassessment, mine.
   | Between 3.0 and 4.0 | Part of it | The same, with the rest weighed |
   | 4.0 or worse | Not the make-up: the limit is the slots' rolled targets themselves | Stop the rungs; the report at 10:00 |
 
+**In the event** (STATUS, P112):
+- The quiet pairs read 4.60 / 4.86 px. By the table: not the loss's make-up, so **the rungs stop** (07:00).
+- Weighing only the obstacles did give the best forecast yet (3.5–3.75 px at 4 steps, a fifth below P104), with
+  labels.
+- **The measured limit:** the between-plan error is two plans' nearly independent forecast errors (correlation +0.19),
+  so the 2.59 px bar needs each plan's 4-step forecast within about 2.2 px. The best here is about 3.5.
+
+**For you at 10:00** (my recommendations, not acted on):
+1. **Make the forecast precise at 4 steps, not the view's shift alone.** P112 shows the region slots' share of the
+   loss costs a fifth. A label-free way to weigh the obstacles is the first thing to find. The two cues tried, the
+   turn-following of a slot's history and its mask's compactness, are weak (AUC 0.58, and size not objectness), so
+   it is an open question.
+2. **Or measure the response where per-plan error cancels.** For example, both plans' forecasts from one shared
+   rollout up to where the plans diverge, or the planner's own test (P86's form) in first person, which needs no
+   2.6 px bar.
+3. **The paired-plan term at P95's budget** is the cheap label-free test of 1. That term is weighted towards plan-
+   sensitive (object) slots by construction, since the floor and sky barely differ between plans.
+
 ### Overnight, 27–28 November (your authorisation, 21:25)
 
 **Extended (28 November, about 02:30):** "Iterate until 10am, I trust your recommendations as next steps, iterate until
