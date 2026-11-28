@@ -3,6 +3,7 @@ it the loss is unchanged, and a size error alone costs as much as it would in a 
 import torch
 
 from go2nav.models.slot_world import SlotWorldConfig, SlotWorldModel, raw_world_losses
+from go2nav.training.world_cached import branch_losses, branch_losses_all
 
 
 def model(sized):
@@ -26,3 +27,27 @@ def test_the_size_channel_has_its_own_term():
     assert ls['world'] > lp['world']                                   # the size now weighs as a part of its own
     ls['world'].backward()
     assert sized.state_out.weight.grad[8].abs().max() > 0             # the size channel's output row learns
+
+
+def test_branch_losses_separate_size_channel():
+    g = torch.Generator().manual_seed(2)
+    b = dict(
+        hist_vectors=torch.randn(2, 1, 3, 4, 9, generator=g),
+        hist_positions=32+torch.randn(2, 1, 3, 4, 2, generator=g),
+        hist_actions=torch.randn(2, 1, 2, 3, generator=g)*.1,
+        branch_vectors=torch.randn(2, 1, 3, 4, 4, 9, generator=g),
+        branch_positions=32+torch.randn(2, 1, 3, 4, 4, 2, generator=g),
+        branch_masses=torch.ones(2, 1, 3, 4, 4),
+        branch_actions=torch.randn(2, 1, 3, 4, 3, generator=g)*.1,
+    )
+    plain, sized = model(False), model(True)
+    sized.load_state_dict(plain.state_dict())
+    idx = (torch.tensor([0, 1]), torch.tensor([0, 0]))
+    lp_pair = branch_losses(plain, b, idx, (0, 1), 4)
+    ls_pair = branch_losses(sized, b, idx, (0, 1), 4)
+    assert ls_pair > lp_pair
+    lp_all = branch_losses_all(plain, b, idx, 4)
+    ls_all = branch_losses_all(sized, b, idx, 4)
+    assert ls_all > lp_all
+    ls_pair.backward()
+    assert sized.state_out.weight.grad[8].abs().max() > 0

@@ -9351,3 +9351,77 @@ PLAN P114. 1,000 all-yielding tasks, 48 steps, perception at every step (`eval.f
   training range. Fixed (`executed`, one test) and restarted at 11:58.
 - **Stopped at your request at 12:44,** before its first fixed batch was in: the world model's planning run and the
   queue behind it (P114a seed 1 from its 2,000-step checkpoint, then P115b). Nothing is running.
+
+## P116: Option A lifted ego-stabilised ground-frame world model, frozen held-out test split, and fair first-person planning (28 November)
+
+PLAN P116 (approved after the audit of P104–P115). Two code bugs fixed first (`training.world_cached` now separates
+`size_channel` in `branch_losses` / `branch_losses_all`; `eval.fp_planning` loads the world model once per run and
+clips `size` before `exp`). A brand-new held-out first-person `test` split (`p99_test`, 200 coverage episodes, 6 branch
+moments each, fresh seeds; `eval.fp_planning` fresh `seed_tag=116`) was generated and kept strictly untouched until
+final scoring.
+
+**Online single-trajectory objectness vs branch-interventional (`p99_val`, label-free):**
+- Single-trajectory yaw-consistency regression (no simulator resets) reaches `AUC 0.831` (4-step) against P115's
+  branch-interventional head (`AUC 0.928`), quantifying policy confounding in label-free objectness. P116 uses the
+  frozen P115 head (same head for `slots_cv` and `lifted_jepa`).
+
+**Model (`models.lifted_world.LiftedWorldModel`, `training.lifted_world`):**
+- Lifts `(column, log(mass + 1))` observations into the **moment-local ground frame** (origin at robot pose `(0, 0)`
+  facing `+x`, using known focal length and local odometry—zero global GPS).
+- Action-blind `OwnHistoryPredictor` for passive dynamics (`dp_own`) + shifted-force-cutoff interaction head
+  (`dp_react`) conditioned on local robot poses (`robot_pos`, `robot_next`), relative geometry, recent steps, and the
+  12-frame slot latent.
+- First unanchored pass (`p116_s0`, 12,000 steps) achieved `R² +0.69 / +0.75` on `val`, but `dp_own` and `dp_react`
+  co-adapted inside the 24 px cutoff (`model_no_react` drifted to `44.38 px` at 8 steps, far quiet pairs `2.52 px`).
+- One targeted diagnostic fix (`p116b`, 8,000 steps, batch 32, branch batch 16 × 4 tapes): passive anchor
+  `passive_weight=0.25` on `dp_own` + tightened cutoff `(13, 18) px`. Trained on two seeds (`p116b_s0`, `p116b_s1`)
+  plus the geometry-only ablation (`p116b_novec`, `use_vectors=False`). GPU vs CPU float64 gradient check passed
+  (65 tensors, median relative error `0.00e+00`, max `1.40e-6`, 0 bad).
+
+**Offline forecast and branch response, scored ONCE on the frozen held-out `p99_test` split (`eval.lifted_eval`):**
+
+| Model (`p99_test`) | Forecast all, 1 / 4 / 8 steps (px) | Forecast near robot, 1 / 4 / 8 steps (px) | Response R², 1 / 4 / 8 steps [95% CI] | Quiet / quiet-far median, 1 step (px) | Quiet median, 4 steps (px) |
+|---|---|---|---|---|---|
+| `hold` | 1.35 / 5.48 / 10.83 | 1.45 / 5.78 / 11.06 | 0.00 | 0.00 | 0.00 |
+| `lifted_cv` | 0.84 / 3.98 / 9.78 | 0.65 / 3.71 / 9.66 | 0.00 | 0.00 | 0.00 |
+| **`p116b_s0`** (seed 0) | **0.80 / 2.91 / 4.75** | **0.65 / 2.39 / 4.22** | **+0.56 [+0.49, +0.63] / +0.71 [+0.57, +0.81] / +0.70 [+0.60, +0.79]** | 0.43 / **0.04** (3.1% false) | 2.51 |
+| **`p116b_s1`** (seed 1) | **0.81 / 2.88 / 4.51** | **0.65 / 2.40 / 3.92** | **+0.62 [+0.56, +0.67] / +0.75 [+0.64, +0.83] / +0.70 [+0.59, +0.78]** | 0.48 / **0.04** (3.4% false) | 3.22 |
+| `p116b_novec` (`use_vectors=False`) | 1.05 / 3.60 / 5.89 | 0.85 / 3.09 / 5.41 | +0.46 / +0.46 / +0.32 | 1.17 / 0.14 (14.8% false) | 5.45 |
+| *Slot floor (lifted slots' outcomes)* | *0.50 / 0.92 / 1.04* | *0.35 / 0.76 / 0.88* | *+0.25 / +0.74 / +0.86* | *1.39 / —* | *1.83* |
+
+- On `p99_val`, both seeds read nearly identically: `p116b_s0` forecast `0.76 / 2.61 / 4.61 px` (near `0.64 / 2.32 / 4.12 px`,
+  `lifted_cv` `0.72 / 3.53 / 8.80 px`) and response R² `+0.58 / +0.70 / +0.72`; `p116b_s1` forecast `0.74 / 2.68 / 4.60 px`
+  and response R² `+0.65 / +0.73 / +0.75`; `p116b_novec` drops to R² `+0.56 / +0.23 / +0.28`.
+- **Slot vectors matter:** removing the 128-D VideoSAUR/DINOv2 slot vectors (`p116b_novec`) collapses 8-step response
+  R² from `+0.70` to `+0.32` on `p99_test` and raises 8-step error from `4.51–4.75 px` to `5.89 px`.
+- **Honest gap on the 4-step quiet-pair point bar (`≤ 2.0 px`):** met cleanly at 1 step (`0.04 px` on far quiet pairs,
+  `3.1–3.4%` false response), but missed at 4 steps (`2.51` / `3.22 px` on `test`, `2.31` / `2.29 px` on `val`, against
+  a slot floor of `1.83` / `1.47 px`) because close non-yielding (`BLIND`/`HOLD`) obstacles sit inside the interaction
+  zone where a kind-blind predictor outputs the expected reaction and multi-step rollouts can drift into the cutoff.
+
+**Fair closed-loop first-person planning (`eval.fp_planning`, frozen `seed_tag=116`, 1,000 all-yielding tasks, 48 steps,
+identical lifted slots and P115 objectness filter for `slots_cv` and `lifted_jepa`):**
+
+| Forecaster (`seed_tag=116`, 1,000 tasks) | Clean success | Total success | Time-outs | Any contact | Contacts / ep | Paired steps vs `slots_cv` (both clean) |
+|---|---|---|---|---|---|---|
+| `truth` (oracle) | 99.6% | 99.6% | 0.4% | 0.0% | 0.000 | −3.90 [−4.29, −3.52] |
+| `marginal` (fair kind-blind ceiling) | 99.2% | 99.2% | 0.8% | 0.0% | 0.000 | −3.00 [−3.41, −2.58] (`n=930`) |
+| `slots_cv` (lifted constant velocity) | 93.8% | 97.0% | 3.0% | 3.7% | 0.066 | 0.00 (baseline) |
+| **`p116b_s0` (`lifted_jepa`, seed 0)** | **93.2%** | **98.8%** | **1.2%** | 5.9% | 0.099 | **−1.63 [−2.05, −1.20]** (`n=883`, 54% of headroom) |
+| **`p116b_s1` (`lifted_jepa`, seed 1)** | **91.1%** | **98.4%** | **1.6%** | 7.5% | 0.141 | **−1.85 [−2.28, −1.41]** (`n=857`, 62% of headroom) |
+| `p116b_s0` (`lifted_jepa_mean`, ablation) | 91.7% | 96.8% | 3.2% | 5.5% | 0.118 | +1.31 [+0.87, +1.75] (`n=862`, slower than CV) |
+
+- **Two-seed speedup and timeout reduction:** both seeds recover **54–62%** of the `3.00`-step fair headroom over
+  `slots_cv` (faster on 57–58%, slower on 33–36%) and raise total goal success by `+1.80 pp [+0.60, +3.10]` (`s0`) and
+  `+1.40 pp [+0.10, +2.70]` (`s1`), cutting time-outs roughly in half (`3.0% → 1.2–1.6%`).
+- **Causal attribution (`p116b_s0` vs `p116b_s0_mean`, identical weights and encoder):** removing candidate-action
+  conditioning from the reaction head alone costs **`2.87 steps [+2.45, +3.29]`** (`n=857`; `lifted_jepa` faster on 66%,
+  slower on 27%), drops total success by `2.00 pp [0.70, 3.30]` (`98.8% → 96.8%`), raises time-outs (`1.2% → 3.2%`), and
+  leaves `lifted_jepa_mean` strictly slower than `slots_cv` (`+1.31 steps`).
+- **Honest trade-off on clean success / contacts:** `p116b_s0` is statistically level with `slots_cv` on clean success
+  (`−0.60 pp [−2.50, +1.30]`), whereas `p116b_s1` shows a small regression (`−2.70 pp [−5.00, −0.40]`; `any_contact`
+  `+3.80 pp [+1.90, +5.80]`). Because `p116b_s0_mean` already incurs `5.5%` `any_contact` (`+1.80 pp` over `slots_cv`)
+  and `91.7%` clean success, the contact gap stems from learned passive/slot forecast variance under ~11% apparent-size
+  depth noise rather than over-relying on obstacle yielding (enabling the reaction head raises clean success `+1.50 pp`
+  and leaves `any_contact` unchanged at `+0.40 pp [−1.50, +2.40]`). Toy iteration closes here; next is the Go2/Genesis
+  `M4` bridge where onboard range/RGB-D lifting has `3.6 cm` median error (`outputs/camera_slots/s2_binding.json`).

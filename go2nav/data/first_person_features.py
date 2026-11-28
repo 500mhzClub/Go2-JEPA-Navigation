@@ -54,16 +54,20 @@ def episode_frames(labels, e, stripes, device):
     return img, lab['cover']
 
 
-def build(corpus, out, counts, device='cuda', policy='interactive'):
+def build(corpus, out, counts, device='cuda', policy='interactive', splits=('train', 'val')):
     out, device = Path(out), torch.device(device)
     model = load_encoder(device)
-    index = dict(encoder=ENCODER, image=IMAGE, grid=[GRID, GRID], corpus=str(corpus), policy=policy, units={}, frames={})
-    for role, split in (('lewm_train', 'train'), ('lewm_val', 'val')):        # `training.slots`'s role names
+    idx_path = out/'index.json'
+    index = json.loads(idx_path.read_text()) if idx_path.exists() else dict(
+        encoder=ENCODER, image=IMAGE, grid=[GRID, GRID], corpus=str(corpus), policy=policy, units={}, frames={})
+    for split in splits:
+        role = f'lewm_{split}'
         meta = json.loads((Path(corpus)/policy/split/'meta.json').read_text())
         stripes = int(meta.get('stripes') or 0)
         _, labels, _ = rb.load(corpus, policy, split, 't2')
         n = min(counts[split], len(labels['heading']))
         (out/role).mkdir(parents=True, exist_ok=True)
+        index['units'][role] = []
         covers = np.zeros((n, labels['heading'].shape[1], labels['obstacle_world'].shape[2], GRID, GRID), np.float16)
         for e in range(n):
             name = f'ep{e:04d}'
@@ -75,12 +79,12 @@ def build(corpus, out, counts, device='cuda', policy='interactive'):
                 tmp = path.with_suffix('.tmp.npy')
                 np.save(tmp, tokens)
                 tmp.rename(path)
-            index['units'].setdefault(role, []).append(name)
+            index['units'][role].append(name)
             index['frames'][name] = len(frames)                       # 100 in both roles
             if e % 100 == 0:
                 print(f'{role} {e}/{n}', flush=True)
         np.save(out/f'{role}_cover.npy', covers)
-    (out/'index.json').write_text(json.dumps(index, indent=1))
+    idx_path.write_text(json.dumps(index, indent=1))
     print('done', flush=True)
 
 
@@ -92,11 +96,14 @@ def main():
     b.add_argument('--out', required=True)
     b.add_argument('--train', type=int, default=1000)
     b.add_argument('--val', type=int, default=200)
+    b.add_argument('--test', type=int, default=200)
+    b.add_argument('--splits', nargs='+', choices=('train', 'val', 'test'), default=['train', 'val'])
     b.add_argument('--policy', default='interactive', help="the corpus's policy folder (P99: 'coverage')")
     b.add_argument('--memory-fraction', type=float, default=.25)
     args = parser.parse_args()
     torch.cuda.set_per_process_memory_fraction(args.memory_fraction)
-    build(args.corpus, args.out, dict(train=args.train, val=args.val), policy=args.policy)
+    build(args.corpus, args.out, dict(train=args.train, val=args.val, test=args.test), policy=args.policy,
+          splits=tuple(args.splits))
 
 
 if __name__ == '__main__':

@@ -9,19 +9,37 @@ https://claude.ai/artifact/K9kDNpsy2P3oECyFqGb6i3. This file stays the record; u
 
 ## 1. The goal
 
-**The claim we are working towards:**
+**The claim we are working towards (revised 28 November, approved):**
 
-> A world model for navigation among moving obstacles can learn from observation alone, with no labels, no
-> hand-written object rules and no given number of objects. It represents each obstacle as a learned object token.
-> In that latent space it predicts how the obstacles move on their own and how they respond to the robot's actions,
-> and its predictions improve the robot's decisions.
+> Standard JEPA world models fail at dynamic robot navigation because of four measurable structural bottlenecks:
+> (1) global and patch-grid objectives neglect small moving obstacles, (2) multi-step L1 rollout gradients induce
+> hedging, (3) goal-directed observational data confounds ego-motion with obstacle reactions, and (4) forcing an
+> egocentric predictor to re-learn known camera rotation swamps the interactive signal.
+>
+> **Factorising known ego-motion from learned object dynamics resolves this.** Given self-supervised object tokens
+> (discovered without object labels, detectors, or object counts—from motion layers top-down, or frozen DINOv2
+> features with VideoSAUR slots and label-free yaw-consistency objectness in first person), lifting those slots into
+> an ego-stabilised ground frame using robot odometry and camera geometry (and RGB-D depth on the Go2) allows an
+> object-centric world model—trained with pushforward rollouts and **simulator-time counterfactual branches** (zero
+> privileged inputs at deployment)—to predict how moving obstacles respond to alternative candidate plans, and to
+> convert those predicted reactions into measurably better closed-loop planning decisions than constant-velocity
+> tracking on the same object representations.
+
+**Explicit scope of privileges (stated up front, no hidden assumptions):**
+- **At training time:** simulator counterfactual rollouts (paired action tapes from shared states) provide the
+  interventional signal that separates obstacle reactions from policy confounding. This is a *sim-to-deploy* training
+  recipe; no counterfactuals or simulator states are ever used at inference.
+- **At deployment / inference:** strictly onboard sensing—RGB (or RGB-D on the Go2), known camera intrinsics, and
+  robot odometry. No object labels, no class detectors, no known obstacle count, and no obstacle temperament/kinds.
+- **In first person:** perception uses a frozen self-supervised visual backbone (DINOv2 ViT-S) with VideoSAUR slots;
+  label-free discovery from scratch (without pretrained features) is shown on the top-down toy.
 
 **The research question behind it** (the README's): when do JEPA world-model representations carry
 decision-relevant information for robot navigation, beyond kinematic prediction, reactive control and explicit
 memory?
 
 **The three capabilities the latents must keep** (the handoff of 16 November):
-1. **Action sensitivity:** what the robot's own actions do.
+1. **Action sensitivity:** what the robot's own actions do (factored via odometry/geometry where known, or learned).
 2. **Action to obstacle:** how the robot's actions change what moving obstacles do.
 3. **Obstacle progression:** how moving obstacles move on their own.
 
@@ -82,7 +100,7 @@ The rung labels are defined in docs/dynamic/PLAN.md; each is explained here in p
 |---|---|---|---|
 | C1 | **Object slots learned from motion** for small, identical, moving objects, with no labels, colours or count | **In progress, the open part** (19 November: carried found 86.6% once the slot state is bounded; see STATUS) | P38h, slots with moving layers: each slot must move its own part of the first frame to rebuild later frames, so what moves together shares a slot. On fresh windows: found 79.1%, identity 86%, held 8 steps 75%, the agent 66% without its colour, and found 80% on 4-5 obstacles never seen in training. Bars are 95%, and since 19 November they are read on slots carried through whole episodes, where P38h reads 11.3%. P38j (a cost on the number of slots in use) is running. **First person** (P97, 26 November; a 78° camera on the robot, perspective, the robot unseen): the moving layers find 26.6% of obstacles with the camera still and 40% moving (P97d, striped obstacles; 70% needed); one translation a slot splits near obstacles, and with a still camera the pixel rebuild barely needs the slots. The pixel route there is closed. **Since 26 November, first person uses a frozen encoder:** slots trained on frozen DINOv2 ViT-S features (P98b round 2, VideoSAUR's way) bind 74.7% of near and middle obstacles (93% of near ones) and hold 94% over 8 frames. These are objects from appearance on a pretrained self-supervised encoder, not from motion. Finding the obstacles from their own motion was measured weak on the first-person toy (P101a: AUC 0.76 against a bar of 0.85). The plain cylinders match only at their edges, and their own motion looks like parallax |
 | C2 | **An object-level JEPA that keeps all three capabilities** | **Shown on learned slots** (20 November; two seeds: 2.73 and 2.57 px at 8 steps) | P49: the JEPA world model on the learned slots' states (Q3's predictor, L1, each slot's steps in px and its position as Fourier features, trained on carried slots, 8,000 steps) forecasts obstacles at 2.73 px over 8 steps, below constant velocity's 3.42 and hold still's 8.80, and beats constant velocity on every kind of window: bounces 3.76 against 8.44, the agent near 3.98 against 5.97, straight 2.05 against 2.11. Without the Fourier features (P47a, P47c, two seeds): 3.05 and 3.04 px. It matches constant velocity on straight motion (2.08 against 2.11) and beats it with the agent near (4.65 against 5.97), and its rolled-out state carries bounces (probe 2.92 against 8.44). The agent: 0.87 px. At 2,000 steps it reproduced on two seeds (4.50, 4.44). On the egocentric toy (P44): 5.19 px in the moving view (hold still 9.81, constant velocity 11.31); zeroing the actions costs 3 px. Three measured causes got it there: squared error on jumpy tracks, steps unreadable at the inputs' scale, and training on fresh windows while scoring carried slots; then the 2,000-step schedule cut learning short. Earlier: Q3 met all eight P27 bars on detector tokens (P27b). **First person** (P103b, P104, 27 November, two seeds each): obstacles in view are forecast at 1.6 / 4.1–4.4 / 6.4–6.7 px at 1 / 4 / 8 steps, against holding still's 2.8 / 8.1 / 10.2. The plans' first step is 2.3–2.6 px (P99a 5.1, a direct fit 3.1), and zeroing the commands makes it 82–91% worse at 4 steps. **The finding that got there:** with an L1 rollout term, a late, uncertain step's error flows back through the fed-back predictions and teaches every step to hedge, so obstacles were moved a third as far as they go (P99a). With the term off the moves double (P103a). Detaching the fed-back steps, the pushforward trick (Brandstetter et al. 2022), keeps both gains (P103b) |
-| C3 | **Forecasts that improve decisions** | **First pass on learned slots** (25 November) | P86 (M3b: 1,000 all-yielding tasks, 48 steps, paired steps to the goal): the JEPA (P83b) reaches the goal 0.57 steps a task faster than constant velocity on the same slots [0.10, 1.04], 40% of the fair headroom (the kind-blind simulator, 1.43), with clean success level (94.9% against 94.7%). **Attributed to the response to the plan** (P89a, P89c): with the obstacles' response off, P83b is 1.17 steps slower [0.70, 1.62]; with each obstacle's response replaced by its mean over the planner's candidates, 1.06 slower [0.59, 1.54], level with it off. Both are slower than constant velocity, so the gain is all in the contrast between plans. **Its limit, measured** (STATUS, 25-26 November): between the planner's nearly identical candidates, the response is learned one step at a time close to the kind-blind ceiling (+0.44 to +0.51 aim at step 8 when teacher forced), but the rollout steps a blend of the possible reactions forward (LeCun's averaging; on exact physics it alone takes +0.67 to +0.41), and ten variants (P83b to P96a: targets, inputs, loss, head form, budget) hold the rolled-out aim at step 8 at +0.16 to +0.19. P95a's better response (+0.33 of P67's at 8 steps) plans 0.31 steps faster than P83b, unresolved [−0.73, +0.12]. Earlier, P34 planning task, paired: JEPA +3.0 points [-1.0, +7.0] over constant velocity, and +5.1 [+1.0, +9.1] over Oracle-S. P36: +4.9 [+0.8, +8.9] over constant velocity, but contacts 0.116 against a bar of 0.028. **First person (P104–P107, 27 November): not shown.** The paired term raises the response explained at 4 steps from −0.8 to −0.3, not above 0. The limit is measured: between two plans, an obstacle's difference in view is mostly the view's shift (11–15 px) against reactions of about 5 px, and the rollout shrinks that shift (a gain of 0.87, 0.67 and 0.35 at 1, 4 and 8 steps). Fed the slots' true steps, the same model is 2.1–2.3 px off at 4 steps; rolled out, 4.3. A per-slot command head and two open-loop trajectory heads did not fix it. Moved to the Go2 stage |
+| C3 | **Forecasts that improve decisions** | **Shown in top-down (P86) and first person (P116, two seeds)** (28 November) | **Top-down (P86, M3b):** 1,000 all-yielding tasks, 48 steps, paired steps to the goal: P83b reaches the goal 0.57 steps faster than constant velocity on the same slots [0.10, 1.04], 40% of the 1.43-step fair headroom, clean success level (94.9% vs 94.7%), and the P89c reaction ablation removes the gain (+1.06 steps slower). **First person, camera space (P104–P107, 27 November): failed, limit measured.** Rolling out in unstabilised camera pixels lets view rotation (11–15 px between plans) swamp ~5 px reactions (`R²` −0.3 to −0.8). **First person, ego-stabilised lifted ground frame (P116, 28 November, scored once on untouched `p99_test` and `seed_tag=116`):** lifting the VideoSAUR slots into the moment-local ground frame using known focal length and odometry (the same geometry `slots_cv` already uses) recovers branch response `R² = +0.71 / +0.70` (seed 0) and `+0.75 / +0.70` (seed 1) at 4 / 8 steps (slot floor `+0.74 / +0.86`; ablating slot vectors drops 8-step `R²` to `+0.32`), cuts 8-step forecast error 51–54% below `lifted_cv` (`4.51–4.75` vs `9.78 px`), and in closed-loop planning (1,000 held-out tasks) beats `slots_cv` by **−1.63 [−2.05, −1.20]** (seed 0, 54% of the 3.00-step fair headroom) and **−1.85 [−2.28, −1.41]** steps (seed 1, 62% of headroom), cutting time-outs from 3.0% to 1.2–1.6% (`98.4–98.8%` vs `97.0%` total success). The unconfounded P89c reaction ablation (`lifted_jepa_mean`) flips the gain to **+1.31 [+0.87, +1.75]** steps slower than `slots_cv` (a **−2.87 [−3.29, −2.45]** step causal effect of plan-dependent reactions). Trade-off noted honestly: clean success is level on seed 0 (`93.2%` vs `93.8%`, `−0.6 pp [−2.5, +1.3]`) and slightly lower on seed 1 (`91.1%`, `−2.7 pp [−5.0, −0.4]`) due to passive/slot forecast variance under ~11% apparent-size depth noise (present equally in `lifted_jepa_mean`, `91.7%`) |
 | C4 | **Why the standard routes fail, measured** | Largely done | Global-latent JEPAs keep the robot's own motion and drop obstacles (Go2 phase C, P16, P25). Patch tokens lose obstacles' motion (P27 R1-R3). Supervised dynamics give spurious responses to the robot (M5 and F002: false responses 14-47%). Frozen foundation features at this scale: the planned probe (milestone M5). **First person, measured 26–27 November:** region slots (95% of slot-frames) teach a slot world model that the commands move things little (P99). A patch scene stream's leftover error is spread over the whole frame (AUC 0.56 for obstacles): DINOv2 re-describes the view as it moves, and the stream is already at the bound of any forecast that only moves content (P100a). Slots and patches in one predictor fit both worse (P102a). Then the L1 rollout's hedging chain (P103a), and the compounding of the view's shift between plans (P105). **Overnight 28 November:** the behaviour policy confounds the training episodes (a turn moves an obstacle in view 0.73 as far as the geometry, against 1.06 on interventional plans; P109). The rollout's error travels through the obstacle's own predicted positions, not the context (P110). And the between-plan error is two plans' nearly independent forecast errors (correlation +0.19), so a response test between plans needs per-plan precision near the slots' own (P112) |
 | C5 | **A benchmark for these capabilities** | Done; to be written up | The hard toy (P33): identical discs, occluding bars, obstacles that react to the agent, and a held-out set with more obstacles. Its measures: found, identity, held, count; P27's E/X/A/R; paired branches for responses. Its references: a blob tracker, P37's detector, Oracle-S and constant velocity |
 
@@ -101,37 +119,34 @@ The rung labels are defined in docs/dynamic/PLAN.md; each is explained here in p
   view's shift from the robot's action: capability 1 as the Go2 has it.
 - See docs/REVIEW_2026-11-20_overnight.md.
 
-### 3.2 Status at 28 November (overnight): first person, re-scoped
+### 3.2 Status at 28 November: first person resolved via ego-stabilised lifting (P116)
 
-**Later the same night** (your approval of the ground-frame step, then of iterating until 10:00; PLAN P108–P113):
-- **The turns explain 89–94% of the view's shift between plans,** and a level camera's turn is exact geometry. Given
-  it untrained, the between-plan error is 3.0 px at 4 steps, the best reading. Training takes it back to 4.3: the
-  floor and sky regions stay put in view, and the episodes are confounded (P108, P109).
-- Six changes aimed at the view's shift (a per-slot head, open-loop heads, the heading frame, a gate, interventional
-  trajectories, noise injection) all read 4.1–4.5 px.
-- **The measured limit is per-plan precision.** Each plan's 4-step forecast is 3.7–3.9 px off, and the two plans'
-  errors do not cancel. The 2.59 px bar needs about 2.2 per plan; the slots' own outcomes reach 1.4.
-- Weighing the obstacles alone in the loss (labels, diagnosis only) gives the best first-person forecast, 3.5–3.75
-  px at 4 steps, a fifth better. So the region slots' share of the loss costs precision. A label-free way to weigh
-  the obstacles is the open question. The paired-plan term at 16 times its budget gives only 4–6% (P113). Turn-
-  following (confounded) and mask compactness (it measures size) are weak.
-- **Recommended next** (PLAN, "The night's close"):
-  - a first-person planning test (P86's form), where errors common to the candidates matter less;
-  - an interventional weight on the obstacles from the branches' plans;
-  - the Go2 stage on P104.
-
-- **Shown in first person** (the robot is the camera, as on the Go2; frozen DINOv2 ViT-S):
-  - slots that find the obstacles (P98b round 2);
-  - an object-level world model on them that forecasts the obstacles in view and uses the robot's commands (P103b,
-    P104: 45–50% below holding still at 4 steps).
-- **A finding worth reporting** (C4): an L1 rollout term makes a world model hedge every step, the first included.
-  The pushforward trick's detach removes it, and the moves double.
-- **Not shown in first person:** the response to the plan (C3). Its limit is measured: the view's shift between
-  plans, which compounds over the rollout and is larger than the reactions. Four rungs (P104–P107) moved it from −0.8
-  to −0.3, short of 0.
-- **The re-scope** (PLAN, "The re-scope after P107"): C3 rests on the top-down toy (P86, P89c). The first-person
-  response moves to the Go2 stage. Open for the user: whether a built ground-frame step (the camera's known geometry
-  and the robot's odometry) is worth an exception to the fully-learned rule there.
+- **Why pixel-space egocentric rollouts failed (P104–P113):** turns explain 89–94% of the view's shift between plans,
+  and in camera pixels each plan's 4-step forecast sits at 3.7–3.9 px error with nearly uncorrelated errors across plans
+  (`r = +0.19`), leaving response `R²` at −0.3 to −0.6 across six architecture/data variants.
+- **Label-free objectness (P115 & P116):** branch-interventional yaw consistency trains a vector-only objectness head
+  reaching `AUC 0.928` on `p99_val` (no labels); single-trajectory yaw consistency without simulator resets reaches
+  `AUC 0.831`, quantifying policy confounding.
+- **Factorising ego-motion resolves first-person reaction and planning (P116, two seeds, scored once on untouched
+  `p99_test` and `seed_tag=116`):**
+  - Lifting the VideoSAUR slots into the robot's moment-local ground frame (zero global GPS) with an action-blind
+    passive predictor (`passive_weight=0.25`) plus shifted-force-cutoff interaction head (`13–18 px`) raises branch
+    response `R²` from negative to **`+0.71 / +0.70`** (seed 0) and **`+0.75 / +0.70`** (seed 1) at 4 / 8 steps on
+    untouched `p99_test` (near the `+0.74 / +0.86` slot floor), while cutting 8-step forecast error by 51–54% below
+    `lifted_cv` (`4.51–4.75` vs `9.78 px`).
+  - Ablating the 128-D slot latent vectors (`use_vectors=False`) drops 8-step response `R²` to `+0.32`, confirming the
+    learned slot latents carry essential appearance/context information beyond lifted `(x, y)` geometry.
+  - On 1,000 fresh held-out first-person planning tasks (`seed_tag=116`, fair comparison with identical lifted slots and
+    objectness head), `lifted_jepa` beats `slots_cv` by **`−1.63 [−2.05, −1.20]`** (seed 0, 54% of the 3.00-step fair
+    headroom) and **`−1.85 [−2.28, −1.41]`** steps (seed 1, 62% of headroom), raising total success from `97.0%` to
+    `98.4–98.8%` (time-outs cut roughly in half). The unconfounded reaction ablation (`lifted_jepa_mean`) flips the
+    result to **`+1.31 [+0.87, +1.75]`** steps slower than `slots_cv` (a **`−2.87 [−3.29, −2.45]`**-step causal effect).
+  - Remaining toy limitation: clean success is level on seed 0 (`93.2%` vs `93.8%`) and `−2.7 pp` on seed 1 (`91.1%`)
+    due to learned passive/slot forecast variance under ~11% apparent-size depth noise; 4-step quiet-pair median is
+    `2.51–3.22 px` (slot floor `1.83 px`), whereas 1-step far quiet pairs are `0.04 px`.
+- **Next:** bridge the exact `LiftedWorldModel` recipe to the Go2 in Genesis (`M4`), where VideoSAUR slots on `32×24`
+  DINOv2 features (`outputs/camera_slots/s2/model.pt`) already bind `79.5%` of walkers and onboard range lifting
+  achieves `3.6 cm` median error (`outputs/camera_slots/s2_binding.json`).
 
 ## 4. What must be shown before the paper can be written
 
@@ -142,7 +157,7 @@ In order. Each is set out in PLAN with its bars before it runs.
 | M1 | Learned slots pass P38's bars on continuously carried slots, or stop at a clear best with the gap explained | P38's item 6 (95% found, identity, held 8, agent and count; error at most 0.2 px) |
 | M2 | P39: the JEPA's latent loss on the learned slots, trained together | P27's eight bars on the hard toy, against Q3 over P37's detector |
 | M3 | Planning with the learned-slot JEPA | P34's task, paired, against constant velocity, Oracle-S, Q3 over P37's detector, and the simulator's truth. Since 25 November M3b: 48 steps, steps to the goal paired, clean success as the guard |
-| M4 | Beyond the toy: the ring world or Genesis with the Go2, at least one scene at the robot's scale | The M5 and P28 measures there. The first-person toy (the Go2's view) is the bridge: forecasting shown (P103b, P104), the response not yet (P104–P107, its limit measured) |
+| M4 | Beyond the toy: the ring world or Genesis with the Go2, at least one scene at the robot's scale | The M5 and P28 measures there. The first-person toy (the Go2's view) is now closed: P116 showed both response (`R² +0.70–0.75`) and closed-loop planning gains (`−1.63 / −1.85` steps vs `slots_cv`, `−2.87` causal reaction effect) via ego-stabilised lifting; next is porting `LiftedWorldModel` onto Go2 camera slots (`s2`, 3.6 cm range lifting) |
 | M5 | Baselines from the gap table | Frozen DINOv3 and V-JEPA 2.1 features (the probe, then slots on them); patch-token LeWM with Strohm's inverse-dynamics loss; P37's hand-built pipeline as the upper reference |
 | M6 | Ablations | The P38 rungs are most of them already: paste against moving layers, softmax against MESH, fresh against carried training, with and without the slot cost |
 
@@ -172,9 +187,11 @@ In order. Each is set out in PLAN with its bars before it runs.
   as VideoSAUR's and C-JEPA's do. So the gap table's column C sets us apart only on the top-down toy, where the slots
   are learned from motion in pixels. In first person, the claim's novelty rests on D (the response) and on the
   egocentric world model's findings.
-- **The first-person response is unshown.** Reviewers will ask for it, since the Go2 is egocentric. The measured
-  limit, the view's shift between plans compounding over the rollout, is the paper's honest account until the Go2
-  stage shows more.
+- **First-person response now shown via ego-stabilised lifting (P116), with clear scope to state:** the paper must
+  state explicitly that training uses simulator counterfactual branches (zero privileged inputs at deployment) and that
+  ego-motion is factorised via known camera intrinsics and odometry rather than learned end-to-end in pixels, and must
+  report seed-1's −2.7 pp clean-success contact trade-off alongside the −1.63 / −1.85 step speedup until Go2 range
+  lifting (`M4`) is evaluated.
 
 ## 6. Working titles
 

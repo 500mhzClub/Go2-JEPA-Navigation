@@ -149,7 +149,7 @@ def cache_features(slots_path, features, split, out, corpus=None):
     root = Path(features)
     index = json.loads((root/'index.json').read_text())
     corpus = corpus or index['corpus']
-    units = index['units'][dict(train='lewm_train', val='lewm_val')[split]]
+    units = index['units'][f'lewm_{split}']
     episodes = [int(u[2:]) for u in units]
     policy = index.get('policy', 'interactive')
     _, labels, _ = data.load(corpus, policy, split, 't2', mmap=True)
@@ -208,7 +208,7 @@ def cache_feature_branches(slots_path, features, split, out, history=12, labels=
     model, encoder = load_any(slots_path, device), load_encoder(device)
     root = Path(features)
     index = json.loads((root/'index.json').read_text())
-    units = index['units'][dict(train='lewm_train', val='lewm_val')[split]][:limit]
+    units = index['units'][f'lewm_{split}'][:limit]
     episodes = np.array([int(u[2:]) for u in units])
     policy = index.get('policy', 'interactive')
     _, lab, br = data.load(index['corpus'], policy, split, 't2', mmap=True)
@@ -345,11 +345,32 @@ def branch_robot(b, agent, not_self, flag):
         b['me'] = self_flag_of(at, mass, agent, SELF_PX)
 
 
+def _branch_error(q, r, w, d, sized, kind='l1'):
+    """Spread-normalised error on paired branch contrasts, separating `size_channel` (dv = d - 1) as `raw_world_losses`."""
+    dv = d-1 if sized else d
+    keep = w > 0
+    if not keep.any():
+        return q.sum()*0
+    r_kept = r[keep]
+    sv = r_kept[..., :dv].var()+1e-8 if dv else None
+    ss = r_kept[..., dv:d].var()+1e-8 if sized else None
+    sp = r_kept[..., d:].var()+1e-8
+    if kind == 'squared':
+        err = (((q[..., :dv]-r[..., :dv])**2).mean(-1)/sv if dv else 0.) \
+            + ((q[..., d:]-r[..., d:])**2).mean(-1)/sp \
+            + (((q[..., dv:d]-r[..., dv:d])**2).mean(-1)/ss if sized else 0.)
+    else:
+        err = ((q[..., :dv]-r[..., :dv]).abs().mean(-1)/sv.sqrt() if dv else 0.) \
+            + (q[..., d:]-r[..., d:]).abs().mean(-1)/sp.sqrt() \
+            + ((q[..., dv:d]-r[..., dv:d]).abs().mean(-1)/ss.sqrt() if sized else 0.)
+    return (err*w).sum()/(w.sum()+1e-8)
+
+
 def branch_losses(world, b, idx, tapes, rollout_steps, kind='l1'):
     """P68's counterfactual term: from one history, the rollouts under two tapes, their difference against the observed
-    difference, L1 by the observed difference's own spread (vector and position parts), weighted by the slot's mass in
-    both branches."""
-    d = world.config.slot_dim
+    difference, L1 by the observed difference's own spread (vector, optional size, and position parts), weighted by the
+    slot's mass in both branches."""
+    d, sized = world.config.slot_dim, world.config.size_channel
     e, m = idx
     ta, tb = tapes
     f = lambda key, *ix: b[key][ix].float()
@@ -366,13 +387,15 @@ def branch_losses(world, b, idx, tapes, rollout_steps, kind='l1'):
     w = torch.minimum(*weight).detach()
     if 'not_self' in b:                              # P68b: obstacles only, so the term's spread is theirs
         w = w*b['not_self'][e, m][:, None]
-        keep = w > 0
-        r_kept = r[keep]
-        sv, sp = r_kept[..., :d].var()+1e-8, r_kept[..., d:].var()+1e-8
-        if kind == 'squared':                        # P69: the mean response, not the median (L1 shrinks a rare one to 0)
-            err = ((q[..., :d]-r[..., :d])**2).mean(-1)/sv+((q[..., d:]-r[..., d:])**2).mean(-1)/sp
-        else:
-            err = (q[..., :d]-r[..., :d]).abs().mean(-1)/sv.sqrt()+(q[..., d:]-r[..., d:]).abs().mean(-1)/sp.sqrt()
+        return _branch_error(q, r, w, d, sized, kind)
+    if sized:
+        dv = d-1
+        sv = r[..., :dv].var()+1e-8 if dv else None
+        ss = r[..., dv:d].var()+1e-8
+        sp = r[..., d:].var()+1e-8
+        err = ((q[..., :dv]-r[..., :dv]).abs().mean(-1)/sv.sqrt() if dv else 0.) \
+            + (q[..., d:]-r[..., d:]).abs().mean(-1)/sp.sqrt() \
+            + (q[..., dv:d]-r[..., dv:d]).abs().mean(-1)/ss.sqrt()
         return (err*w).sum()/(w.sum()+1e-8)
     sv, sp = r[..., :d].var()+1e-8, r[..., d:].var()+1e-8
     err = (q[..., :d]-r[..., :d]).abs().mean(-1)/sv.sqrt()+(q[..., d:]-r[..., d:]).abs().mean(-1)/sp.sqrt()
@@ -406,7 +429,7 @@ def branch_losses_all(world, b, idx, rollout_steps, kind='l1'):
     """P95: `branch_losses` over every tape of each moment at once: each tape's rollout minus the tapes' mean against the
     observed outcome minus its mean (the offline fits' contrast, STATUS "The step back after P94d"), by the observed
     contrast's own spread, weighted by the slot's least mass over the tapes; obstacles only with `not_self`."""
-    d = world.config.slot_dim
+    d, sized = world.config.slot_dim, world.config.size_channel
     e, m = idx
     f = lambda key, *ix: b[key][ix].float()
     hist = slot_state(world, f('hist_vectors', e, m), f('hist_positions', e, m))                    # (B, N, K, D + 2)
@@ -420,16 +443,7 @@ def branch_losses_all(world, b, idx, rollout_steps, kind='l1'):
     w = f('branch_masses', e, m)[:, :, :rollout_steps].min(1).values.detach()[:, None].expand(-1, t, -1, -1)  # (B, T, S, K)
     if 'not_self' in b:
         w = w*b['not_self'][e, m][:, None, None]
-    keep = w > 0
-    if not keep.any():
-        return q.sum()*0
-    r_kept = r[keep]
-    sv, sp = r_kept[..., :d].var()+1e-8, r_kept[..., d:].var()+1e-8
-    if kind == 'squared':
-        err = ((q[..., :d]-r[..., :d])**2).mean(-1)/sv+((q[..., d:]-r[..., d:])**2).mean(-1)/sp
-    else:
-        err = (q[..., :d]-r[..., :d]).abs().mean(-1)/sv.sqrt()+(q[..., d:]-r[..., d:]).abs().mean(-1)/sp.sqrt()
-    return (err*w).sum()/(w.sum()+1e-8)
+    return _branch_error(q, r, w, d, sized, kind)
 
 
 NEW_HEAD_FIELDS = {'horizon_response', 'horizon_hidden', 'horizon_history'}

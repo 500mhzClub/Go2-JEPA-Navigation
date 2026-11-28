@@ -7686,6 +7686,56 @@ odometry, the size calibration is monotone, truth plans to the goal):
 - **Running now:** truth, `marginal` and `slots_cv` on the 1,000 tasks (`p114_refs.sh`), beside P114a's training.
   The JEPA and its ablation follow on the better of P114a and P115b.
 
+### P116. Option A: Lifted ego-stabilised ground-frame world model, online objectness, and a frozen held-out test split (28 November; approved)
+
+**Why (audit of P104–P115):**
+1. **The P114 comparison was asymmetric against the world model:** `slots_cv` lifted observations to world coordinates
+   first (using exact camera intrinsics and odometry) and ran constant velocity there, removing 100% of camera rotation.
+   `jepa` rolled out for 12 steps in unstabilised camera pixels (where `p114a0` underpredicts turns with 10.48 px quiet
+   error at 8 steps) and was lifted afterwards with exact heading, causing stationary obstacles to drag into every
+   candidate turn (`p114a0` read 0.890 clean at 300 episodes against `slots_still` 0.905 and `slots_cv` 0.941).
+   `jepa_mean` was similarly confounded because averaging lifted positions cancelled both reactions and turn-drag.
+2. **Validation split exhaustion:** `p99_val` has been reused across 20+ iterations (`P98c1`–`P115`). A brand-new
+   held-out `test` split (200 coverage episodes, 6 branch moments each, fresh seeds; plus fresh planning seed `116`)
+   is generated and kept strictly untouched until final scoring.
+3. **Two bugs fixed first:** `branch_losses` / `branch_losses_all` now separate `size_channel`; `fp_planning.py` loads
+   the world model once per run rather than 480 times.
+
+**Design (clean, self-contained `models.lifted_world` & `training.lifted_world`, directly transferable to Go2 RGB-D):**
+- **Moment-local ground frame (zero global GPS, zero privileged inputs at deployment):**
+  - At every decision moment $t_0$, the coordinate origin is the robot's current pose $(0, 0)$ facing $+x$.
+  - Past history poses $(t_0 - H + 1 \dots t_0)$ and future candidate poses $(t_0 + 1 \dots t_0 + S)$ come strictly from
+    local odometry (executed commands and candidate commands).
+  - Every slot's observation `(column, log(mass + 1))` is lifted into this moment-local ground frame using known camera
+    focal length and local odometry (on the Go2: RGB-D depth + VO).
+- **Objectness (label-free):** compare online single-trajectory yaw-consistency (no simulator resets needed) against
+  P115's branch-interventional head on `p99_val`; freeze the objectness head and threshold before touching `test`.
+- **World model (`models.lifted_world.LiftedWorldModel`):**
+  - Operates on lifted slot trajectories in the moment-local ground frame: slot vectors (ablated: `use_vectors=True` vs
+    `False` to verify whether latent vectors help beyond geometry), lifted local position, last two lifted steps, and
+    position relative to the robot's local trajectory.
+  - Explicit local robot-interaction head (conditioned on obstacle position relative to the robot's next pose, smoothly
+    faded to zero beyond 24 px, zero at birth) + transformer over slots for passive dynamics and slot-vector prediction.
+  - Trained with L1 loss, pushforward-detached 8-step rollouts, objectness-weighted episode loss, and sim-time paired
+    counterfactual branch loss (`branch_losses` in the moment-local ground frame).
+- **Two seeds (`0`, `1`) + `no_vectors` ablation.** Run GPU-vs-float64 gradient check and unit tests before training.
+
+**Bars (set before training; evaluated on `val` for gate, then scored ONCE on the frozen `test` split):**
+1. **Offline response & forecast (on lifted world-frame obstacle positions):**
+   - Quiet-pair error at 4 steps at most `2.0 px` (lifted geometry removes camera rotation by construction).
+   - Response to the plan explained (`R²`) strictly above `0` at 4 and 8 steps, 95% bootstrap CI wholly above `0`.
+   - 4-step and 8-step obstacle forecast error beats lifted `slots_cv` on both seeds.
+2. **Closed-loop first-person planning (`eval.fp_planning`, fresh held-out seed `116`, 1,000 all-yielding tasks, 48 steps):**
+   - Both `slots_cv` and `jepa` receive the exact same lifted object slots and objectness filter.
+   - `jepa` beats `slots_cv` on paired clean steps to goal (95% CI wholly below 0) with clean success at least `slots_cv`'s
+     (no contact regression).
+   - `jepa_mean` (now an unconfounded reaction ablation in the moment-local ground frame) is significantly slower than
+     `jepa` (95% CI wholly above 0), proving the gain comes from plan-dependent obstacle reactions.
+3. **Stop rule (strictly enforced, no overrides):**
+   - If the lifted world model fails the offline response bar (`R²` CI not above `0` at 4 steps on both seeds) after at
+     most one targeted diagnostic fix, stop toy iteration and bridge directly to Go2/Genesis (`M4`) with the measured
+     limits documented.
+
 ### Overnight, 27–28 November (your authorisation, 21:25)
 
 **Extended (28 November, about 02:30):** "Iterate until 10am, I trust your recommendations as next steps, iterate until

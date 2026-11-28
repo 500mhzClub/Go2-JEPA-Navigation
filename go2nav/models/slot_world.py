@@ -169,13 +169,24 @@ class OwnHistoryPredictor(ARPredictor):
     """Q3's predictor with OCVP's temporal and relational attention in one mask (Villar-Corrales et al. 2023): a token
     attends to its own slot's tokens up to its frame, and to every slot's token in its own frame."""
 
+    def _mask(self, t, s, device):
+        cache = getattr(self, '_mask_cache', None)
+        if cache is None:
+            cache = self._mask_cache = {}
+        key = (t, s, device)
+        mask = cache.get(key)
+        if mask is None:
+            frame = torch.arange(t, device=device).repeat_interleave(s)
+            slot = torch.arange(s, device=device).repeat(t)
+            mask = ((frame[None] <= frame[:, None]) & (slot[None] == slot[:, None])) | (frame[None] == frame[:, None])
+            cache[key] = mask
+        return mask
+
     def forward(self, x, c):
         b, t, s, _ = x.shape
         x = (x+self.pos_embedding[:, :t, None]+self.space_embedding).flatten(1, 2)
         c = c[:, :, None].expand(-1, -1, s, -1).flatten(1, 2)
-        frame = torch.arange(t, device=x.device).repeat_interleave(s)
-        slot = torch.arange(s, device=x.device).repeat(t)
-        mask = ((frame[None] <= frame[:, None]) & (slot[None] == slot[:, None])) | (frame[None] == frame[:, None])
+        mask = self._mask(t, s, x.device)
         for block in self.layers:
             x = self.run(block, x, c, mask)
         return self.norm(x).unflatten(1, (t, s))

@@ -33,10 +33,13 @@ BATCH = 1000                                 # frames rendered at once
 
 
 POLICY_INDEX = dict(interactive=0, still=4, coverage=5)
+SPLIT_EPISODES = dict(train=2000, val=200, test=200)
+SPLIT_MOMENTS = dict(train=3, val=6, test=6)
+SPLIT_INDEX = dict(train=0, val=1, test=2)
 
 
 def seed(split, index, counts=None, policy='interactive'):
-    return (rb.SEED, POLICY_INDEX[policy], rb.INDEX[split], index, 33, 97)+((38, *counts) if counts else ())
+    return (rb.SEED, POLICY_INDEX[policy], SPLIT_INDEX[split], index, 33, 97)+((38, *counts) if counts else ())
 
 
 def chunk(args):
@@ -45,7 +48,7 @@ def chunk(args):
     policy = rest[0] if rest else 'interactive'
     rng = np.random.default_rng(seed(split, index, counts, policy))
     more = dict(obstacles=counts[1], counts=tuple(counts)) if counts else {}
-    return index, fp.episodes(rng, count, rb.FRAMES, rb.MOMENTS[split], policy=policy, **more)
+    return index, fp.episodes(rng, count, rb.FRAMES, SPLIT_MOMENTS[split], policy=policy, **more)
 
 
 def views(rng, episode, device, stripes=0):
@@ -77,9 +80,9 @@ def views(rng, episode, device, stripes=0):
 
 
 def build(out, splits=None, counts=None, workers=16, device='cuda', policy='interactive', stripes=0):
-    for split, episodes in rb.SPLITS.items():
-        if splits and split not in splits:
-            continue
+    chosen = splits if splits else ('train', 'val')
+    for split in chosen:
+        episodes = SPLIT_EPISODES[split]
         folder = Path(out)/policy/split
         folder.mkdir(parents=True, exist_ok=True)
         frames = np.lib.format.open_memmap(folder/'frames_t2.npy.partial', mode='w+', dtype=np.uint8,
@@ -100,7 +103,7 @@ def build(out, splits=None, counts=None, workers=16, device='cuda', policy='inte
         np.savez(folder/'branches.npz', **{k: np.concatenate([part[k] for part in branches]) for k in branches[0]})
         meta = dict(schema='go2nav_reactive_balls.v1', hard=True, ego=True, first_person=True,
                     counts=list(counts or (1, world.K)), policy=policy, split=split, episodes=episodes,
-                    frames=rb.FRAMES, moments=rb.MOMENTS[split], seed=rb.SEED, react=world.REACT, flee=world.FLEE,
+                    frames=rb.FRAMES, moments=SPLIT_MOMENTS[split], seed=rb.SEED, react=world.REACT, flee=world.FLEE,
                     speed=list(world.SPEED), delay=list(world.DELAY), tapes=list(world.TAPES),
                     kinds=list(world.KINDS), fov_deg=float(np.degrees(fp.FOV)), cy=fp.CY, h_cam=fp.H_CAM,
                     h_obj=fp.H_OBJ, h_bar=fp.H_BAR, h_wall=fp.H_WALL, turn_rad=fp.TURN, specks=world.SPECKS,
@@ -114,7 +117,7 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     b = sub.add_parser('build')
     b.add_argument('--out', required=True)
-    b.add_argument('--splits', nargs='+', choices=sorted(rb.SPLITS), default=None)
+    b.add_argument('--splits', nargs='+', choices=sorted(SPLIT_EPISODES), default=None)
     b.add_argument('--counts', nargs=2, type=int, default=None, help="obstacles that exist, LO HI (P38's held-out: 4 5)")
     b.add_argument('--workers', type=int, default=16)
     b.add_argument('--policy', choices=sorted(POLICY_INDEX), default='interactive',
