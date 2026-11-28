@@ -7397,6 +7397,29 @@ a level camera's turn does; it trains). GPU against float64: median 7.4e-7, none
 | The quiet pairs pass, the response fails | The view's shift is fixed and the reactions are the limit: P95's budget for the paired term (the iterate rule) |
 | The quiet pairs fail | The second part: range for the translation (the slot's floor contact, or a learned range), set out for you |
 
+**In the event** (STATUS, P108): the quiet pairs fail (4.32 / 4.54 px), and trained it reads exactly as P104. The
+turns alone, untrained, read 3.01. Training cancels the rotation partly for every slot, because the floor, walls and
+sky regions (most slots) stay put in view under a turn.
+
+**My decision** (01:35, still overnight; your last direction "continue with the fix"):
+- The table's row for this reading was "the second part, range for the translation, set out for you". Its premise
+  was that the translation is what is missing. The measurement contradicts that: the rotation was given, and training
+  removed it.
+- So the next rung is the targeted fix, one change: P109.
+
+### P109. P108 with a learned gate per slot: how much the slot turns with the world (28 November, 01:35; my decision, overnight)
+
+- **The gate:** each slot's heading compensation is scaled by g, between 0 and 1, from its vector at the window's last
+  frame (a small network, 64 wide, then a sigmoid).
+  - g = 1: the slot is fixed in the world, so a turn moves it in view exactly (an obstacle).
+  - g = 0: the slot is fixed in the view (the floor and the sky).
+- It starts at g = 0.88 for every slot (the untrained heading frame's reading). It is learned by the same losses, with
+  no labels.
+- The predictor no longer has to learn a step that cancels the rotation for the regions, so nothing of it can leak to
+  the obstacles or compound.
+- **Bars and table:** P108's. If the quiet pairs fail again, the gate's values are read per slot kind (labels to score
+  only) before anything else trains.
+
 ### Overnight, 27–28 November (your authorisation, 21:25)
 
 **What you said:** "Ensure you have enough approved to run overnight. Use your recommendation, stick to prior rules

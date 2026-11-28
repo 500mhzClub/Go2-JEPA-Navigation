@@ -61,3 +61,21 @@ def test_trains_and_checks_the_config():
     assert world.state_in.weight.grad.abs().max() > 0 and math.isfinite(float(terms['world']))
     with pytest.raises(ValueError):
         model(action_dim=2)
+
+
+def test_heading_gate_scales_each_slot_s_turn():
+    """P109: g = 0.88 at birth; g = 0 holds a slot in the view under a turn, g = 1 turns it as the world does."""
+    world, s = model(heading_gate=True), states_in_view()
+    acts = torch.zeros(2, 3, 3)
+    acts[..., 2] = .2
+    f, x = world.config.camera_focal, s[..., -2]*64-32
+    turned = (32+f*torch.tan(torch.atan(x/f)-.2))/64
+    with torch.no_grad():
+        g = torch.sigmoid(world.heading_gate(s[:, -1, :, :8]))
+        assert torch.allclose(g, torch.full_like(g, float(torch.sigmoid(torch.tensor(2.)))))
+        world.heading_gate[-1].bias.fill_(-50.)
+        assert torch.allclose(predict_state(world, s, acts)[..., -2], s[..., -2], atol=1e-5)
+        world.heading_gate[-1].bias.fill_(50.)
+        assert torch.allclose(predict_state(world, s, acts)[..., -2], turned, atol=1e-5)
+    with pytest.raises(ValueError):
+        model(heading_frame=False, heading_gate=True)

@@ -100,6 +100,9 @@ class SlotWorldConfig:
                                     # a level camera's view exactly: x = c + F tan(bearing). The lens and the odometry's
                                     # yaw are given, an exception to the fully-learned rule (your approval, 28 Nov)
     camera_focal: float = 32/math.tan(math.radians(78.323)/2)   # px for 64 columns: the Go2 front camera's 78.3 deg
+    heading_gate: bool = False      # P109 (with heading_frame): each slot's compensation scaled by a learned g in [0, 1]
+                                    # from its vector at the window's last frame: 1 fixed in the world (an obstacle), 0
+                                    # fixed in the view (the floor, the sky); 0.88 at birth
     rollout_detach: bool = False    # P103b: in training's rollout, each fed-back prediction carries no gradient (the
                                     # pushforward trick, Brandstetter et al. 2022): every step still learns from the
                                     # model's own inputs, but a late, uncertain step cannot teach the early ones to hedge
@@ -213,6 +216,12 @@ class SlotWorldModel(nn.Module):
             self.register_buffer('command_scales', torch.tensor(c.command_scale, dtype=torch.float32), persistent=False)
         if c.heading_frame and (not c.raw_slots or c.action_dim != 3 or c.scene_tokens or c.interaction):
             raise ValueError('heading_frame needs raw_slots and 3-part commands, without scene tokens or interaction')
+        if c.heading_gate:                                           # P109: g = 0.88 for every slot at birth
+            if not c.heading_frame:
+                raise ValueError('heading_gate needs heading_frame')
+            self.heading_gate = nn.Sequential(nn.Linear(c.slot_dim, 64), nn.GELU(), nn.Linear(64, 1))
+            nn.init.zeros_(self.heading_gate[-1].weight)
+            nn.init.constant_(self.heading_gate[-1].bias, 2.)
         if c.trajectory_head:                                        # P106: holding still at birth
             if not (c.raw_slots and c.relative) or c.interaction or c.scene_tokens or len(c.command_scale) != c.action_dim:
                 raise ValueError('trajectory_head needs raw_slots and relative, without interaction or scene tokens')
@@ -490,20 +499,23 @@ def heading_offsets(actions):
     return psi, psi+turn
 
 
-def to_heading(world, states, psi):
+def to_heading(world, states, psi, gain=None):
     """P108: raw states (B, T, K, D + 2), their column as a heading-fixed coordinate in px at the view's centre:
-    c + F (atan((x - c) / F) + psi), psi (B, T) each frame's heading relative to the reference."""
+    c + F (atan((x - c) / F) + psi), psi (B, T) each frame's heading relative to the reference; `gain` (B, K) scales it
+    per slot (P109)."""
     size, f = world.config.size, world.config.camera_focal
     x = states[..., -2]*size-size/2
-    u = f*(torch.atan(x/f)+psi[..., None])+size/2
+    turn = psi[..., None] if gain is None else psi[..., None]*gain[:, None]
+    u = f*(torch.atan(x/f)+turn)+size/2
     return torch.cat((states[..., :-2], (u/size)[..., None], states[..., -1:]), -1)
 
 
-def from_heading(world, states, psi):
+def from_heading(world, states, psi, gain=None):
     """P108: the inverse of `to_heading`, the angle off the view's axis held within 0.9 rad: the view spans 0.68 either
     side, so a prediction further out carries nothing and would only make outliers through tan."""
     size, f = world.config.size, world.config.camera_focal
-    angle = ((states[..., -2]*size-size/2)/f-psi[..., None]).clamp(-.9, .9)
+    turn = psi[..., None] if gain is None else psi[..., None]*gain[:, None]
+    angle = ((states[..., -2]*size-size/2)/f-turn).clamp(-.9, .9)
     x = size/2+f*torch.tan(angle)
     return torch.cat((states[..., :-2], (x/size)[..., None], states[..., -1:]), -1)
 
@@ -554,7 +566,9 @@ def predict_state(world, states, actions, extra=None, flag=None, horizon_first=F
     framed = world.config.heading_frame
     if framed:                                   # P108: predict in the heading-fixed frame of the window's last frame
         psi, psi_next = heading_offsets(actions)
-        states = to_heading(world, states, psi)
+        gain = torch.sigmoid(world.heading_gate(states[:, -1, :, :world.config.slot_dim]))[..., 0] \
+            if world.config.heading_gate else None                                     # P109: (B, K)
+        states = to_heading(world, states, psi, gain)
     x = states
     if world.config.relative:
         x = torch.cat((states, *steps_px(world, states, actions)), -1)
@@ -606,7 +620,7 @@ def predict_state(world, states, actions, extra=None, flag=None, horizon_first=F
     if world.config.relative:
         step = torch.cat((step[..., :-2], step[..., -2:]/world.config.size), -1)
     if framed:                                   # P108: back to the view, with the predicted step's turn
-        return from_heading(world, states+step, psi_next)
+        return from_heading(world, states+step, psi_next, gain)
     return (states+step, scene_next) if joint else states+step
 
 

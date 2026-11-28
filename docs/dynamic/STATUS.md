@@ -9118,3 +9118,32 @@ PLAN P107 (the step back after P106). 18,000 steps a seed, 22:29–23:51.
   - First-person forecasting is recorded as shown (P103b, P104).
   - The first-person response to the plan moves to the Go2 stage, with its limit measured (STATUS, P105).
   - GPU work stops for the night, and docs/PAPER.md is brought up to date.
+
+## P108: P104 with the heading frame. The quiet pairs fail: training undoes the rotation it is given (28 November)
+
+PLAN P108 (your approval of the ground-frame step). 18,000 steps a seed, 00:10–01:32.
+
+| Reading | P108 seed 0 / 1 | P108 untrained (the turns alone) | P104 | Bar |
+|---|---|---|---|---|
+| **Quiet-pair error, 4 steps** | **4.32 / 4.54** | **3.01** | 4.31 / 4.53 | at most 2.59: **fails** |
+| Response to the plan, 4 steps | −0.43 [−1.11, +0.03]; −0.54 [−1.29, −0.03] | −2.21 | −0.39; −0.26 | above 0: fails |
+| Response, 8 steps | +0.14; +0.15 | −4.18 | +0.09; +0.25 | — |
+| Tapes' first step | 2.26 / 2.28 | 2.86 | 2.30 / 2.26 | at most 3.09: passes |
+| Forecast at 1 / 4 / 8 steps | 1.70 / 4.42 / 6.45; 1.67 / 4.22 / 6.17 | 2.94 / 9.72 / 16.79 | 1.64 / 4.44 / 6.68 | 8 steps at most 9.17: passes |
+
+**Why** (`diagnosis/p105_teacher.py`):
+
+| Quiet pairs at 4 steps | Rolled out: gain, error | Fed the true steps: gain, error |
+|---|---|---|
+| P108 untrained | 0.88, **2.99 px** | 0.76, 2.46 |
+| P108 trained (seed 0) | 0.66, 4.32 | 0.77, 2.33 |
+| P104 (seed 0) | 0.70, 4.31 | 0.79, 2.14 |
+
+- **Trained, P108 reads exactly as P104.** The obstacles' share of the rotation between plans falls from the untrained
+  model's 0.88 to 0.66, and the rollout compounds again.
+- **The likely cause is P99's, in a new form.**
+  - Most slots are the floor, walls and sky, and those regions stay put in view under a turn: the floor is everywhere.
+    In the heading frame each of them needs a learned step that cancels the rotation.
+  - The predictor cannot tell them from obstacles cleanly. So it partly cancels the rotation for every slot, and that
+    learned step compounds over the rollout.
+- **Not the translation:** the turns alone already read 3.0 px, and training made it worse.
