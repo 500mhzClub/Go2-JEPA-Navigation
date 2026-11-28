@@ -7555,6 +7555,33 @@ progress: a reassessment, mine.
 3. **The paired-plan term at P95's budget** is the cheap label-free test of 1. That term is weighted towards plan-
    sensitive (object) slots by construction, since the floor and sky barely differ between plans.
 
+### P113. P104 with the paired term at P95's budget: label-free weight on the obstacles (28 November, launched 06:56; my decision, until 10:00)
+
+**Against the stop written before P112:**
+- That row read "4.0 or worse: not the loss's make-up". The decomposition after it shows something more specific:
+  - the make-up does cost the forecast (P112: a fifth at 4 steps);
+  - the between-plan bar needs per-plan precision of about 2.2 px, which needs that fifth and more.
+- So one label-free test of the weighting is worth the time left before 10:00 (your direction: iterate until then).
+
+**The rung:**
+- **One change from P104:** the paired term at P95's budget, 64 moments a step with every tape about the tapes' mean
+  (`branch_tapes all`, `branch_batch 64`).
+- The paired term weighs slots by how they differ between plans, so the floor and sky, which barely differ, count
+  little. It is a weight on the obstacles by construction, with no labels.
+- **Checks:** GPU against float64 for the all-tapes term (median 2.9e-7, none of 66 tensors fail). 0.393 s a step, so
+  **6,500 steps a seed** (about 43 minutes); P104's 7,500-step snapshot compares.
+- **What it decides** (written now):
+
+  | P113 reading | Reading | Next (for you at 10:00) |
+  |---|---|---|
+  | The episodes' forecast at 4 steps at least 10% below P104's on both seeds | Label-free weighting works | Carry it, and target per-plan precision |
+  | Less | Not by this route | The two other recommendations above |
+
+  The response and the quiet pairs are reported as always.
+- **The comparison, fixed before the result:** P104 at the matched length, its 7,500-step snapshots, reads the
+  episodes' forecast at 4 steps at 4.64 / 4.76 px (at 20,000 steps, 4.44 / 4.12). So "10% below" is at most
+  4.18 / 4.28 px on seeds 0 / 1. (The snapshots made this comparison without retraining.)
+
 ### Overnight, 27–28 November (your authorisation, 21:25)
 
 **Extended (28 November, about 02:30):** "Iterate until 10am, I trust your recommendations as next steps, iterate until
