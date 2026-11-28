@@ -7508,6 +7508,35 @@ so a step back.
   the targets do not). P104's device check passes (none of 66 tensors fail); the noise only moves inputs. 0.132 s a
   step, **20,000 steps a seed** as P104 (about 44 minutes). Launched 04:36 (`p111.sh`).
 
+**In the event** (STATUS, P111): no better (4.39 / 4.40 px). Four failures in a row (P108–P111), and two rungs without
+progress: a reassessment, mine.
+
+### The reassessment after P111 (28 November, 06:05; my decision, until 10:00)
+
+- **Every trained variant reads 4.1–4.5 px between plans at 4 steps,** whatever changed: the head, the frame, the gate,
+  the interventional data, the noise.
+- The untrained heading frame reads 3.0, and the recipe fed the true history 2.1.
+- So the limit is common to every run: the loss's make-up. The region slots are 95% of the slot-frames, so they carry
+  95% of every term, and the obstacles' multi-step behaviour gets about a twentieth of the signal (P99's cause, still
+  in the loss).
+- The pre-written next step (the held velocity) would not touch that.
+- **My decision: test the common cause directly first.** P112 is a diagnosis with labels (allowed for diagnosis, never
+  a recipe).
+
+### P112. Diagnosis: P104 with the world loss on the obstacle-bound slots alone (labels choose them) (28 November, launched 06:07)
+
+- **One change from P104:** the episodes' world loss weighs only the slots bound to a near or middle obstacle at each
+  frame (P99's rule: the labels' cover, more than half visible, within 30 px). Every other slot weighs 0. The paired
+  term is unchanged.
+- **Two seeds of 10,000 steps** (about 22 minutes each; the validation plateaus by 9,000).
+- **What it decides:**
+
+  | P112's quiet pairs at 4 steps | Reading | Next |
+  |---|---|---|
+  | 3.0 px or better on both seeds | The loss's make-up is the limit | A label-free weight for the obstacles (P113), set out from P112's reading |
+  | Between 3.0 and 4.0 | Part of it | The same, with the rest weighed |
+  | 4.0 or worse | Not the make-up: the limit is the slots' rolled targets themselves | Stop the rungs; the report at 10:00 |
+
 ### Overnight, 27–28 November (your authorisation, 21:25)
 
 **Extended (28 November, about 02:30):** "Iterate until 10am, I trust your recommendations as next steps, iterate until

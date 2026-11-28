@@ -41,7 +41,7 @@ DEFAULTS = dict(steps=8000, batch=16, lr=3e-4, warmup=1000, clip=1., world_weigh
                 init=None, train_only=None, branch_tapes='pair', branch_batch=None,
                 inputs='positions', targets='positions', equal_slots=False, scene=None,
                 log_every=250, val_every=500, val_windows=256, snapshot_every=2500, checkpoint_every=1000,
-                branch_world_weight=0., input_noise=0.,
+                branch_world_weight=0., input_noise=0., loss_slots=None,
                 world=dict(slot_identity=True, raw_slots=True, loss='l1', relative=True), memory_fraction=.3)
 
 
@@ -505,6 +505,8 @@ def train(cache_path, out, overrides=None):
         me = self_flag_of(p, m, agent, SELF_PX)                                             # (E, T, K)
     if cfg['equal_slots']:                           # P98c1b: every slot in use weighs alike in the loss, not by its mass
         m = (m >= config.held_px).float()
+    if cfg['loss_slots']:                            # P112 (a diagnosis with labels): only these slot-frames weigh
+        m = m*torch.from_numpy(np.load(cfg['loss_slots'])).to(device).float()
     world = SlotWorldModel(config).to(device)
     if cfg['init']:                                  # P95: start from a trained world model (P96: plus a new head)
         init_from(world, torch.load(cfg['init'], map_location='cpu', weights_only=False))

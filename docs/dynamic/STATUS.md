@@ -9223,3 +9223,31 @@ other slots, or parts of them, fed the slots' true states:
   it reads as its velocity), less its vector. The context (the floor, walls and sky) costs almost nothing.
 - This is the classic error accumulation of learned simulators: a model trained on true histories sees its own
   slightly wrong ones only in the rollout.
+
+## P111: P104 with noise on the input positions in training. No better (quiet pairs 4.39 / 4.40) (28 November)
+
+PLAN P111. 20,000 steps a seed, 04:36–06:04.
+- **The readings:**
+  - quiet-pair error at 4 steps 4.39 / 4.40 px (bar 2.59);
+  - response at 4 steps −0.39 [−1.06, +0.07] / −0.59 [−1.34, −0.10];
+  - first step 2.32 / 2.23;
+  - forecast at 8 steps 6.44 / 6.54.
+- Noise injection changes nothing.
+
+**Every trained variant reads the same between plans:**
+
+| Variant | Quiet-pair error at 4 steps, seed 0 / 1 |
+|---|---|
+| P104 (the recipe) | 4.31 / 4.53 |
+| P105 (per-slot command head) | 4.38 / 4.14 |
+| P108 (heading frame) | 4.32 / 4.54 |
+| P109 (heading gate) | 4.05 / 4.54 |
+| P110 (interventional trajectories) | 4.32 / 4.22 |
+| P111 (input noise) | 4.39 / 4.40 |
+| *Untrained heading frame* | *3.01* |
+| *P104 fed the true history* | *2.14* |
+
+- Six changes to the model and its data leave it at 4.1–4.5. That points to something common to every run: the loss's
+  make-up.
+  - The floor, walls and sky slots are 95% of the slot-frames (P99), so they carry 95% of every term.
+  - The obstacles' multi-step behaviour gets about a twentieth of the training signal.
