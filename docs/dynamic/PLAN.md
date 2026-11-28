@@ -7674,6 +7674,18 @@ separates obstacle-bound slots at every frame at AUC 0.93, with no labels.
 - **Then P114** (the planning test) runs on the better of P114a and P115b. Its obstacle slots are those with h above
   0.5, and their range comes from the predicted size.
 
+**P114, built** (`eval.fp_planning`; 4 new tests: the lens lift inverts the projection, the drive path is the
+odometry, the size calibration is monotone, truth plans to the goal):
+- **The size calibration** (fitted once on the training split's labels, a stated harness constant): log distance =
+  −0.5794 · log(mass + 1) + 6.3578, within about 11%.
+- **The online perception against the caches** (`diagnosis/p114_perceiver_check.py`): order-free, each online slot
+  lies a median 0.6–1.0 px from a cached one (90th percentile about 5 px). Slot order differs with the first
+  frame's random draw.
+- **Smoke runs, 10 tasks each:** truth 20 of 20 clean, `slots_cv` 9 of 10, the JEPA (P114a's 12,500-step snapshot)
+  9 of 10, `jepa_mean` 8 of 10. A batch of 10 tasks takes about 5 s for `slots_cv`.
+- **Running now:** truth, `marginal` and `slots_cv` on the 1,000 tasks (`p114_refs.sh`), beside P114a's training.
+  The JEPA and its ablation follow on the better of P114a and P115b.
+
 ### Overnight, 27–28 November (your authorisation, 21:25)
 
 **Extended (28 November, about 02:30):** "Iterate until 10am, I trust your recommendations as next steps, iterate until
