@@ -41,3 +41,10 @@ def test_truth_plans_to_the_goal():
     a = fpp.plan(forecast, moment, goal, np.random.default_rng(0))
     assert a.shape == (4, 3) and np.all(np.abs(a) <= fpp.SPAN+1e-9)
     assert np.all(a[:, 0] > 0)                                   # heading for the goal straight ahead: forward
+
+
+def test_executed_matches_the_drive():
+    rng = np.random.default_rng(2)
+    tapes = np.clip(rng.normal(size=(6, 3))*fpp.SPAN, -fpp.SPAN, fpp.SPAN)
+    _, done, _ = fp.drive(tapes, np.zeros(6))
+    assert np.allclose(fpp.executed(tapes), done)

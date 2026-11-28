@@ -75,6 +75,14 @@ def drive_path(agent, heading, tapes):
     return np.stack(pos, 2), np.stack(head, 2)
 
 
+def executed(tapes):
+    """Command tapes (..., 3) as the robot executes them: forward and sideways scaled so the step is at most 3 px (as
+    `first_person.drive` clips it), the turn kept. The world model was trained on executed commands."""
+    norm = np.linalg.norm(tapes[..., :2], axis=-1, keepdims=True)
+    scale = np.minimum(1., 3./np.maximum(norm, 1e-9))
+    return np.concatenate((tapes[..., :2]*scale, tapes[..., 2:]), -1)
+
+
 def distance_of(size):
     """The distance (px) from a slot's size channel, log(mass + 1)."""
     return np.exp(SIZE_SLOPE*size+SIZE_OFFSET)
@@ -237,7 +245,7 @@ def jepa_forecaster(perceiver, world_path, device, commands, mean=False):
         states = slot_state(model, v, p).repeat_interleave(c, 0)
         past = commands[-(n_hist-1):] if commands else []
         past = np.stack([np.zeros((n, 3))]*(n_hist-1-len(past))+list(past), 1) if n_hist > 1 else np.zeros((n, 0, 3))
-        acts = torch.as_tensor(np.concatenate((np.repeat(past, c, 0), tapes.reshape(n*c, h, 3)), 1), dtype=torch.float32,
+        acts = torch.as_tensor(np.concatenate((np.repeat(past, c, 0), executed(tapes).reshape(n*c, h, 3)), 1), dtype=torch.float32,
                                device=device)
         rolled = torch.cat([rollout_state(model, states[i:i+CHUNK], acts[i:i+CHUNK], h)
                             for i in range(0, n*c, CHUNK)]).cpu().numpy()                    # (N C, H, K, D + 2)
@@ -296,7 +304,9 @@ def run(name, episodes, out, world_path=None, batch=100, limit=LIMIT):
     summary = dict(forecaster=name, world=world_path, limit=limit, episodes=len(results),
                    success=float(np.mean([r['reached'] > 0 for r in results])),
                    clean_success=float(np.mean([r['reached'] > 0 and r['contacts'] == 0 for r in results])),
-                   contacts=float(np.mean([r['contacts'] for r in results])))
+                   contacts=float(np.mean([r['contacts'] for r in results])),
+                   timeouts=float(np.mean([r['reached'] <= 0 for r in results])),
+                   any_contact=float(np.mean([r['contacts'] > 0 for r in results])))
     Path(out).write_text(json.dumps(dict(summary=summary, episodes=results), indent=1))
     print(json.dumps(summary), flush=True)
 
