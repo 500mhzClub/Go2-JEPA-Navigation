@@ -9196,3 +9196,30 @@ bound obstacle slots, the turn alone moving them a median 14.5 px). The slope on
   costs little at the first step.
 - The shortfall builds over the rollout: the between-plan gain is 0.66–0.70 at 4 steps. P110's interventional
   trajectories train exactly those multi-step rollouts, on plans that do not chase.
+
+## P110: P108 trained on the interventional tapes too. No better (quiet pairs 4.32 / 4.22); the step back finds the route of the compounding (28 November)
+
+PLAN P110. 14,000 steps a seed, 03:03–04:30.
+- **The readings:**
+  - quiet-pair error at 4 steps 4.32 / 4.22 px (P108 4.32 / 4.54, bar 2.59);
+  - response at 4 steps −0.50 [−1.19, −0.02] / −0.58 [−1.31, −0.05];
+  - first step 2.28 / 2.23;
+  - forecast at 8 steps 6.88 / 6.87.
+- The interventional trajectories change nothing. That is three failures in a row (P108–P110): the step back (PLAN).
+
+**Where the rollout's shortfall travels** (`diagnosis/p110_split.py`). Along each plan, the obstacle's slot or the
+other slots, or parts of them, fed the slots' true states:
+
+| Quiet pairs, error px (P104 seed 0; P110 seed 0) | 4 steps | 8 steps |
+|---|---|---|
+| Everything rolled out (the bench) | 4.31; 4.32 | 9.55; 9.69 |
+| Everything fed the truth | 2.14; 2.29 | 3.27; 2.84 |
+| **Only the obstacle's own slot rolled out** | **4.00; 4.06** | **8.79; 8.29** |
+| Only the other slots rolled out | 2.28; 2.26 | 3.09; 2.87 |
+| The obstacle's position rolled out, its vector true (P104) | 3.47 | 6.61 |
+| The obstacle's vector rolled out, its position true (P104) | 2.48 | 4.14 |
+
+- **The shortfall travels through the obstacle's own predicted history,** mostly its positions (and so the recent steps
+  it reads as its velocity), less its vector. The context (the floor, walls and sky) costs almost nothing.
+- This is the classic error accumulation of learned simulators: a model trained on true histories sees its own
+  slightly wrong ones only in the rollout.

@@ -657,7 +657,7 @@ def rollout_state(world, states, actions, steps, flag=None, scene=None, return_s
     return rolled
 
 
-def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag=None, loss=None, scene=None):
+def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag=None, loss=None, scene=None, noise=0.):
     """SlotFormer's way on the raw slot states: teacher-forced (`pred`) and rolled out (`rollout`) against the slots'
     own states, the vector and the position each scaled by its own spread (P39's latent loss), each slot weighted by
     the mass it holds; `world` = pred + rollout. The targets carry no gradient. With `scene_tokens` (P102), the
@@ -665,6 +665,8 @@ def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag
     (`scene_pred`, `scene_rollout`, P100a's) are added to `world`."""
     if world.config.scene_tokens:
         return joint_world_losses(world, slots, positions, mass, actions, rollout_steps, scene, loss)
+    # P111: `noise` px of independent Gaussian noise on every input frame's positions, the targets true (learned
+    # simulators' noise injection, Sanchez-Gonzalez et al. 2020): the model learns to correct a slightly wrong history
     n, d = world.config.history, world.config.slot_dim
     s = slot_state(world, slots, positions)
     target, w = s.detach(), mass.detach()
@@ -684,10 +686,13 @@ def raw_world_losses(world, slots, positions, mass, actions, rollout_steps, flag
                 + (a[..., d:]-b[..., d:]).square().mean(-1)/spread_p
         return (e*m).sum()/(m.sum()+1e-8)
 
-    pred = predict_state(world, s[:, :n], actions[:, :n], flag=flag, horizon_first=True)   # P94c: no-op unless horizon_response
+    inp = s
+    if noise:                                            # P111: the inputs only; `target` was taken clean above
+        inp = torch.cat((s[..., :-2], s[..., -2:]+torch.randn_like(s[..., -2:])*noise/world.config.size), -1)
+    pred = predict_state(world, inp[:, :n], actions[:, :n], flag=flag, horizon_first=True)   # P94c: no-op unless horizon_response
     terms = dict(pred=error(pred, target[:, 1:n+1], w[:, 1:n+1]))
     if rollout_steps:
-        rolled = rollout_state(world, s[:, :n], actions, rollout_steps, flag=flag, detach=world.config.rollout_detach)
+        rolled = rollout_state(world, inp[:, :n], actions, rollout_steps, flag=flag, detach=world.config.rollout_detach)
         terms['rollout'] = error(rolled, target[:, n:n+rollout_steps], w[:, n:n+rollout_steps])
     else:                                                # P103: teacher-forced one step only, the rollout term off
         terms['rollout'] = torch.zeros_like(terms['pred'])

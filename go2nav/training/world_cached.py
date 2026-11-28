@@ -41,7 +41,7 @@ DEFAULTS = dict(steps=8000, batch=16, lr=3e-4, warmup=1000, clip=1., world_weigh
                 init=None, train_only=None, branch_tapes='pair', branch_batch=None,
                 inputs='positions', targets='positions', equal_slots=False, scene=None,
                 log_every=250, val_every=500, val_windows=256, snapshot_every=2500, checkpoint_every=1000,
-                branch_world_weight=0.,
+                branch_world_weight=0., input_noise=0.,
                 world=dict(slot_identity=True, raw_slots=True, loss='l1', relative=True), memory_fraction=.3)
 
 
@@ -588,8 +588,12 @@ def train(cache_path, out, overrides=None):
                                                  a[e[:, None], t[:, :-1]], cfg['rollout'], flag,
                                                  scene=sc[e[:, None], t].float())
                     else:
-                        terms = losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t],
-                                       a[e[:, None], t[:, :-1]], cfg['rollout'], flag)
+                        if cfg['input_noise']:                   # P111: noise on the input positions
+                            terms = raw_world_losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t],
+                                                     a[e[:, None], t[:, :-1]], cfg['rollout'], flag, noise=cfg['input_noise'])
+                        else:
+                            terms = losses(world, v[e[:, None], t], p[e[:, None], t], m[e[:, None], t],
+                                           a[e[:, None], t[:, :-1]], cfg['rollout'], flag)
             if b is not None:
                 be = torch.randint(0, b_e, (cfg['branch_batch'] or cfg['batch'],), generator=g, device=device)
                 bm = torch.randint(0, b_m, (cfg['branch_batch'] or cfg['batch'],), generator=g, device=device)

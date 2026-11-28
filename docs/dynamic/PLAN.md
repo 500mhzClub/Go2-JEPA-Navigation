@@ -7465,6 +7465,49 @@ sky regions (most slots) stay put in view under a turn.
   | Quiet pairs below 4.0 on both seeds but above 2.59 | P111: the branches' world loss at weight 3, shifting the balance further to the interventional data |
   | Quiet pairs 4.0 or worse | Three failures in a row (P108–P110): a step back with first principles and the literature, then my recommendation |
 
+**In the event** (STATUS, P110): no better. The quiet pairs read 4.32 / 4.22 px. Three failures in a row (P108–P110),
+so a step back.
+
+### The step back after P110 (28 November, 04:35; my decision, until 10:00)
+
+**First principles** (STATUS, P110):
+- Learned models make the between-plan rollout worse than no learning: the turns alone read 3.0 px, every trained
+  model 4.1–4.5.
+- Fed the truth they read 2.1–2.3, so each single step is good.
+- **The shortfall travels through the obstacle's own predicted history,** mostly its positions and the recent steps
+  read from them. The context costs almost nothing, nor does the episodes' confounding at one step (the learned turn
+  effect is 0.87 against the slots' 0.91).
+
+**The literature:**
+- **[Sanchez-Gonzalez et al. 2020](https://arxiv.org/abs/2002.09405)** (learned simulators). Models trained on true
+  one-step data never see inputs corrupted by accumulated noise. In a rollout their own predictions are out of
+  distribution, so the errors compound. The fix is noise on the input history in training, with the targets true, so
+  the model learns to correct its own drift.
+- **[Brandstetter et al. 2022](https://arxiv.org/abs/2202.03376)** (the pushforward trick, P103b) trains on the model's
+  own rolled inputs. It is in the recipe already, and it did not close this gap.
+- **[Bengio et al. 2015](https://arxiv.org/abs/1506.03099)** (scheduled sampling) is the same idea for sequence models.
+
+**My decision:**
+- P111: the recipe (P104) with noise on the input positions in training.
+- The heading frame and the branch world loss stay out. Neither changed anything, so the attribution is clean.
+
+### P111. P104 with noise on the input history's positions in training (28 November, 04:40; the step back)
+
+- **One change from P104:** in the world loss, every input frame's slot positions get independent Gaussian noise (σ =
+  0.5 px a frame, so about 0.7 px on each step read as velocity, a quarter of a typical step). The targets stay true.
+  - So the model learns to predict the true next state from a slightly wrong history, as it must in a rollout.
+  - The vectors, the paired term and the bench are unchanged.
+- **Bars and table** (written before the result):
+  - The bars are P108's (quiet pairs at most 2.59; response above 0; first step at most 3.09; 8 steps at most 9.17).
+  - All pass: P89c's ablation in first person, then the planning test set out.
+  - The quiet pairs pass, the response fails: P95's budget.
+  - The quiet pairs below 4.0 but above 2.59: the noise scale (1.0 px), or the obstacle's held velocity.
+  - The quiet pairs 4.0 or worse: the held observed velocity in the rollout (a structural cut of the route) is my
+    next recommendation.
+- **Built and checked:** `input_noise` in the trainer, `noise` in `raw_world_losses` (one new test: the inputs move,
+  the targets do not). P104's device check passes (none of 66 tensors fail); the noise only moves inputs. 0.132 s a
+  step, **20,000 steps a seed** as P104 (about 44 minutes). Launched 04:36 (`p111.sh`).
+
 ### Overnight, 27–28 November (your authorisation, 21:25)
 
 **Extended (28 November, about 02:30):** "Iterate until 10am, I trust your recommendations as next steps, iterate until
