@@ -93,6 +93,13 @@ class SlotWorldConfig:
     trajectory_detach: bool = False  # P107: each horizon's loss trains only its own increment (the running sum and the
                                      # recurrent state carry no gradient between horizons; the slot's encoding joins
                                      # every horizon's input): P103b's pushforward inside the head
+    heading_frame: bool = False     # P108 (raw slots, first person): inside every prediction each slot's column is its
+                                    # bearing plus the robot's turn since the window's last frame (the commands' third
+                                    # part, rad, positive right), so the predictor works in a heading-fixed frame and
+                                    # its prediction returns to the view with the predicted step's turn. A turn rotates
+                                    # a level camera's view exactly: x = c + F tan(bearing). The lens and the odometry's
+                                    # yaw are given, an exception to the fully-learned rule (your approval, 28 Nov)
+    camera_focal: float = 32/math.tan(math.radians(78.323)/2)   # px for 64 columns: the Go2 front camera's 78.3 deg
     rollout_detach: bool = False    # P103b: in training's rollout, each fed-back prediction carries no gradient (the
                                     # pushforward trick, Brandstetter et al. 2022): every step still learns from the
                                     # model's own inputs, but a late, uncertain step cannot teach the early ones to hedge
@@ -204,6 +211,8 @@ class SlotWorldModel(nn.Module):
             nn.init.zeros_(self.command_head[-1].weight)
             nn.init.zeros_(self.command_head[-1].bias)
             self.register_buffer('command_scales', torch.tensor(c.command_scale, dtype=torch.float32), persistent=False)
+        if c.heading_frame and (not c.raw_slots or c.action_dim != 3 or c.scene_tokens or c.interaction):
+            raise ValueError('heading_frame needs raw_slots and 3-part commands, without scene tokens or interaction')
         if c.trajectory_head:                                        # P106: holding still at birth
             if not (c.raw_slots and c.relative) or c.interaction or c.scene_tokens or len(c.command_scale) != c.action_dim:
                 raise ValueError('trajectory_head needs raw_slots and relative, without interaction or scene tokens')
@@ -472,6 +481,33 @@ def interaction_response(world, states, actions, flag, latent=None):
     return r[..., mode, :]
 
 
+def heading_offsets(actions):
+    """P108: each window frame's heading relative to its last frame (B, T) rad, and the heading of the frame after each
+    (B, T), from the commands' turns (B, T, 3), frame t's leading to t + 1, positive right."""
+    turn = actions.float()[..., 2]
+    rest = turn[:, :-1].flip(1).cumsum(1).flip(1)                                     # the turns from t to the last
+    psi = torch.cat((-rest, torch.zeros_like(turn[:, :1])), 1)
+    return psi, psi+turn
+
+
+def to_heading(world, states, psi):
+    """P108: raw states (B, T, K, D + 2), their column as a heading-fixed coordinate in px at the view's centre:
+    c + F (atan((x - c) / F) + psi), psi (B, T) each frame's heading relative to the reference."""
+    size, f = world.config.size, world.config.camera_focal
+    x = states[..., -2]*size-size/2
+    u = f*(torch.atan(x/f)+psi[..., None])+size/2
+    return torch.cat((states[..., :-2], (u/size)[..., None], states[..., -1:]), -1)
+
+
+def from_heading(world, states, psi):
+    """P108: the inverse of `to_heading`, the angle off the view's axis held within 0.9 rad: the view spans 0.68 either
+    side, so a prediction further out carries nothing and would only make outliers through tan."""
+    size, f = world.config.size, world.config.camera_focal
+    angle = ((states[..., -2]*size-size/2)/f-psi[..., None]).clamp(-.9, .9)
+    x = size/2+f*torch.tan(angle)
+    return torch.cat((states[..., :-2], (x/size)[..., None], states[..., -1:]), -1)
+
+
 def trajectory_of(world, states, plan):
     """P106: each slot's displacement from the history's last frame at each of the plan's horizons, (B, H, K, 2) px, open
     loop: from the slot's state there (its vector, its place over the frame's size, its last two steps over STEP_PX and
@@ -515,6 +551,10 @@ def predict_state(world, states, actions, extra=None, flag=None, horizon_first=F
     joint = world.config.scene_tokens
     if joint and scene is None:
         raise ValueError('a world model with scene tokens needs the scene')
+    framed = world.config.heading_frame
+    if framed:                                   # P108: predict in the heading-fixed frame of the window's last frame
+        psi, psi_next = heading_offsets(actions)
+        states = to_heading(world, states, psi)
     x = states
     if world.config.relative:
         x = torch.cat((states, *steps_px(world, states, actions)), -1)
@@ -565,6 +605,8 @@ def predict_state(world, states, actions, extra=None, flag=None, horizon_first=F
         step = torch.cat((step[..., :-2], step[..., -2:]+response), -1)
     if world.config.relative:
         step = torch.cat((step[..., :-2], step[..., -2:]/world.config.size), -1)
+    if framed:                                   # P108: back to the view, with the predicted step's turn
+        return from_heading(world, states+step, psi_next)
     return (states+step, scene_next) if joint else states+step
 
 

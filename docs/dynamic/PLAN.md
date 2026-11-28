@@ -7335,6 +7335,68 @@ pass. By the table: a reassessment with you.
   first-person response;
 - the P99s slots and a held-out split, not yet used.
 
+### P108. The ground-frame step, its first part: the robot's turning taken out by the lens and the odometry (28 November; your approval of the fix, after a literature re-review)
+
+**Your direction:** "Continue with the fix, but re-review the relevant literature before doing so." The fix is the
+ground-frame step: an exception to the fully-learned rule for the camera's known geometry and the robot's odometry.
+
+**The literature, re-reviewed** (28 November):
+
+| Work | How it handles the camera's own motion | What it means here |
+|---|---|---|
+| [Yagi et al. 2018, future person localisation in first-person video](https://arxiv.org/abs/1711.11217) | The camera wearer's ego-motion is an input stream, with the person's apparent size as the perspective cue | Ego-motion stated to the model, in image space |
+| [Yao et al. 2019, egocentric future vehicle localisation](https://arxiv.org/abs/1809.07408) | The ego-vehicle's planned future motion is modelled explicitly, and it helps most when there is a motion plan | Our plans are exactly such a future ego-motion |
+| [Park et al. 2016, egocentric future localisation](https://openaccess.thecvf.com/content_cvpr_2016/papers/Park_Egocentric_Future_Localization_CVPR_2016_paper.pdf) | The view is re-mapped onto the ground plane, aligned with the heading | A heading-aligned frame |
+| [Lift-Splat-Shoot](https://arxiv.org/abs/2008.05711), [FIERY](https://arxiv.org/abs/2104.10490), [MILE](https://arxiv.org/abs/2210.07729) | Camera features lifted to a bird's-eye view with the known calibration. Past frames are warped into the present by the ego-motion, and the world model predicts in that frame | The driving world models' standard: predict the world, not the camera |
+| [SAVi++](https://arxiv.org/abs/2206.07764) | Slots with a moving camera, helped by depth targets | No slot world model with explicit ego-motion compensation was found, so ours would be a new combination |
+| [Navigation World Models](https://arxiv.org/abs/2412.03572) | Whole egocentric frames predicted by diffusion, conditioned on the relative pose | The other route: generate the view |
+
+- **The common lesson:** systems that predict objects from a moving camera remove or state the ego-motion with the
+  camera's known geometry. They do not learn it from the objects' motion.
+
+**What the geometry can give here, measured** (`diagnosis/p108_rotation.py`; labels only to score):
+- The camera is level, on the robot's centre.
+- A turn rotates the view exactly: a column x = 32 + F tan(bearing), F the focal length (39.3 px for 78.3°). A positive
+  turn turns the robot right, and every bearing falls by it.
+- **The turns explain 89–94% of the between-plan view shift where nothing reacts.** At 1 / 4 steps the true
+  difference is 15.8 / 9.9 px; after the turns, 2.3 / 2.7 px is left (translation's parallax and the obstacles' own
+  motion).
+- A full ground frame would also need each slot's range, from where it meets the floor. On the 16 x 16 patch masks
+  that is too coarse beyond about 15 px. So the first part is the rotation, which needs no depth.
+
+**The design (one change from P104, the recipe):** `heading_frame` in the slot world model.
+- Inside every prediction, each slot's column becomes its bearing, plus the robot's accumulated turn since the
+  window's last frame (from the commands' turns). The view's x becomes a heading-fixed coordinate; the rows are
+  unchanged.
+- The predictor works on that, then converts its prediction back to the view with the turn of the step it predicts.
+- So at birth it predicts a still world under the robot's turns, not a still view.
+- The losses, the paired term and the bench all stay in the view's coordinates, unchanged. The predictor still reads
+  all three commands, so translation's parallax is still learned.
+- On the Go2 the same step needs the front camera's horizontal field of view and the yaw from its odometry or IMU.
+
+**Built and checked:** `heading_frame` (3 new tests: the conversion round-trips; at birth a turn moves every slot as
+a level camera's turn does; it trains). GPU against float64: median 7.4e-7, none of 66 tensors fail. 0.138 s a step;
+**18,000 steps a seed** (about 41 minutes; P104's 17,500-step snapshot compares). Launched 00:10 (`p108.sh`).
+- **Untrained, the turns alone** (the model at birth) read the quiet-pair error at 4 steps at 3.01 px (P104 4.3–4.5)
+  and the tapes' first step at 2.86 px (bar 3.09). On the episodes it is worse than holding still (9.7 / 16.8 at
+  4 / 8 steps): the robot turns to follow obstacles, so they stay put in view, and the floor and sky regions stay
+  put under any turn. Training has to learn which slots follow the turn (from their vectors).
+- Predictions beyond 0.9 rad off the view's axis are held there (the view spans 0.68). That cut the untrained
+  model's outliers at 8 steps (response −16.9 to −4.2).
+
+**Bars, both seeds** (P104's, with P99's quiet pairs):
+- the response to the plan explained above 0 at 4 steps, its interval above 0 (P104 −0.39 / −0.26);
+- the quiet-pair error at 4 steps at most 2.59 px (P104 4.3–4.5);
+- kept: the tapes' first step at most 3.09, and the forecast at 8 steps at most 9.17.
+
+**What it decides:**
+
+| Reading | Next |
+|---|---|
+| All pass on both seeds | C3 in first person: the checks without training (P89c's ablation in first person), then the first-person planning test, set out for you |
+| The quiet pairs pass, the response fails | The view's shift is fixed and the reactions are the limit: P95's budget for the paired term (the iterate rule) |
+| The quiet pairs fail | The second part: range for the translation (the slot's floor contact, or a learned range), set out for you |
+
 ### Overnight, 27–28 November (your authorisation, 21:25)
 
 **What you said:** "Ensure you have enough approved to run overnight. Use your recommendation, stick to prior rules
