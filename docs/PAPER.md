@@ -113,7 +113,12 @@ The rung labels are defined in docs/dynamic/PLAN.md; each is explained here in p
   errors do not cancel. The 2.59 px bar needs about 2.2 per plan; the slots' own outcomes reach 1.4.
 - Weighing the obstacles alone in the loss (labels, diagnosis only) gives the best first-person forecast, 3.5–3.75
   px at 4 steps, a fifth better. So the region slots' share of the loss costs precision. A label-free way to weigh
-  the obstacles is the open question (P113 tests the paired-plan term as one).
+  the obstacles is the open question. The paired-plan term at 16 times its budget gives only 4–6% (P113). Turn-
+  following (confounded) and mask compactness (it measures size) are weak.
+- **Recommended next** (PLAN, "The night's close"):
+  - a first-person planning test (P86's form), where errors common to the candidates matter less;
+  - an interventional weight on the obstacles from the branches' plans;
+  - the Go2 stage on P104.
 
 - **Shown in first person** (the robot is the camera, as on the Go2; frozen DINOv2 ViT-S):
   - slots that find the obstacles (P98b round 2);
