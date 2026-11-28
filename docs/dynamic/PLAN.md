@@ -7456,6 +7456,14 @@ sky regions (most slots) stay put in view under a turn.
   - 0.187 s a step on a free GPU, so **14,000 steps a seed** (about 44 minutes). P108's validation plateaued by
     about 12,000; its 12,500-step snapshot compares.
   - Launched 03:03 (`p110.sh`). P109 seed 1 agrees with seed 0 (quiet pairs 4.54, gate 0.04).
+- **What P110 decides** (written at 03:20, before its result):
+
+  | P110 reading (quiet pairs at 4 steps; response at 4) | Next |
+  |---|---|
+  | Quiet pairs at most 2.59, response above 0, both seeds | C3 in first person: P89c's ablation in first person without training, then the planning test set out |
+  | Quiet pairs pass, response fails | P111: the paired term at P95's budget (64 moments a step, every tape about the tapes' mean) |
+  | Quiet pairs below 4.0 on both seeds but above 2.59 | P111: the branches' world loss at weight 3, shifting the balance further to the interventional data |
+  | Quiet pairs 4.0 or worse | Three failures in a row (P108–P110): a step back with first principles and the literature, then my recommendation |
 
 ### Overnight, 27–28 November (your authorisation, 21:25)
 
