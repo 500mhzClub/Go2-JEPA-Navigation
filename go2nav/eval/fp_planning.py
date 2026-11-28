@@ -210,8 +210,9 @@ def marginal_forecaster(state):
     return forecast
 
 
-def slots_cv_forecaster(perceiver, poses):
-    """Constant velocity on the obstacle slots lifted to the world at the robot's known poses (the fair baseline)."""
+def slots_cv_forecaster(perceiver, poses, still=False):
+    """Constant velocity on the obstacle slots lifted to the world at the robot's known poses (the fair baseline);
+    `still`: each obstacle held where it is now (a reference)."""
     def forecast(moment, tapes):
         _, p, m = (x.cpu().numpy() for x in perceiver.last(2))
         (a0, h0), (a1, h1) = poses[-2], poses[-1]
@@ -219,10 +220,18 @@ def slots_cv_forecaster(perceiver, poses):
         w1 = lift(a1[:, None], h1[:, None], p[:, 1, :, 0], distance_of(np.log(m[:, 1]+1.)))     # (N, K, 2)
         keep = perceiver.obstacles()
         steps = np.arange(1, tapes.shape[2]+1)[None, None, :, None, None]
-        o = w1[:, None, None]+steps*(w1-w0)[:, None, None]
+        o = w1[:, None, None]+(0. if still else steps*(w1-w0)[:, None, None])
         o = np.where(keep[:, None, None, :, None], o, FAR)
         agent, _ = drive_path(moment['agent'], moment['heading'], tapes)
         return agent, np.broadcast_to(o, (*tapes.shape[:3], *w1.shape[1:]))
+    return forecast
+
+
+def blind_forecaster():
+    """No obstacles at all: how far the task goes on the robot's own path alone (a reference)."""
+    def forecast(moment, tapes):
+        agent, _ = drive_path(moment['agent'], moment['heading'], tapes)
+        return agent, np.full((*tapes.shape[:3], world.K, 2), FAR)
     return forecast
 
 
@@ -267,7 +276,7 @@ def run(name, episodes, out, world_path=None, batch=100, limit=LIMIT):
     torch.cuda.set_per_process_memory_fraction(MEMORY_FRACTION)
     rng = np.random.default_rng(SEED+114)
     results = []
-    perceive = name in ('slots_cv', 'jepa', 'jepa_mean')
+    perceive = name in ('slots_cv', 'slots_still', 'jepa', 'jepa_mean')
     for start in range(0, episodes, batch):
         n = min(batch, episodes-start)
         state, goal, bars, heading, specks = tasks(start, n)
@@ -287,6 +296,7 @@ def run(name, episodes, out, world_path=None, batch=100, limit=LIMIT):
             moment = dict(agent=state.agent.copy(), heading=heading.copy())
             forecast = dict(truth=lambda: truth_forecaster(state), marginal=lambda: marginal_forecaster(state),
                             slots_cv=lambda: slots_cv_forecaster(perceiver, poses),
+                            slots_still=lambda: slots_cv_forecaster(perceiver, poses, still=True), blind=blind_forecaster,
                             jepa=lambda: jepa_forecaster(perceiver, world_path, device, commands),
                             jepa_mean=lambda: jepa_forecaster(perceiver, world_path, device, commands, mean=True))[name]()
             a = np.where(done[:, None], 0., plan(forecast, moment, goal, rng))
@@ -315,7 +325,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
     r = sub.add_parser('run')
-    r.add_argument('--forecaster', required=True, choices=('truth', 'marginal', 'slots_cv', 'jepa', 'jepa_mean'))
+    r.add_argument('--forecaster', required=True, choices=('truth', 'marginal', 'slots_cv', 'slots_still', 'blind', 'jepa',
+                                                          'jepa_mean'))
     r.add_argument('--out', required=True)
     r.add_argument('--world', default=None)
     r.add_argument('--episodes', type=int, default=1000)

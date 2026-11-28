@@ -9331,3 +9331,23 @@ training branches' scores (17,984 slot-moments).
 - **Two uses:**
   - the planner's choice of obstacle slots (P114);
   - a label-free weight on the obstacles in the world loss, P112's fifth without labels (P115b).
+
+## P114: the first-person planning test, references done; the world model's runs stopped at your request (28 November)
+
+PLAN P114. 1,000 all-yielding tasks, 48 steps, perception at every step (`eval.fp_planning`).
+
+| Forecaster | Clean success | Contacts in a task | Time-outs | Steps against `slots_cv` (tasks both clean) |
+|---|---|---|---|---|
+| truth | 99.4% | 0% | — | −3.68 [−4.08, −3.28] (936) |
+| `marginal` (kinds averaged) | 99.2% | 0% | — | −3.15 [−3.55, −2.73] (934) |
+| `slots_cv` (constant velocity on the slots) | 94.1% | 3.7% | — | — |
+| `slots_still` (obstacle slots held still) | 90.5% | 2.1% | 7.8% | +3.03 [+2.56, +3.50] (852) |
+| `blind` (no obstacles) | 76.5% | 23.2% | 0.6% | −3.69 (734; it drives straight through) |
+| the JEPA (P114a seed 0), first 100 tasks only, before a fix | 89% (`slots_cv` 98%, `slots_still` 92%, `blind` 79% on them) | — | — | — |
+
+- **Obstacles matter on these tasks:** planning blind collides in 23% of them. The fair headroom over `slots_cv` is 3.15
+  steps, more than twice the top-down test's 1.43.
+- **The JEPA's first batch** fed the model raw candidate commands, not the commands as executed, which is out of its
+  training range. Fixed (`executed`, one test) and restarted at 11:58.
+- **Stopped at your request at 12:44,** before its first fixed batch was in: the world model's planning run and the
+  queue behind it (P114a seed 1 from its 2,000-step checkpoint, then P115b). Nothing is running.
