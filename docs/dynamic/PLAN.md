@@ -7609,6 +7609,54 @@ nearly independent. The between-plan bar needs about 2.2 px; the slots' own outc
      as the geometry says. Measured once per moment and carried by the slot's identity through the window.
 3. **The Go2 stage,** with the recipe as it stands (P104), the response test there being the planner's.
 
+### P114. The first-person planning test (28 November, 09:58; set out for your approval, your "Approved" to setting it out)
+
+**Why:** the response's real test, as on the top-down toy, where the planning gain was the response to the plan (P86,
+P89c) although the between-plan score was weaker than here. A planner compares candidates from one shared history, so
+errors common to them matter less than in the between-plan bench (STATUS, P112).
+
+**The test (M3b's, in first person):**
+- **Tasks:** P86's 1,000 all-yielding tasks, kinds hidden, 48 steps. The robot is the camera, starting with the goal
+  ahead and the three obstacles across the way.
+- **Reading:** steps to the goal paired task by task (`diagnosis/paired_steps.py`), with clean success as the guard.
+- **Perception at every step, as the robot would run it:** render, the frozen DINOv2, and P98b round 2's slots carried
+  through the task.
+- **The planner:** P86's CEM over body-frame command tapes (forward, sideways, turn): 12 steps, 64 samples, 3 rounds,
+  replanning every step.
+- **The cost:**
+  - the robot's own path from its commands (its odometry, exact) and the distance to the goal at the tape's end;
+  - plus a clearance cost from each obstacle slot's predicted place relative to the robot: its bearing from its
+    predicted column (the lens), its range from its apparent size.
+- **Forecasters:**
+  - truth;
+  - `marginal` (the kinds averaged, the fair ceiling);
+  - `slots_cv` (constant velocity on the slots);
+  - the JEPA, P104;
+  - P104 with each obstacle's response replaced by its mean over the candidates (P89c's ablation).
+- **Bars** (M3b's):
+  - the JEPA faster than `slots_cv` (the paired steps' 95% interval below 0), with clean success no lower;
+  - the ablation slower than the JEPA, so the gain is the response to the plan.
+
+**Measured for the cost** (09:50, labels only to score):
+- A slot's apparent size gives its range. Log mass against log distance correlates −0.97 on the validation
+  obstacles: range goes as mass^−0.57, within about 11%. That is the perspective cue future-localisation work uses
+  (Yagi et al. 2018).
+- The world model does not forecast mass. Read linearly from its slot vector, log mass has R² 0.79 (about 25% in
+  range).
+
+**For your choice: how the planner reads an obstacle's range along a candidate.**
+
+| Option | What | For | Against |
+|---|---|---|---|
+| **A (recommended)** | P104 also predicts each slot's apparent size (log mass): one added output, retrained (about 45 minutes a seed). Range from size, scaled by the lens and the toy's obstacle size (a harness assumption, stated) | Everything from observation; the size cue is strong (−0.97) | A retrain, and the scale assumes known obstacle size |
+| B | Size read from P104's predicted vector by the linear readout (R² 0.79) | No retraining | Noisier (about 25% in range) |
+| C | Range from the simulator in the cost (a diagnosis) | Tests the response's value alone | Not a deployable result |
+
+**Build** (after your choice):
+- `eval.fp_planning`: the task, the perception loop, the planner and the forecasters, with tests and the GPU check.
+- On the GPU, a few hours a forecaster (perception at every step of 1,000 tasks by 48 steps, plus the CEM rollouts).
+- About a day for the full table.
+
 ### Overnight, 27–28 November (your authorisation, 21:25)
 
 **Extended (28 November, about 02:30):** "Iterate until 10am, I trust your recommendations as next steps, iterate until
