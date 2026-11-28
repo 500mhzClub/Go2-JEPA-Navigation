@@ -9181,3 +9181,18 @@ change on a turning step, regressed on what the turn alone does (pure rotation o
 - the gate is at 0.04 on obstacle slots and 0.00 on the others.
 
 P109 fails on both seeds; its cause is the episodes' confounding (above).
+
+**The learned turn effect at one step** (`diagnosis/p110_turn_gain.py`; the plans' first step, 794 turning steps of
+bound obstacle slots, the turn alone moving them a median 14.5 px). The slope on pure rotation:
+
+| | Slope |
+|---|---|
+| Truth (labels) | 1.01 |
+| The slots' own observed move | 0.91 |
+| P99a | 0.48 |
+| P104, P108, P109 (seed 0) | 0.87 each |
+
+- At one step the trained models are near the slots' own ceiling (0.87 against 0.91). So the episodes' confounding
+  costs little at the first step.
+- The shortfall builds over the rollout: the between-plan gain is 0.66–0.70 at 4 steps. P110's interventional
+  trajectories train exactly those multi-step rollouts, on plans that do not chase.
