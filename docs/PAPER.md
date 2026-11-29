@@ -11,19 +11,20 @@ https://claude.ai/artifact/K9kDNpsy2P3oECyFqGb6i3. This file stays the record; u
 
 **The claim we are working towards (revised 28 November, approved):**
 
-> Standard JEPA world models fail at dynamic robot navigation because of four measurable structural bottlenecks:
+> Standard JEPA world models fail at dynamic robot navigation because of five measurable structural bottlenecks:
 > (1) global and patch-grid objectives neglect small moving obstacles, (2) multi-step L1 rollout gradients induce
-> hedging, (3) goal-directed observational data confounds ego-motion with obstacle reactions, and (4) forcing an
-> egocentric predictor to re-learn known camera rotation swamps the interactive signal.
+> hedging, (3) goal-directed observational data confounds ego-motion with obstacle reactions, (4) forcing an
+> egocentric predictor to re-learn known camera rotation swamps the interactive signal, and (5) on real robot corridor
+> video, slot rebinding and wall-edge range shifts inject large discontinuous target jumps into multi-step rollouts.
 >
-> **Factorising known ego-motion from learned object dynamics resolves this.** Given self-supervised object tokens
-> (discovered without object labels, detectors, or object counts—from motion layers top-down, or frozen DINOv2
-> features with VideoSAUR slots and label-free yaw-consistency objectness in first person), lifting those slots into
-> an ego-stabilised ground frame using robot odometry and camera geometry (and RGB-D depth on the Go2) allows an
-> object-centric world model—trained with pushforward rollouts and **simulator-time counterfactual branches** (zero
-> privileged inputs at deployment)—to predict how moving obstacles respond to alternative candidate plans, and to
-> convert those predicted reactions into measurably better closed-loop planning decisions than constant-velocity
-> tracking on the same object representations.
+> **Factorising known ego-motion from learned object dynamics—with label-free track-continuity gating—resolves this.**
+> Given self-supervised object tokens (discovered without object labels, detectors, or object counts—from motion layers
+> top-down, or frozen DINOv2 features with VideoSAUR slots in first person and on the Go2), lifting those slots into an
+> ego-stabilised ground frame using robot odometry and camera/range geometry allows an object-centric world model—trained
+> with pushforward rollouts and **simulator-time counterfactual branches** (zero privileged inputs at deployment)—to
+> predict how moving obstacles respond to alternative candidate plans (both on the first-person toy and on the Unitree
+> Go2 in Genesis), and to convert those predicted reactions into measurably better closed-loop planning decisions than
+> constant-velocity tracking on the same object representations.
 
 **Explicit scope of privileges (stated up front, no hidden assumptions):**
 - **At training time:** simulator counterfactual rollouts (paired action tapes from shared states) provide the
@@ -148,6 +149,34 @@ The rung labels are defined in docs/dynamic/PLAN.md; each is explained here in p
   DINOv2 features (`outputs/camera_slots/s2/model.pt`) already bind `79.5%` of walkers and onboard range lifting
   achieves `3.6 cm` median error (`outputs/camera_slots/s2_binding.json`).
 
+### 3.3 Status at 29 November: Go2 in Genesis (`P117b`, Milestone M4)
+
+- **Direct zero-architecture-change port of `P116` onto real Go2 Genesis video (`s2` VideoSAUR slots + onboard 2D
+  range lifting, `3.32 cm` median localisation error on frozen `150`-unit `test` including `62` unseen `transfer`
+  units):**
+  - **Fifth bottleneck discovered and fixed label-free:** on real corridor video, `26.8%` of `0.4 s` and `45.6%` of
+    `3.2 s` lifted slot displacements jump `> 0.35–4.2 m` due to wall-edge range shifts and slot rebinding on object
+    exit. Label-free physical track-continuity gating (`≤ 0.25 m / 0.4 s`, `causal_history_valid` +
+    `forward_continuity`) removes these jumps and cuts `1.6 s` forecast error by 41% (`0.295 → 0.174 m` on `val`).
+  - **Frozen `test` forecast (`2,460` windows, scored once):** `p117b_s0` / `s1` reach **`0.071–0.072 / 0.192–0.200 /
+    0.392–0.396 m`** at `0.4 / 1.6 / 3.2 s` (vs `lifted_cv_clamped` `0.090 / 0.234 / 0.502 m`, `hold` `0.091 / 0.274 /
+    0.510 m`), beating both baselines on `all`, `polite`, `rude`, `reactive`, and unseen-appearance `transfer`
+    (`0.212–0.218 / 0.444–0.445 m` vs `lifted_cv` `0.260 / 0.577 m`).
+  - **Frozen `test` counterfactual response (`2,075` pairs, `108` units):** on `retreat_vs_hold`, `p117b_s0` / `s1`
+    reach **`R² = +0.446 / +0.467`** (`1.6 s`) and **`+0.399 / +0.421`** (`3.2 s`), slope `+0.434–0.464`, `quiet_near`
+    `5.1–7.2 mm`, `quiet_far` `0.6–1.9 mm` (unseen `transfer`: `R² = +0.302–0.354 / +0.261–0.314`).
+  - **Policy-confounding ablation (`p117b_nobranches`):** without sim-time counterfactual branches, observational Go2
+    episodes match forecast error (`0.188 / 0.402 m`) but inflate quiet-walker spurious motion `10×` (`45.8–91.6 mm`)
+    and collapse `random_vs_hold` (`R² = −1.85 / −1.22`, slope `+0.008`) and `advance_vs_hold` (`R² = −4.26 / −3.83`).
+  - **Visual-vector ablation (`p117b_novec`, `use_vectors=False`):** reveals a clean division of labour at robot scale
+    with `3.3 cm` range lifting—`128-D` DINOv2 slot vectors consistently improve **episode forecasting** (`0.192–0.200`
+    vs `0.213 m`; `transfer` `0.212–0.218` vs `0.242 m`), while omitting visual appearance from the interaction head
+    improves **cross-scene counterfactual generalisation** (`retreat` `R² = +0.572 / +0.551`, `transfer_retreat`
+    `+0.551 / +0.540`, `random` `+0.183 / +0.106` CI `> 0`, `advance` `+0.056 / +0.030`).
+  - **Honest caveats:** `advance_vs_hold` reacts on only ~10% of moments (positive on reacting walkers `R² = +0.17–0.20`,
+    slightly negative on `all_pairs` for `s0`/`s1` `−0.12`, positive for `novec` `+0.056`); closed-loop Go2 Genesis
+    mission planning with the lifted camera-slot model remains future work / next milestone.
+
 ## 4. What must be shown before the paper can be written
 
 In order. Each is set out in PLAN with its bars before it runs.
@@ -157,7 +186,7 @@ In order. Each is set out in PLAN with its bars before it runs.
 | M1 | Learned slots pass P38's bars on continuously carried slots, or stop at a clear best with the gap explained | P38's item 6 (95% found, identity, held 8, agent and count; error at most 0.2 px) |
 | M2 | P39: the JEPA's latent loss on the learned slots, trained together | P27's eight bars on the hard toy, against Q3 over P37's detector |
 | M3 | Planning with the learned-slot JEPA | P34's task, paired, against constant velocity, Oracle-S, Q3 over P37's detector, and the simulator's truth. Since 25 November M3b: 48 steps, steps to the goal paired, clean success as the guard |
-| M4 | Beyond the toy: the ring world or Genesis with the Go2, at least one scene at the robot's scale | The M5 and P28 measures there. The first-person toy (the Go2's view) is now closed: P116 showed both response (`R² +0.70–0.75`) and closed-loop planning gains (`−1.63 / −1.85` steps vs `slots_cv`, `−2.87` causal reaction effect) via ego-stabilised lifting; next is porting `LiftedWorldModel` onto Go2 camera slots (`s2`, 3.6 cm range lifting) |
+| M4 | Beyond the toy: the ring world or Genesis with the Go2, at least one scene at the robot's scale | **Shown offline on Go2 Genesis camera slots (`P117b`, scored once on frozen `150`-unit `test`, `62` unseen `transfer` units, 29 November).** Carried `s2` VideoSAUR slots + onboard range lifting (`3.32 cm` median error, zero labels/maps at deployment): beats `lifted_cv_clamped` and `hold` across `all`, `polite`, `rude`, `reactive`, and unseen `transfer` (`0.192–0.200 / 0.392–0.396 m` at `1.6 / 3.2 s` vs `lifted_cv` `0.234 / 0.502 m`, `hold` `0.274 / 0.510 m`); recovers counterfactual `retreat_vs_hold` response `R² = +0.446–0.467 / +0.399–0.421` (`+0.572 / +0.551` geometry-only `p117b_novec`; `+0.302–0.354` / `+0.551` on unseen `transfer`, `quiet_near = 3.9–7.2 mm`) where episode-only `p117b_nobranches` suffers `10×` spurious drift (`45.8 mm`) and `R² = −1.85 / −4.26` on `random` / `advance`. Remaining gap: closed-loop Genesis mission planning with the lifted camera-slot world model |
 | M5 | Baselines from the gap table | Frozen DINOv3 and V-JEPA 2.1 features (the probe, then slots on them); patch-token LeWM with Strohm's inverse-dynamics loss; P37's hand-built pipeline as the upper reference |
 | M6 | Ablations | The P38 rungs are most of them already: paste against moving layers, softmax against MESH, fresh against carried training, with and without the slot cost |
 
@@ -187,11 +216,13 @@ In order. Each is set out in PLAN with its bars before it runs.
   as VideoSAUR's and C-JEPA's do. So the gap table's column C sets us apart only on the top-down toy, where the slots
   are learned from motion in pixels. In first person, the claim's novelty rests on D (the response) and on the
   egocentric world model's findings.
-- **First-person response now shown via ego-stabilised lifting (P116), with clear scope to state:** the paper must
-  state explicitly that training uses simulator counterfactual branches (zero privileged inputs at deployment) and that
-  ego-motion is factorised via known camera intrinsics and odometry rather than learned end-to-end in pixels, and must
-  report seed-1's −2.7 pp clean-success contact trade-off alongside the −1.63 / −1.85 step speedup until Go2 range
-  lifting (`M4`) is evaluated.
+- **First-person and Go2 response now shown via ego-stabilised lifting (`P116`, `P117b`), with clear scope to state:**
+  the paper must state explicitly that training uses simulator counterfactual branches (zero privileged inputs at
+  deployment—on Go2, deterministic kinematic walker replay supplies the training branch contrast) and that ego-motion is
+  factorised via known camera intrinsics, range/depth, and odometry rather than learned end-to-end in pixels; it must
+  report seed-1's −2.7 pp toy clean-success trade-off and Go2 `advance_vs_hold` sparsity (`~10%` reacting) transparently,
+  and note that closed-loop planning is demonstrated on the top-down (`P86`) and first-person (`P116`) toys while Go2
+  (`P117b`) is demonstrated offline on real Genesis camera video + counterfactual contrasts.
 
 ## 6. Working titles
 

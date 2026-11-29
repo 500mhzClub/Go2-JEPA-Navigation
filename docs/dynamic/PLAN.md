@@ -7736,6 +7736,54 @@ odometry, the size calibration is monotone, truth plans to the goal):
      most one targeted diagnostic fix, stop toy iteration and bridge directly to Go2/Genesis (`M4`) with the measured
      limits documented.
 
+### P117. Milestone M4: Go2 in Genesis — lifted ego-stabilised camera-slot world model (28 November; approved)
+
+**Why:** P116 resolved first-person response (`R² +0.70–0.75`) and closed-loop planning (`−1.63 / −1.85` steps vs
+`slots_cv`, `−2.87` causal reaction effect) on the toy, with a small contact gap attributable to ~11% apparent-size
+depth noise. On the Go2 in Genesis (`corpus_v2`), trained VideoSAUR slots on `32×24` DINOv2 features
+(`outputs/camera_slots/s2/model.pt`) already bind `79.5%` of walkers in view and onboard 2D range lifting achieves
+`3.1–3.6 cm` median localisation error (`eval.slot_measures`, 15-unit check: `5.8 cm` slot floor at `1.6 s` vs
+`0.292 m` `lifted_cv` and `0.344 m` `hold`).
+
+**Splits (strict zero-leakage discipline):**
+- `train`: `600` walker-bearing `lewm_train` units already in `features_vits14_x2` (`459,524` frames; `356` polite,
+  `184` rude, `60` reactive).
+- `val`: `100` walker-bearing `lewm_val` units already in `features_vits14_x2` (`72,491` frames; `22` `transfer`).
+- `test` (frozen, untouched until final scoring): `150` walker-bearing `lewm_val` units strictly disjoint from
+  `features_vits14_x2` (including all remaining unseen-appearance `transfer` units), never seen during `s2` training
+  or validation.
+
+**Pipeline (`data.go2_lifted`, `training.go2_lifted`, `eval.go2_lifted`):**
+- **Deployment perception (zero privileged inputs):** carried `s2` VideoSAUR slots (`6` slots, `128-D`) lifted via
+  onboard camera pinhole + onboard 2D range scan (`range.npz`) + Go2 odometry (`pose`) into the moment-local ground
+  frame (zero global GPS, zero wall map, zero walker labels/kinds/counts).
+- **Model:** exact `models.lifted_world.LiftedWorldModel` (with optional per-frame `valid` mask for occluded/absent
+  slots), at `STEP_FRAMES = 4` (`0.4 s`/step), `history = 8` (`3.2 s`), `rollout = 8` (`3.2 s`), metric scales
+  (`scale_px = 4.0 m`, `step_px = 0.15 m`, `reach_px = 1.2 m`, `cutoff_near = 1.6 m`, `cutoff_far = 2.2 m`,
+  `passive_weight = 0.25`, `rollout_detach = True`).
+- **Training objective (explicit sim-to-deploy disclosure):**
+  - Episode loss (`lifted_world_losses`): 100% self-supervised on real carried `s2` lifted slots and `128-D` slot
+    vectors, weighted by a label-free moving-slot objectness cue (floor weight `0.1` on static corridor slots so
+    corridor context stays in the slot latents).
+  - Sim-time counterfactual branch loss (`lifted_branch_losses`): deterministic kinematic walker replay
+    (`eval.mover_probe.replay` + `branch`) from shared `train` moments under 4 tapes (`hold`, `advance +0.30 m/s`,
+    `retreat −0.25 m/s`, `random_safe`), supervising the between-tape position contrast about the 4-tape mean.
+    Zero simulator states or branches are ever used at inference/evaluation.
+- **Runs:** two seeds (`p117_s0`, `p117_s1`) + `use_vectors=False` ablation (`p117_novec`) + episode-only ablation
+  without counterfactual branches (`p117_nobranches`). GPU-vs-float64 gradient check and unit tests before launch.
+
+**Pre-registered bars (gated on `val`, scored ONCE on frozen `test`, broken out by `all`, `waiting`, `polite`, `rude`,
+`reactive`, and `transfer`):**
+1. **Offline Go2 forecast (`1.6 s` and `3.2 s`):** median walker error beats both `hold` and speed-clamped `lifted_cv`
+   on both seeds (including on unseen-appearance `transfer` units).
+2. **Offline Go2 counterfactual response (`retreat` vs `hold` and `advance` vs `hold` at `1.6 s` and `3.2 s`):**
+   - Response `R²` strictly above `0` (95% unit-cluster bootstrap CI wholly above `0`) on both seeds.
+   - Response slope on reacting walkers (`|true_diff| > 0.05 m`) strictly above `0.25` (95% CI wholly above `0`).
+   - Far quiet spurious response (`dist > 2.2 m`) identically `0.000 m`; nearby non-reacting median `< 0.10 m` at `1.6 s`.
+3. **Ablation:** full `p117` beats `p117_nobranches` on response `R²`/slope (confirming counterfactual branches cure Go2
+   policy confounding) and reports `p117_novec` honestly to measure the value of `128-D` DINOv2 slot vectors on Go2.
+4. **Stop rule:** at most one targeted diagnostic fix on `val` before scoring frozen `test` once.
+
 ### Overnight, 27–28 November (your authorisation, 21:25)
 
 **Extended (28 November, about 02:30):** "Iterate until 10am, I trust your recommendations as next steps, iterate until

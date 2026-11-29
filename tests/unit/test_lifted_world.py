@@ -84,3 +84,32 @@ def test_episode_and_branch_losses_both_vector_modes():
         assert math.isfinite(float(loss))
         assert model.state_out.weight.grad.abs().max() > 0
         assert model.interaction[-1].weight.grad.abs().max() > 0
+
+
+def test_valid_mask_and_position_only_branches():
+    torch.manual_seed(3)
+    cfg = LiftedWorldConfig(slot_dim=16, slots=4, history=4, latent=32, depth=2, heads=2, head_dim=16, mlp=64,
+                            scale_px=4., step_px=.15, reach_px=1.2, cutoff_near=1.6, cutoff_far=2.2)
+    model = LiftedWorldModel(cfg)
+    torch.nn.init.normal_(model.interaction[-1].weight, std=.1)
+    torch.nn.init.normal_(model.state_out.weight, std=.05)
+    v = torch.randn(2, 7, 4, 16)
+    p = torch.randn(2, 7, 4, 2)
+    valid = torch.ones(2, 7, 4, dtype=torch.bool)
+    valid[:, :, 3] = False                                          # permanently unobserved slot
+    valid[0, 1, 0] = False                                          # single occluded frame
+    p[:, :, 3] = 999.                                               # garbage position must be ignored
+    w = valid.float()
+    rp = torch.randn(2, 7, 2)*.5
+    _, next_p = model.predict(v[:, :4], p[:, :4], rp[:, :4], rp[:, 1:5], valid=valid[:, :4])
+    assert torch.allclose(next_p[:, :, 3], torch.zeros_like(next_p[:, :, 3]))
+    terms = lifted_world_losses(model, v, p, w, rp, rollout_steps=3, valid=valid)
+    bp = torch.randn(2, 4, 3, 4, 2)
+    bw = torch.ones(2, 4, 3, 4)
+    bw[:, :, :, 3] = 0.
+    brp = torch.randn(2, 4, 7, 2)*.5
+    bl = lifted_branch_losses(model, v[:, :4], p[:, :4], None, bp, bw, brp, rollout_steps=3,
+                              hist_valid=valid[:, :4], use_branch_vectors=False)
+    total = terms['world']+bl
+    assert math.isfinite(float(total))
+    total.backward()

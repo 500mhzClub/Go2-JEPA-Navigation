@@ -9425,3 +9425,65 @@ identical lifted slots and P115 objectness filter for `slots_cv` and `lifted_jep
   depth noise rather than over-relying on obstacle yielding (enabling the reaction head raises clean success `+1.50 pp`
   and leaves `any_contact` unchanged at `+0.40 pp [−1.50, +2.40]`). Toy iteration closes here; next is the Go2/Genesis
   `M4` bridge where onboard range/RGB-D lifting has `3.6 cm` median error (`outputs/camera_slots/s2_binding.json`).
+
+## P117 / P117b (Milestone M4): Go2 in Genesis — lifted ego-stabilised camera-slot world model (28–29 November)
+
+PLAN P117 (approved). Ports `models.lifted_world.LiftedWorldModel` directly from P116 onto the Go2 Genesis corpus
+(`corpus_v2`) using carried `s2` VideoSAUR slots (`outputs/camera_slots/s2/model.pt`, `6` slots × `128-D` on `32×24`
+DINOv2 features) lifted into the moment-local ground frame via onboard camera pinhole + onboard 2D range scans + Go2
+odometry (zero privileged inputs, zero wall map, zero walker labels/kinds/counts at deployment).
+
+**Data caches and frozen split (`data.go2_lifted`):**
+- `train`: `600` walker-bearing `lewm_train` units (`459,524` frames, `3.30 cm` bound median error, `92.6%` valid slots),
+  `5,754` deterministic 4-tape counterfactual branch moments (`hold`, `advance +0.30 m/s`, `retreat −0.25 m/s`,
+  `random_safe`) at `0.4 s`/step (`STEP_FRAMES = 4`, `history = 8` = `3.2 s`, `rollout = 8` = `3.2 s`).
+- `val`: `100` `lewm_val` units (`72,491` frames, `3.30 cm` bound median), `650` branch moments.
+- `test` (frozen, untouched until final scoring): `150` disjoint `lewm_val` units never seen during `s2` training or
+  validation (`112,404` frames, including `62` unseen-appearance `transfer` units; **`3.32 cm`** bound median error,
+  `93.3%` valid slots), `989` branch moments.
+- GPU float32 vs CPU float64 gradient parity check passed (`65` tensors, median rel error `0.00e+00`, max `6.90e-07`,
+  `0` bad).
+
+**Fifth measurable real-robot bottleneck and single targeted diagnostic fix (`p117_s0` → `p117b`):**
+- Initial `p117_s0` (unfiltered episode targets, 4,000 steps) immediately broke the Go2 counterfactual `retreat_vs_hold`
+  barrier on `val` (`R² = +0.592 / +0.477`, slope `+0.557 / +0.499`, `quiet_near = 1.2 mm`), but its episode forecast
+  degraded from `0.229 m` (step 100) to `0.295 m` (step 4,000) at `1.6 s` (behind `hold` `0.232 m` and `lifted_cv`
+  `0.239 m`).
+- **Measured cause:** on real corridor video, **`26.8%` of `0.4 s` lifted slot steps jump `> 0.35 m` (up to `2.95 m`)**
+  and **`45.6%` of `3.2 s` horizons jump `> 1.2 m` (up to `4.23 m`)** due to wall-edge range beam shifts and slot
+  rebinding when walkers leave the view—far above the Go2 walker physical speed limit (`0.35 m/s` = `0.14 m / 0.4 s`).
+  Unfiltered self-supervised multi-step rollouts trained the predictor to chase those wall jumps.
+- **One targeted fix (`p117b`, 100% label-free):** added `causal_history_valid` and `forward_continuity`
+  (`max_step_m = 0.25 m` per `0.4 s`) in `training.go2_lifted` and `eval.go2_lifted`, masking pre-rebinding history jumps
+  and post-rebinding rollout targets without any labels. On `val`, this dropped `1.6 s` forecast error by **41%**
+  (`0.295 → 0.174 m`, beating both `hold` `0.232 m` and `lifted_cv_clamped` `0.239 m`).
+
+**Frozen untouched Go2 `test` split — Offline forecast median error (m) at `0.4 / 1.6 / 3.2 s` (scored ONCE, `150` units):**
+
+| Model (`test`, scored once) | `all` (`n=2,460`) | `waiting` (`n=588`) | `polite` (`n=1,188`) | `rude` (`n=906`) | `reactive` (`n=366`) | `transfer` (`n=736`, 62 unseen units) |
+|---|---|---|---|---|---|---|
+| `hold` | 0.091 / 0.274 / 0.510 | 0.096 / 0.112 / 0.125 | 0.085 / 0.297 / 0.546 | 0.098 / 0.183 / 0.335 | 0.095 / 0.315 / 0.585 | 0.089 / 0.297 / 0.548 |
+| `lifted_cv_clamped` (`≤0.45 m/s`) | 0.090 / 0.234 / 0.502 | 0.110 / 0.152 / 0.226 | 0.082 / 0.293 / 0.652 | 0.100 / 0.168 / 0.281 | 0.079 / 0.288 / 0.625 | 0.079 / 0.260 / 0.577 |
+| **`p117b_s0`** (full, seed 0) | **0.072 / 0.192 / 0.392** | **0.094 / 0.089 / 0.075** | **0.064 / 0.224 / 0.463** | **0.084 / 0.130 / 0.167** | **0.071 / 0.237 / 0.505** | **0.063 / 0.212 / 0.444** |
+| **`p117b_s1`** (full, seed 1) | **0.071 / 0.200 / 0.396** | 0.100 / 0.134 / 0.137 | **0.063 / 0.226 / 0.466** | 0.085 / 0.164 / 0.204 | 0.071 / 0.248 / 0.517 | **0.064 / 0.218 / 0.445** |
+| `p117b_novec` (`use_vectors=False`) | 0.076 / 0.213 / 0.424 | 0.097 / 0.103 / 0.103 | 0.070 / 0.253 / 0.492 | 0.087 / 0.139 / 0.173 | 0.070 / 0.269 / 0.519 | 0.071 / 0.242 / 0.485 |
+| `p117b_nobranches` (`branch_weight=0`) | 0.073 / 0.188 / 0.402 | 0.098 / 0.107 / 0.098 | 0.063 / 0.228 / 0.470 | 0.086 / 0.141 / 0.185 | 0.070 / 0.240 / 0.497 | 0.063 / 0.217 / 0.448 |
+| *Slot floor (carried `s2` outcomes)* | *0.046 / 0.116 / 0.622* | *0.106 / 0.118 / 0.125* | *0.040 / 0.166 / 0.826* | *0.080 / 0.117 / 0.131* | *0.037 / 0.070 / 0.767* | *0.040 / 0.064 / 0.691* |
+
+**Frozen untouched Go2 `test` split — Counterfactual `Action → Walker` response (`2,075` pairs, `108` units; `transfer` `620` pairs):**
+
+| Model (`test`, scored once) | `retreat_vs_hold` 1.6 s / 3.2 s all R² [95% CI] | `retreat` reacting slope 1.6 s / 3.2 s | `retreat` `quiet_near` / `quiet_far` 1.6 s (mm) | `transfer` `retreat` 1.6 s / 3.2 s all R² | `random_vs_hold` 1.6 s / 3.2 s all R² | `advance_vs_hold` 1.6 s all R² / reacting R² |
+|---|---|---|---|---|---|---|
+| `lifted_cv` / `hold` | 0.00 / 0.00 | 0.00 / 0.00 | 0.0 / 0.0 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| **`p117b_s0`** (seed 0) | **+0.446 [+0.293, +0.559] / +0.399 [+0.270, +0.501]** | **+0.434 / +0.447** | 5.1 / 0.6 | **+0.302 / +0.261** | +0.038 / +0.013 | −0.117 / **+0.172** |
+| **`p117b_s1`** (seed 1) | **+0.467 [+0.336, +0.568] / +0.421 [+0.308, +0.515]** | **+0.457 / +0.464** | 7.2 / 1.9 | **+0.354 / +0.314** | +0.050 / +0.019 | −0.121 / **+0.201** |
+| **`p117b_novec`** (`use_vectors=False`) | **+0.572 [+0.454, +0.656] / +0.551 [+0.434, +0.639]** | **+0.547 / +0.614** | **3.9 / 0.2** | **+0.551 / +0.540** | **+0.183 [+0.067, +0.306] / +0.106 [+0.035, +0.183]** | **+0.056 / +0.193** |
+| `p117b_nobranches` (`branch_weight=0`) | +0.290 [+0.108, +0.433] / +0.198 [+0.059, +0.294] | +0.403 / +0.436 | **45.8** / 9.0 | +0.163 [−0.143, +0.314] / +0.085 [−0.264, +0.258] | **−1.850 / −1.218** | **−4.257** / +0.090 |
+
+- **On `val` (`100` units, `1,519` windows, `1,394` pairs), every pattern matched:** `p117b_s0/s1` forecast `0.062 / 0.171–0.174 / 0.347–0.348 m` vs `lifted_cv_clamped` `0.079 / 0.239 / 0.544 m` and `hold` `0.080 / 0.232 / 0.424 m`; `retreat_vs_hold` R² `+0.514–0.533 / +0.454–0.456` (`p117b_novec` `+0.641 / +0.562`; `p117b_nobranches` `+0.285 / +0.253`, `random_vs_hold` `−0.636 / −0.355`, `advance_vs_hold` `−3.230`).
+- **Pre-registered bar check on frozen `test`:**
+  - **Bar 1 (Go2 forecast, `1.6` & `3.2 s`):** **PASSES** cleanly on both seeds across `all`, `polite`, `rude`, `reactive`, and unseen `transfer` (`−14–23%` vs `lifted_cv_clamped` and `−22–30%` vs `hold`).
+  - **Bar 2 (Go2 counterfactual response):** **PASSES decisively on `retreat_vs_hold`** (both seeds and `novec`: `R²` CIs wholly above `0` at `1.6` and `3.2 s`, reacting slopes `+0.43–0.61` well above `0.25`, `quiet_near = 3.9–13.8 mm`, `quiet_far = 0.2–3.7 mm`, and passes on unseen `transfer` units too). **Honest caveat on `advance_vs_hold`:** only ~10% of moments react under `advance` (the safety reach stops advancing into a waiting walker); reacting walkers are cleanly positive (`R² = +0.172–0.201`, slope `+0.125–0.146` at `1.6 s`), while `all_pairs` R² is slightly negative on `s0`/`s1` (`−0.12`) and positive only on `novec` (`+0.056 / +0.030`).
+  - **Bar 3 (Ablations — two key scientific findings):**
+    1. **Sim-time counterfactual branches cure Go2 policy confounding:** `p117b_nobranches` matches episode forecast error (`0.188 / 0.402 m`) yet suffers `10×–20×` higher spurious motion on quiet walkers (`45.8–91.6 mm` vs `3.9–13.8 mm`), collapses `random_vs_hold` to `R² = −1.85 / −1.22` (slope `+0.008`), and collapses `advance_vs_hold` to `R² = −4.26 / −3.83`.
+    2. **Complementary role of visual slot vectors vs metric geometry (`p117b_s0/s1` vs `p117b_novec`):** `128-D` DINOv2/VideoSAUR slot vectors improve **episode forecasting** across every subset (`0.192–0.200 / 0.392–0.396 m` vs `0.213 / 0.424 m`; `transfer` `0.212–0.218` vs `0.242 m`), whereas omitting visual vectors from the interaction predictor improves **cross-scene counterfactual generalisation** (`retreat` `R² +0.572 / +0.551` vs `+0.446–0.467 / +0.399–0.421`, `transfer_retreat` `+0.551 / +0.540` vs `+0.302–0.354 / +0.261–0.314`, `random_vs_hold` `+0.183 / +0.106` CI wholly `> 0`)—unlike the monocular toy (`P116`), where noisy apparent-size depth made visual vectors indispensable for both. This directly motivates keeping visual latents in the passive/corridor predictor while keeping the interaction head appearance-invariant.

@@ -58,14 +58,23 @@ def from_local(local, origin, heading):
     return origin+torch.stack((c*local[..., 0]-s*local[..., 1], s*local[..., 0]+c*local[..., 1]), -1)
 
 
-def recent_steps(positions):
-    """Each frame's last two position steps in px (B, T, K, 4) and validity flags (B, T, K, 2)."""
+def recent_steps(positions, valid=None):
+    """Each frame's last two position steps (B, T, K, 4) and validity flags (B, T, K, 2).
+    When `valid` (B, T, K) is given, steps spanning an invalid observation are zeroed and marked unavailable."""
     d1 = torch.zeros_like(positions)
     d1[:, 1:] = positions[:, 1:]-positions[:, :-1]
     d2 = torch.zeros_like(positions)
     d2[:, 2:] = positions[:, 1:-1]-positions[:, :-2]
     has = torch.zeros(positions.shape[:-1]+(2,), device=positions.device, dtype=positions.dtype)
     has[:, 1:, :, 0], has[:, 2:, :, 1] = 1., 1.
+    if valid is not None:
+        v = valid.to(dtype=positions.dtype)
+        v1 = torch.zeros_like(v)
+        v1[:, 1:] = v[:, 1:]*v[:, :-1]
+        v2 = torch.zeros_like(v)
+        v2[:, 2:] = v[:, 1:-1]*v[:, :-2]
+        d1, d2 = d1*v1[..., None], d2*v2[..., None]
+        has = torch.stack((has[..., 0]*v1, has[..., 1]*v2), -1)
     return torch.cat((d1, d2), -1), has
 
 
@@ -117,11 +126,14 @@ class LiftedWorldModel(nn.Module):
             react = react.unflatten(0, (-1, g)).mean(1, keepdim=True).expand(-1, g, *react.shape[1:]).flatten(0, 1)
         return react
 
-    def predict(self, vectors, positions, robot_pos, robot_next, return_own=False):
+    def predict(self, vectors, positions, robot_pos, robot_next, return_own=False, valid=None):
         """One-step teacher-forced predictions at every frame of a window (B, T, K, ...).
-        `positions`, `robot_pos`, `robot_next` are in moment-local px."""
+        `positions`, `robot_pos`, `robot_next` are in moment-local units (px or metres)."""
         c = self.config
-        steps, has = recent_steps(positions)
+        if valid is not None:
+            v_f = valid.to(dtype=positions.dtype)[..., None]
+            positions = positions*v_f
+        steps, has = recent_steps(positions, valid=valid)
         parts = ([vectors] if c.use_vectors else [])+[positions/c.scale_px, steps/c.step_px, has]
         tokens = self.state_in(torch.cat(parts, -1))
         zero_cond = torch.zeros(tokens.shape[0], tokens.shape[1], c.latent, device=tokens.device, dtype=tokens.dtype)
@@ -129,6 +141,8 @@ class LiftedWorldModel(nn.Module):
         out = self.state_out(latent)
         dp_own = out[..., -2:]
         dp_react = self._interaction_step(positions, steps, has, latent, robot_pos, robot_next)
+        if valid is not None:
+            dp_own, dp_react = dp_own*v_f, dp_react*v_f
         own_pos = positions+dp_own
         next_pos = own_pos+dp_react
         if c.use_vectors:
@@ -139,29 +153,37 @@ class LiftedWorldModel(nn.Module):
             return next_vec, next_pos, own_pos
         return next_vec, next_pos
 
-    def rollout(self, hist_vectors, hist_positions, robot_poses, steps, detach=False):
+    def rollout(self, hist_vectors, hist_positions, robot_poses, steps, detach=False, hist_valid=None):
         """Autoregressive rollout for `steps` frames from history (B, N, K, ...) and local robot trajectory
-        `robot_poses` (B, N + steps, 2) px."""
+        `robot_poses` (B, N + steps, 2)."""
         n = self.config.history
         assert hist_positions.shape[1] == n and robot_poses.shape[1] >= n+steps
         seq_v, seq_p = hist_vectors, hist_positions
+        seq_val = hist_valid
+        last_val = hist_valid[:, -1:] if hist_valid is not None else None
         out_v, out_p = [], []
         for k in range(steps):
-            nv, np_ = self.predict(seq_v[:, -n:], seq_p[:, -n:], robot_poses[:, k:k+n], robot_poses[:, k+1:k+n+1])
+            val_win = seq_val[:, -n:] if seq_val is not None else None
+            nv, np_ = self.predict(seq_v[:, -n:], seq_p[:, -n:], robot_poses[:, k:k+n], robot_poses[:, k+1:k+n+1],
+                                   valid=val_win)
             nv, np_ = nv[:, -1:], np_[:, -1:]
             out_v.append(nv), out_p.append(np_)
             seq_v = torch.cat((seq_v, nv.detach() if detach else nv), 1)
             seq_p = torch.cat((seq_p, np_.detach() if detach else np_), 1)
+            if seq_val is not None:
+                seq_val = torch.cat((seq_val, last_val), 1)
         return torch.cat(out_v, 1), torch.cat(out_p, 1)
 
 
-def lifted_world_losses(model, vectors, positions, weights, robot_poses, rollout_steps):
+def lifted_world_losses(model, vectors, positions, weights, robot_poses, rollout_steps, valid=None):
     """Episode L1 loss in the moment-local ground frame: teacher-forced (`pred`) + pushforward-detached (`rollout`),
-    position scaled by 1-step motion spread (`step_scale`), weighted by `weights` (objectness * in_use)."""
+    position scaled by 1-step motion spread (`step_scale`), weighted by `weights` (objectness * valid)."""
     n = model.config.history
     tv, tp, w = vectors.detach(), positions.detach(), weights.detach()
     moved = tp[:, 1:]-tp[:, :-1]
     keep = (w[:, 1:] > 0) & (w[:, :-1] > 0)
+    if valid is not None:
+        keep = keep & (valid[:, 1:] > 0) & (valid[:, :-1] > 0)
     spread_p = moved[keep].var()+1e-8 if keep.any() else tp.var()+1e-8
     spread_v = tv.var()+1e-8 if model.config.use_vectors else None
 
@@ -171,16 +193,19 @@ def lifted_world_losses(model, vectors, positions, weights, robot_poses, rollout
             e = e+(pv-bv).abs().mean(-1)/spread_v.sqrt()
         return (e*m).sum()/(m.sum()+1e-8)
 
+    val_hist = valid[:, :n] if valid is not None else None
     pred_v, pred_p, own_p = model.predict(vectors[:, :n], positions[:, :n], robot_poses[:, :n], robot_poses[:, 1:n+1],
-                                          return_own=True)
-    terms = dict(pred=error(pred_v, pred_p, tv[:, 1:n+1], tp[:, 1:n+1], w[:, 1:n+1]))
+                                          return_own=True, valid=val_hist)
+    w_tf = w[:, 1:n+1]*(val_hist > 0).to(w.dtype) if val_hist is not None else w[:, 1:n+1]
+    terms = dict(pred=error(pred_v, pred_p, tv[:, 1:n+1], tp[:, 1:n+1], w_tf))
     if model.config.passive_weight:                                 # keep dp_own anchored to passive motion alone
         own_err = (own_p-tp[:, 1:n+1]).abs().mean(-1)/spread_p.sqrt()
-        terms['passive'] = (own_err*w[:, 1:n+1]).sum()/(w[:, 1:n+1].sum()+1e-8)
+        terms['passive'] = (own_err*w_tf).sum()/(w_tf.sum()+1e-8)
     if rollout_steps:
         rv, rp = model.rollout(vectors[:, :n], positions[:, :n], robot_poses, rollout_steps,
-                               detach=model.config.rollout_detach)
-        terms['rollout'] = error(rv, rp, tv[:, n:n+rollout_steps], tp[:, n:n+rollout_steps], w[:, n:n+rollout_steps])
+                               detach=model.config.rollout_detach, hist_valid=val_hist)
+        w_ro = w[:, n:n+rollout_steps]*(val_hist[:, -1:] > 0).to(w.dtype) if val_hist is not None else w[:, n:n+rollout_steps]
+        terms['rollout'] = error(rv, rp, tv[:, n:n+rollout_steps], tp[:, n:n+rollout_steps], w_ro)
     else:
         terms['rollout'] = terms['pred']*0.
     terms['world'] = terms['pred']+terms['rollout']+(model.config.passive_weight*terms['passive']
@@ -188,18 +213,20 @@ def lifted_world_losses(model, vectors, positions, weights, robot_poses, rollout
     return terms
 
 
-def lifted_branch_losses(model, hist_v, hist_p, branch_v, branch_p, branch_w, robot_poses, rollout_steps):
+def lifted_branch_losses(model, hist_v, hist_p, branch_v, branch_p, branch_w, robot_poses, rollout_steps,
+                         hist_valid=None, use_branch_vectors=True):
     """Sim-time counterfactual paired loss over all T tapes at once about their mean (P95 style) in the moment-local
     ground frame.
-    `hist_v` (B, N, K, D), `hist_p` (B, N, K, 2), `branch_v` (B, T, S, K, D), `branch_p` (B, T, S, K, 2),
+    `hist_v` (B, N, K, D), `hist_p` (B, N, K, 2), `branch_v` (B, T, S, K, D) or None, `branch_p` (B, T, S, K, 2),
     `branch_w` (B, T, S, K), `robot_poses` (B, T, N + S, 2)."""
     b, t = branch_p.shape[:2]
     hv = hist_v.repeat_interleave(t, 0)
     hp = hist_p.repeat_interleave(t, 0)
+    hval = hist_valid.repeat_interleave(t, 0) if hist_valid is not None else None
     rp_all = robot_poses[:, :, :model.config.history+rollout_steps].flatten(0, 1)
-    rv, rp = model.rollout(hv, hp, rp_all, rollout_steps, detach=model.config.rollout_detach)
+    rv, rp = model.rollout(hv, hp, rp_all, rollout_steps, detach=model.config.rollout_detach, hist_valid=hval)
     rv, rp = rv.unflatten(0, (b, t)), rp.unflatten(0, (b, t))
-    bv, bp = branch_v[:, :, :rollout_steps].detach(), branch_p[:, :, :rollout_steps].detach()
+    bp = branch_p[:, :, :rollout_steps].detach()
     qp, rp_obs = rp-rp.mean(1, keepdim=True), bp-bp.mean(1, keepdim=True)
     w = branch_w[:, :, :rollout_steps].min(1).values.detach()[:, None].expand(-1, t, -1, -1)
     keep = w > 0
@@ -207,7 +234,8 @@ def lifted_branch_losses(model, hist_v, hist_p, branch_v, branch_p, branch_w, ro
         return qp.sum()*0.
     sp = rp_obs[keep].var()+1e-8
     err = (qp-rp_obs).abs().mean(-1)/sp.sqrt()
-    if model.config.use_vectors:
+    if model.config.use_vectors and use_branch_vectors and branch_v is not None:
+        bv = branch_v[:, :, :rollout_steps].detach()
         qv, rv_obs = rv-rv.mean(1, keepdim=True), bv-bv.mean(1, keepdim=True)
         sv = rv_obs[keep].var()+1e-8
         err = err+(qv-rv_obs).abs().mean(-1)/sv.sqrt()
