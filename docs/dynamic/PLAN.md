@@ -7784,6 +7784,47 @@ depth noise. On the Go2 in Genesis (`corpus_v2`), trained VideoSAUR slots on `32
    policy confounding) and reports `p117_novec` honestly to measure the value of `128-D` DINOv2 slot vectors on Go2.
 4. **Stop rule:** at most one targeted diagnostic fix on `val` before scoring frozen `test` once.
 
+### P118. Option 1: Appearance-invariant interaction synthesis + Go2 closed-loop planning (29 November; approved)
+
+**Why (from `P117b`'s frozen `test` ablation):**
+1. **Clean division of labour:** `128-D` DINOv2/VideoSAUR slot vectors improved Go2 episode forecasting across every
+   subset (`0.192–0.200` vs `0.213 m`; `transfer` `0.212–0.218` vs `0.242 m`), whereas removing visual appearance from
+   the interaction predictor (`p117b_novec`) lifted cross-scene counterfactual generalisation (`retreat` `R² +0.572 /
+   +0.551` vs `+0.446–0.467`, `transfer_retreat` `+0.551 / +0.540` vs `+0.302–0.354`, `random` `+0.183 / +0.106` CI
+   wholly `> 0`, `advance` `+0.056 / +0.030`).
+2. **Go2 closed-loop planning gap:** `P117b` validated Go2 offline; closed-loop planning on Go2 mazes (`eval.decision_bank`
+   and `eval.kinematic_missions` under P22's frozen rule) has not yet been measured for `LiftedWorldModel`.
+
+**Part 1 — Hybrid `LiftedWorldModel` (`interaction_geom_only=True`):**
+- `self.predictor` (`OwnHistoryPredictor`, `128-D`, `depth=4`) keeps the full `128-D` DINOv2 slot vectors + lifted
+  positions/steps to predict passive motion (`dp_own`) and next slot vectors.
+- `self.geom_predictor` (`OwnHistoryPredictor`, `64-D`, `depth=2`) reads ONLY appearance-invariant lifted geometry
+  `[pos, steps, has]` over the full `3.2 s` history and feeds the interaction head (`dp_react`).
+- Train two seeds (`p118_s0`, `p118_s1`, `4,000` steps) + a second geometry-only seed (`p117b_novec_s1`) for two-seed
+  closed-loop planning; verify GPU-vs-float64 gradient parity and unit tests before launch; gate on `val`, then score
+  ONCE on frozen `test`.
+
+**Part 2 — Go2 closed-loop planning (`planning.lifted_model`, `eval.decision_bank`, `eval.kinematic_missions`):**
+- Wire `lifted:<path>`, `lifted_mean:<path>` (P89c reaction ablation), and `lifted_off:<path>` (passive-only ablation)
+  into `planning.sampling.make_model` using the exact same onboard `ring_walkers.Tracker` + `Slots(6)` as
+  `ring_velocity` (zero privileged inputs, zero wall raster—zero-shot transfer of the Go2 camera-slot-trained
+  `LiftedWorldModel` into closed-loop Go2 maze planning!).
+- Evaluate across 32 CPU cores under P22's frozen rule (`GO2NAV_EXACT=1 GO2NAV_RECOVER=1 GO2NAV_WALKER_PRICE=300
+  GO2NAV_W_STILL=0`, `horizon=6.4 s`, `terminal=walkers`):
+  1. **Paired Go2 decision bank** (`outputs/decision_bank/bank`, `2,237` moments across `rude4`, `rude12`, `polite12`,
+     `reactive12`): compare `lifted` (both seeds), `lifted_mean`, `lifted_off`, `ring_velocity`, `M5`, `dice:8`, `true`.
+  2. **Closed-loop Go2 round-trip missions** (`eval.kinematic_missions`, `validation` mazes `10–29`, ep `0, 1`):
+     - `1–2` walkers (`polite`, `rude`, `reactive`, 80 missions each) and `4` `rude` walkers (40 missions), comparing
+       `lifted` (seed 0 & seed 1) vs `ring_velocity` vs `lifted_mean` (causal reaction ablation) vs `lifted_off`.
+
+**Pre-registered bars:**
+1. **Part 1 (Hybrid model on frozen `test`):** forecast matches `p117b_s0`/`s1` (`≤ 0.205 / 0.405 m`, beating
+   `p117b_novec` and `lifted_cv`) AND counterfactual response matches `p117b_novec` (`retreat` `R² ≥ +0.50` at `1.6 s`,
+   `transfer_retreat` `R² ≥ +0.45`, `random_vs_hold` 95% CI wholly `> 0`).
+2. **Part 2 (Go2 closed-loop planning):** `lifted` (zero-shot from Go2 Genesis camera slots, zero wall raster!) reduces
+   contact stops and decision-bank regret sharply vs `ring_velocity` while staying at or above parity on round trips,
+   and `lifted` vs `lifted_mean` / `lifted_off` isolates the causal effect of predicted walker reactions cleanly.
+
 ### Overnight, 27–28 November (your authorisation, 21:25)
 
 **Extended (28 November, about 02:30):** "Iterate until 10am, I trust your recommendations as next steps, iterate until

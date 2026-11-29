@@ -51,3 +51,59 @@ def test_unit_bootstrap_r2_slope_exact_on_perfect_and_zero_predictions():
     zero = _unit_bootstrap_r2_slope(np.zeros_like(true), true, units, n_boot=200)
     assert perfect['r2']['value'] == 1.0 and perfect['slope']['value'] == 1.0
     assert zero['r2']['value'] == 0.0 and zero['slope']['value'] == 0.0
+
+
+def test_lifted_planner_model_modes_and_shapes(tmp_path):
+    import torch
+    from go2nav.models.lifted_world import LiftedWorldConfig, LiftedWorldModel
+    from go2nav.planning.sampling import make_model
+
+    torch.manual_seed(0)
+    cfg = LiftedWorldConfig(slot_dim=128, use_vectors=False, slots=6, history=4, latent=32, depth=2, heads=2,
+                            head_dim=16, mlp=64, scale_px=4., step_px=.15, reach_px=1.2, cutoff_near=1.6,
+                            cutoff_far=2.2)
+    m = LiftedWorldModel(cfg)
+    torch.nn.init.normal_(m.interaction[-1].weight, std=.1)
+    ckpt = tmp_path/'world.pt'
+    torch.save(dict(model=m.state_dict(), config=cfg.to_dict(), step=1), ckpt)
+
+    for spec in (f'lifted:{ckpt}', f'lifted_mean:{ckpt}', f'lifted_off:{ckpt}'):
+        pm = make_model(spec)
+        # Seed synthetic history frames directly (slot 0 present near robot, others absent)
+        for t in range(16):
+            xy_s = np.full((6, 2), np.nan, np.float32)
+            xy_s[0] = [0.8, 0.0]
+            seen = np.array([True, False, False, False, False, False])
+            ids = np.array([0, -1, -1, -1, -1, -1], np.int32)
+            pm.frames.append(dict(xy=xy_s, seen=seen, id=ids, velocity=np.zeros((6, 2), np.float32),
+                                  pose=np.array([0., 0., 0.], np.float32)))
+        r_xy = np.zeros((3, 16, 2), np.float64)
+        r_xy[1, :, 0] = np.linspace(0., .4, 16)
+        r_xy[2, :, 0] = np.linspace(0., -.4, 16)
+        r_yaw = np.zeros((3, 16), np.float64)
+        out = pm.walkers({}, r_xy, r_yaw, np.full(3, 16))
+        assert out.shape == (3, 16, 6, 2)
+        assert np.all(out[:, :, 1:] == 1e3)
+        if spec.startswith('lifted_mean:') or spec.startswith('lifted_off:'):
+            assert np.allclose(out[0, :, 0], out[1, :, 0], atol=1e-5)
+            assert np.allclose(out[0, :, 0], out[2, :, 0], atol=1e-5)
+        else:
+            assert not np.allclose(out[1, :, 0], out[2, :, 0], atol=1e-5)
+            # Also check exactness of the near-tape fast path when one tape stays far (> cutoff_far)
+            r_mix = np.zeros((2, 16, 2), np.float64)
+            r_mix[0, :, 0] = 0.0                                    # near (0.8 m < 2.2 m)
+            r_mix[1, :, 0] = -5.0                                   # far (5.8 m > 2.2 m)
+            out_mix = pm.walkers({}, r_mix, np.zeros((2, 16)), np.full(2, 16))
+            assert np.allclose(out_mix[0, :, 0], out[0, :, 0], atol=1e-5)
+
+            # SO(2) bearing alignment: a walker behind (-0.8, 0) rotated 180 deg matches (+0.8, 0) in front!
+            pm_back = make_model(spec)
+            for t in range(16):
+                xy_s = np.full((6, 2), np.nan, np.float32)
+                xy_s[0] = [-0.8, 0.0]
+                pm_back.frames.append(dict(xy=xy_s, seen=np.array([True, False, False, False, False, False]),
+                                           id=np.array([0, -1, -1, -1, -1, -1], np.int32),
+                                           velocity=np.zeros((6, 2), np.float32),
+                                           pose=np.array([0., 0., 0.], np.float32)))
+            out_b = pm_back.walkers({}, -r_xy, np.zeros((3, 16)), np.full(3, 16))
+            assert np.allclose(out_b[:, :, 0], -out[:, :, 0], atol=1e-4)

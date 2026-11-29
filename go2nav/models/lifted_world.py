@@ -40,6 +40,10 @@ class LiftedWorldConfig:
     interaction_hidden: int = 128
     rollout_detach: bool = True
     passive_weight: float = .25                                     # anchors dp_own to passive motion so dp_own & dp_react cannot co-adapt
+    interaction_geom_only: bool = False                             # P118: appearance-invariant geometry-only latent for interaction head
+    geom_latent: int = 64
+    geom_depth: int = 2
+    geom_mlp: int = 128
 
     def to_dict(self):
         return asdict(self)
@@ -94,8 +98,21 @@ class LiftedWorldModel(nn.Module):
         nn.init.zeros_(self.state_out.weight)                       # residual: holds still at birth
         nn.init.zeros_(self.state_out.bias)
 
+        # Optional appearance-invariant geometry-only temporal encoder for interaction head (P118)
+        self.use_geom_branch = bool(c.interaction_geom_only and c.use_vectors)
+        if self.use_geom_branch:
+            self.geom_in = nn.Linear(8, c.geom_latent)
+            self.geom_predictor = OwnHistoryPredictor(
+                num_frames=c.history, depth=c.geom_depth, heads=c.heads, dim_head=c.head_dim, mlp_dim=c.geom_mlp,
+                dim=c.geom_latent, tokens=c.slots)
+            nn.init.zeros_(self.geom_predictor.space_embedding)
+            self.geom_predictor.space_embedding.requires_grad_(False)
+            inter_latent = c.geom_latent
+        else:
+            inter_latent = c.latent
+
         # Interaction head: rel_now(2) + rel_next(2) + dist_next(1) + robot_step(2) + own_steps(4) + has(2) + latent
-        inter_in = 13+c.latent
+        inter_in = 13+inter_latent
         h = c.interaction_hidden
         self.interaction = nn.Sequential(nn.Linear(inter_in, h), nn.GELU(), nn.Linear(h, h), nn.GELU(), nn.Linear(h, 2))
         nn.init.zeros_(self.interaction[-1].weight)                 # zero reaction at birth
@@ -134,13 +151,20 @@ class LiftedWorldModel(nn.Module):
             v_f = valid.to(dtype=positions.dtype)[..., None]
             positions = positions*v_f
         steps, has = recent_steps(positions, valid=valid)
-        parts = ([vectors] if c.use_vectors else [])+[positions/c.scale_px, steps/c.step_px, has]
+        geom_feat = torch.cat((positions/c.scale_px, steps/c.step_px, has), -1)
+        parts = ([vectors] if c.use_vectors else [])+[geom_feat]
         tokens = self.state_in(torch.cat(parts, -1))
         zero_cond = torch.zeros(tokens.shape[0], tokens.shape[1], c.latent, device=tokens.device, dtype=tokens.dtype)
         latent = self.predictor(tokens, zero_cond)
         out = self.state_out(latent)
         dp_own = out[..., -2:]
-        dp_react = self._interaction_step(positions, steps, has, latent, robot_pos, robot_next)
+        if self.use_geom_branch:
+            gtok = self.geom_in(geom_feat)
+            gzero = torch.zeros(gtok.shape[0], gtok.shape[1], c.geom_latent, device=gtok.device, dtype=gtok.dtype)
+            inter_lat = self.geom_predictor(gtok, gzero)
+        else:
+            inter_lat = latent
+        dp_react = self._interaction_step(positions, steps, has, inter_lat, robot_pos, robot_next)
         if valid is not None:
             dp_own, dp_react = dp_own*v_f, dp_react*v_f
         own_pos = positions+dp_own

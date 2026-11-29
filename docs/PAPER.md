@@ -60,12 +60,15 @@ obstacles:
 
 | Nearest work | A | B | C | D | Moving obstacles? | What it does instead |
 |---|---|---|---|---|---|---|
+| Social-WM (arXiv 2609.40177, Sept 2026) | Yes (frozen DINOv2 + latent WM) | Yes (candidate trajectory scoring) | No (scene latent) | No | Yes: humans, Social-HM3D / Social-MP3D | Models nominal vs realisable *robot* action discrepancy via inverse dynamics for safety scoring (`21.7%` collision); does not predict counterfactual pedestrian responses to candidate plans |
+| FactorWorld (arXiv 2611.32228, Nov 2026) | Yes (disentangled visual WM) | Yes (semantic-routed MPC) | No (ego/exo scene factors) | No (exogenous) | MiniGrid, MetaDrive, CARLA, Push-T | Uses paired counterfactuals to separate ego from *exogenous* (non-reactive) background dynamics, not coupled reactive agents responding to robot plans |
+| Look Back (arXiv 2611.29259, Nov 2026) | Model-based counterfactual RL | No (policy gradient) | No | Partly | Stochastic RL benchmarks | Retrospective counterfactual return baseline (`REINFORCE Look Back`) conditioned on observed trajectories with fixed noise; not an online forward MPC planner |
 | NavThinker (arXiv 2603.15359, 2026) | Yes (frozen Depth Anything V2 features) | No | No | Partly | Yes: humans, Social-HM3D; real Unitree Go2 | An RL policy (DD-PPO) reads the forecasts; humans are large in the image |
 | DreamerNav (Frontiers 2025) | Partly (DreamerV3: rebuilding plus latent prediction) | No | No | No | Yes: cuboids between waypoints | A policy trained in imagination; obstacles drawn into a hand-built map |
 | InJePA (arXiv 2610.23896, 2026) | Yes (frozen V-JEPA 2.1, DINOv3, CroCo) | Yes | No | No | **No**: listed as future work | Unseen static scenes, 53-70% success at about 8 m |
 | MPPI over a JEPA world model (CVPRW 2026) | Yes | Yes | No | No | Not evaluated | Language-conditioned urban navigation |
 | C-JEPA, SOLD, Slot-MPC | Yes | Yes | No: slots from pretrained models (e.g. VideoSAUR on DINOv2) | — | No: manipulation | Object-level planning works, outside navigation |
-| Crowd navigation with learned transition models; Social-LSTM with MPC | No (trajectory predictors) | Some | No: pedestrians given as tracked positions | Partly | Yes | The pre-world-model approach |
+| SICNav-Diffusion (IEEE RA-L 2025); TrafficBots (ICRA 2023); Social WM (ICRA 2021) | No (trajectory predictors) | Yes (bilevel MPC / closed-loop) | No: pedestrians given as tracked coordinates | Partly | Yes (incl. physical robot in SICNav) | Interactive trajectory prediction and MPC over pre-tracked agent coordinates rather than self-supervised visual object tokens |
 
 The pattern:
 - Systems with moving agents use a policy, or are handed the agents as tracked positions or map cells.
@@ -169,13 +172,34 @@ The rung labels are defined in docs/dynamic/PLAN.md; each is explained here in p
     episodes match forecast error (`0.188 / 0.402 m`) but inflate quiet-walker spurious motion `10×` (`45.8–91.6 mm`)
     and collapse `random_vs_hold` (`R² = −1.85 / −1.22`, slope `+0.008`) and `advance_vs_hold` (`R² = −4.26 / −3.83`).
   - **Visual-vector ablation (`p117b_novec`, `use_vectors=False`):** reveals a clean division of labour at robot scale
-    with `3.3 cm` range lifting—`128-D` DINOv2 slot vectors consistently improve **episode forecasting** (`0.192–0.200`
-    vs `0.213 m`; `transfer` `0.212–0.218` vs `0.242 m`), while omitting visual appearance from the interaction head
-    improves **cross-scene counterfactual generalisation** (`retreat` `R² = +0.572 / +0.551`, `transfer_retreat`
-    `+0.551 / +0.540`, `random` `+0.183 / +0.106` CI `> 0`, `advance` `+0.056 / +0.030`).
-  - **Honest caveats:** `advance_vs_hold` reacts on only ~10% of moments (positive on reacting walkers `R² = +0.17–0.20`,
-    slightly negative on `all_pairs` for `s0`/`s1` `−0.12`, positive for `novec` `+0.056`); closed-loop Go2 Genesis
-    mission planning with the lifted camera-slot model remains future work / next milestone.
+    with `3.3 cm` range lifting—`128-D` DINOv2 slot vectors consistently improve **episode forecasting** across moving
+    subsets (`0.192–0.200` vs `0.213 m`; `transfer` `0.212–0.218` vs `0.241 m`), while omitting visual appearance from
+    the interaction head improves **cross-scene counterfactual generalisation** (`retreat` `R² = +0.572 / +0.551`,
+    `transfer_retreat` `+0.551 / +0.540`, `random` `+0.183 / +0.106` CI `> 0`, `advance` `+0.056 / +0.030`).
+  - **Hybrid architectural decoupling (`P118` Part 1, `interaction_geom_only=True`, two seeds on the fixed held-out
+    `test` split reused for follow-up):** keeping `128-D` visual slot latents in `OwnHistoryPredictor` while routing an
+    appearance-invariant `64-D` geometry-only temporal encoder into the interaction head achieves both simultaneously:
+    forecasting `0.072 / 0.192–0.202 / 0.402–0.412 m` (`transfer` `0.218–0.228 / 0.451–0.464 m`) and counterfactual
+    `retreat_vs_hold` `R² = +0.568 / +0.588` (`1.6 s`), `+0.530 / +0.537` (`3.2 s`), unseen `transfer` `+0.514–0.520`
+    (`+20` points over visual interaction), `random_vs_hold` `+0.171 / +0.181` (CIs wholly `> 0`), and positive
+    `advance_vs_hold` (`+0.029–0.056`).
+  - **External Go2 planning validation without weight updates (`P118` Part 2, `SO(2)` bearing-aligned inference,
+    geometry-only `p117b_novec` / `s1`):**
+    - On the `2,237`-moment Go2 Decision Bank (`6.4 s` horizon, frozen rule, zero wall-map neural inputs), both seeds
+      improve directionally over `ring_velocity` (`48.04 s` regret, `14.3%` contact, `312` misses), with seed 1
+      statistically significant (`40.88 s`, `−6.91 s [−10.45, −3.36]`, `11.3%` contact, `246` misses, AUC `0.829` vs
+      `0.826`, beating `ring_velocity` on `8/8` sources). Candidate-averaged reaction ablation (`lifted` vs identical-weight
+      `lifted_mean`) hurts both seeds with mission-clustered 95% CIs wholly away from zero: **`−3.80 s [−6.06, −1.38]`**
+      (`−2.15 pp`) on seed 0 and **`−5.87 s [−8.58, −3.28]`** (`−2.32 pp`) on seed 1.
+    - Across `28` closed-loop kinematic mission arms (`1,960` missions), both seeds cut total walker contacts over `280`
+      missions (`17 → 13–14`) while trading `+7–13` extra timeouts (`24 → 31–37`, mirroring in-domain wall-map `M5`'s
+      `40.75` timeouts). On `rude4`, enabling reactions monotonically increases round trips on both seeds (`s0`:
+      `13 → 14 → 16`; `s1`: `11 → 14 → 20`, with `lifted_s1` achieving `20/40` RT and `2` walker contacts vs
+      `ring_velocity` `18; 7; 15` and `M5` `16.75; 0.5; 22.75`), while showing honest seed- and environment-dependence
+      across `polite12` / `reactive12` / `rude12`.
+  - **Honest caveats & next steps:** on stationary `waiting` walkers `hold` matches or slightly edges seed 1 at
+    `0.4/1.6 s`; `advance_vs_hold` reacts on only ~10% of moments; single-environment Go2 range-noise sweep (`P119`),
+    foundation/IDM baselines (`M5`), and aligned online full-physics Genesis evaluation (`P120`) are queued next.
 
 ## 4. What must be shown before the paper can be written
 
@@ -216,13 +240,59 @@ In order. Each is set out in PLAN with its bars before it runs.
   as VideoSAUR's and C-JEPA's do. So the gap table's column C sets us apart only on the top-down toy, where the slots
   are learned from motion in pixels. In first person, the claim's novelty rests on D (the response) and on the
   egocentric world model's findings.
-- **First-person and Go2 response now shown via ego-stabilised lifting (`P116`, `P117b`), with clear scope to state:**
-  the paper must state explicitly that training uses simulator counterfactual branches (zero privileged inputs at
-  deployment—on Go2, deterministic kinematic walker replay supplies the training branch contrast) and that ego-motion is
-  factorised via known camera intrinsics, range/depth, and odometry rather than learned end-to-end in pixels; it must
-  report seed-1's −2.7 pp toy clean-success trade-off and Go2 `advance_vs_hold` sparsity (`~10%` reacting) transparently,
-  and note that closed-loop planning is demonstrated on the top-down (`P86`) and first-person (`P116`) toys while Go2
-  (`P117b`) is demonstrated offline on real Genesis camera video + counterfactual contrasts.
+- **First-person and Go2 response now shown via ego-stabilised lifting (`P116`, `P117b`, `P118`), with clear scope to state:**
+  the paper must state explicitly that training uses simulator counterfactual branches (no privileged obstacle states or
+  behaviour labels at deployment—on Go2, deterministic kinematic walker replay supplies the training branch contrast)
+  and that ego-motion is factorised via known camera intrinsics, range/depth, and odometry rather than learned
+  end-to-end in pixels; it must report seed-1's −2.7 pp toy clean-success trade-off, Go2 `advance_vs_hold` sparsity
+  (`~10%` reacting), and the environment-/seed-dependent closed-loop Go2 trade-offs transparently.
+
+### 5.1 Critical review checklist & framing guardrails (logged 29 November)
+
+Distilled from a critical external review (verified against our raw numbers and the 2026 literature) so these points
+stay front of mind during remaining experiments and drafting:
+
+1. **Paper structure — consolidate into three cohesive contributions + external validation:**
+   - **Contribution I (Diagnosis):** Systematic empirical taxonomy of five failure mechanisms across the world-model
+     pipeline (small-object erasure, track discontinuity, ego-motion swamping, observational policy confounding,
+     multi-step rollout hedging) — framed as demonstrated in our evaluated architectures/environments rather than
+     universal laws of every JEPA.
+   - **Contribution II (Method):** Geometrically grounded, object-centric world model separating passive and interactive
+     dynamics, trained with matched counterfactual branches, and **selectively routing visual appearance** (visual
+     latents into passive/corridor dynamics; appearance-invariant geometry into the interaction head when metric range
+     is accurate).
+   - **Contribution III (Evaluation & attribution protocol):** Counterfactual response metrics plus the
+     **candidate-averaged reaction ablation (`P89c`)** — an identical-weight controlled intervention isolating whether
+     candidate-dependent reaction predictions drive planning utility.
+   - **External validation (not an overclaimed standalone discovery):** transfer without weight updates from simulated
+     front-camera Go2 Genesis slots to 360° bearing-aligned Go2 planning (`2,237`-moment Decision Bank + closed-loop
+     kinematic suites + typical workstation `400 ms` cadence), honestly distinguishing simulated Genesis observations,
+     kinematic closed-loop suites, and physical Go2 deployment (not yet run).
+2. **Terminology & rigour guardrails (enforce strictly in prose and tables):**
+   - **Simulated vs physical:** always write *"simulated onboard Go2 observations (Genesis)"*, never *"real Go2 video"*.
+   - **Test-split custody:** the `150`-unit Go2 `test` split was untouched for `P117b`, then **reused as a fixed held-out
+     split** for the `P118` hybrid follow-up motivated by `P117b`'s `novec` comparison — disclose this reuse explicitly.
+   - **JEPA terminology clarity:** `LiftedWorldModel` (`P116`–`P118`) uses L1 trajectory + slot-vector prediction on
+     frozen DINOv2/VideoSAUR slots (not SIGReg/pure-latent JEPA). State clearly that the paper diagnoses why standard
+     global/patch/slot JEPAs fail and derives a geometrically lifted object-centric world model to resolve those
+     bottlenecks.
+   - **Causal wording:** replace *"unconfounded causal proof"* with *"controlled intervention on candidate-dependent
+     reaction predictions"* (candidate-averaging `dp_react` also shrinks variance/magnitude, bracketed alongside `off`).
+   - **Subset accuracy:** moving subsets (`all`, `polite`, `rude`, `reactive`, `transfer`) beat both `hold` and
+     `lifted_cv_clamped` on both seeds; on stationary `waiting` walkers, `hold` (`0.096 / 0.112 / 0.124 m`) matches or
+     slightly edges seed 1 (`p117b_s1` `0.100 / 0.134 / 0.137 m`, `p118_s1` `0.099 / 0.115 / 0.120 m`).
+   - **Priority & transfer wording:** avoid absolute *"first in the field"* claims given `Social-WM` (Sept 2026) and
+     `FactorWorld` (Nov 2026); use *"transfer without weight updates using bearing-aligned inference"*, *"meets the
+     400 ms cadence under typical workstation GPU conditions"*, *"directionally improves both seeds; statistically
+     significant on seed 1"* (vs `ring_velocity` on Decision Bank), and *"environment- and seed-dependent contact
+     reductions"* (closed-loop).
+   - **Reference framing:** present `M5` (P22 ring + wall-map neural model) explicitly as our in-domain learned
+     interactive predictor reference alongside `dice:8` and `true`.
+3. **High-leverage mechanistic follow-up experiment to consider next:**
+   - **Single-environment Go2 range-noise sweep (strengthening Contribution II):** currently the visual-vector reversal
+     (helping interaction on the ~11%-depth-noise toy, hurting cross-scene transfer on `3.3 cm`-range Go2) is observed
+     across *two different environments*. Adding controlled synthetic range noise (`0 → 5% → 10% → 15%`) inside Go2
+     alone would directly test whether geometric accuracy causes the crossover within a single environment.
 
 ## 6. Working titles
 
@@ -276,3 +346,8 @@ In order. Each is set out in PLAN with its bars before it runs.
 - Guess What Moves: https://arxiv.org/abs/2205.07844
 - DINO-WM: https://arxiv.org/abs/2411.04983
 - Navigation World Models: https://arxiv.org/abs/2412.03572
+- Social-WM, Safety-Aware Latent World Models for Robot Social Navigation (Sept 2026): https://arxiv.org/abs/2609.40177
+- FactorWorld, Disentangling Visual Dynamics for World Model Planning (Nov 2026): https://arxiv.org/abs/2611.32228
+- Look Back, Reinforcement Learning with Counterfactual World Models (Nov 2026): https://arxiv.org/abs/2611.29259
+- SICNav-Diffusion, Safe and Interactive Crowd Navigation with Diffusion Trajectory Predictions (IEEE RA-L 2025): https://arxiv.org/abs/2503.08858
+- TrafficBots, World Models for Autonomous Driving Simulation and Motion Prediction (ICRA 2023): https://arxiv.org/abs/2303.04116

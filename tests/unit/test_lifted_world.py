@@ -113,3 +113,31 @@ def test_valid_mask_and_position_only_branches():
     total = terms['world']+bl
     assert math.isfinite(float(total))
     total.backward()
+
+
+def test_interaction_geom_only_is_appearance_invariant():
+    torch.manual_seed(5)
+    cfg = LiftedWorldConfig(slot_dim=16, use_vectors=True, interaction_geom_only=True, geom_latent=24, geom_depth=2,
+                            geom_mlp=48, slots=4, history=4, latent=32, depth=2, heads=2, head_dim=16, mlp=64,
+                            scale_px=4., step_px=.15, reach_px=1.2, cutoff_near=1.6, cutoff_far=2.2)
+    model = LiftedWorldModel(cfg).eval()
+    torch.nn.init.normal_(model.interaction[-1].weight, std=.1)
+    torch.nn.init.normal_(model.state_out.weight, std=.05)
+    g = torch.Generator().manual_seed(11)
+    v1 = torch.randn(2, 4, 4, 16, generator=g)
+    v2 = torch.randn(2, 4, 4, 16, generator=g)*3.                  # completely different visual appearance
+    p = torch.randn(2, 4, 4, 2, generator=g)*.6
+    rp_a = torch.zeros(2, 5, 2)
+    rp_b = torch.zeros(2, 5, 2)
+    rp_b[:, 4:, 0] = -.3                                           # retreat contrast
+    with torch.no_grad():
+        _, p1a, o1a = model.predict(v1, p, rp_a[:, :4], rp_a[:, 1:5], return_own=True)
+        _, p1b, o1b = model.predict(v1, p, rp_b[:, :4], rp_b[:, 1:5], return_own=True)
+        _, p2a, o2a = model.predict(v2, p, rp_a[:, :4], rp_a[:, 1:5], return_own=True)
+        _, p2b, o2b = model.predict(v2, p, rp_b[:, :4], rp_b[:, 1:5], return_own=True)
+    # Passive prediction uses visual vectors (differs between v1 and v2),
+    # while interaction reaction (next - own) is IDENTICALLY invariant to visual appearance!
+    assert not torch.allclose(o1a, o2a, atol=1e-4)
+    assert torch.allclose(p1a-o1a, p2a-o2a, atol=1e-6)
+    assert torch.allclose(p1b-o1b, p2b-o2b, atol=1e-6)
+    assert not torch.allclose(p1a-o1a, p1b-o1b, atol=1e-5)

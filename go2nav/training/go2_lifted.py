@@ -338,6 +338,7 @@ def main():
     t.add_argument('--branch-batch', type=int, default=DEFAULTS['branch_batch'])
     t.add_argument('--branch-weight', type=float, default=DEFAULTS['branch_weight'])
     t.add_argument('--no-vectors', action='store_true')
+    t.add_argument('--interaction-geom-only', action='store_true')
     t.add_argument('--passive-weight', type=float, default=DEFAULTS['model']['passive_weight'])
     t.add_argument('--lr', type=float, default=DEFAULTS['lr'])
     a = p.parse_args()
@@ -350,6 +351,7 @@ def main():
     cfg['branch_weight'] = a.branch_weight
     cfg['lr'] = a.lr
     cfg['model']['use_vectors'] = not a.no_vectors
+    cfg['model']['interaction_geom_only'] = bool(a.interaction_geom_only)
     cfg['model']['passive_weight'] = a.passive_weight
     train(a.cache_dir, a.out, cfg)
 
