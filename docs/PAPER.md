@@ -195,10 +195,10 @@ The rung labels are defined in docs/dynamic/PLAN.md; each is explained here in p
     geometry-only `p117b_novec` / `s1`):**
     - On the `2,237`-moment Go2 Decision Bank (`6.4 s` horizon, frozen rule, zero wall-map neural inputs), both seeds
       improve directionally over `ring_velocity` (`48.04 s` regret, `14.3%` contact, `312` misses), with seed 1
-      statistically significant (`40.88 s`, `−6.91 s [−10.45, −3.36]`, `11.3%` contact, `246` misses, AUC `0.829` vs
+      statistically significant (`40.88 s`, `−7.47 s [−11.15, −3.97]` paired excluding wall-clipped moments, `11.3%` contact, `246` misses, AUC `0.829` vs
       `0.826`, beating `ring_velocity` on `8/8` sources). Candidate-averaged reaction ablation (`lifted` vs identical-weight
-      `lifted_mean`) hurts both seeds with mission-clustered 95% CIs wholly away from zero: **`−3.80 s [−6.06, −1.38]`**
-      (`−2.15 pp`) on seed 0 and **`−5.87 s [−8.58, −3.28]`** (`−2.32 pp`) on seed 1.
+      `lifted_mean`) hurts both seeds with mission-clustered 95% CIs wholly away from zero: **`−3.76 s [−6.19, −1.36]`**
+      (`−2.15 pp`) on seed 0 and **`−5.61 s [−8.28, −3.05]`** (`−2.32 pp`) on seed 1.
     - Across `28` closed-loop kinematic mission arms (`1,960` missions), both seeds cut total walker contacts over `280`
       missions (`17 → 13–14`) while trading `+7–13` extra timeouts (`24 → 31–37`, mirroring in-domain wall-map `M5`'s
       `40.75` timeouts). On `rude4`, enabling reactions monotonically increases round trips on both seeds (`s0`:

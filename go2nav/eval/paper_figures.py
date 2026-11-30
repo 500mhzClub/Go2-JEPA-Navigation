@@ -199,9 +199,13 @@ def fig2_counterfactual_recovery(out_dir: Path):
                     hatch=hch, alpha=alp, edgecolor='#1e293b' if hch else 'none', lw=0.5, zorder=3)
         for j in range(1, len(specs)):
             if vals[j] > clip_lo:
+                raw_lo = vals[j] - arr[j][1]
                 lo_e = min(arr[j][1], max(0.0, vals[j] - clip_lo))
                 axes[1].errorbar(x[j] + off, vals[j], yerr=[[lo_e], [arr[j][2]]],
                                  fmt='none', ecolor='black', capsize=2.0, lw=0.85, zorder=4)
+                if raw_lo < clip_lo:
+                    axes[1].plot(x[j] + off, clip_lo + 0.008, marker='v', markersize=4.0,
+                                 color='black', zorder=5)
     # Annotate clipped obs-only values cleanly vertically inside each bar
     for off, val in ((-1.5 * wb, rt_rnd[0][0]), (-0.5 * wb, rc_rnd[0][0]), (+0.5 * wb, rt_adv[0][0]), (+1.5 * wb, rc_adv[0][0])):
         axes[1].text(x[0] + off, clip_lo + 0.04, f'{val:.1f}', ha='center', va='bottom', rotation=90, fontsize=6.6,
@@ -288,8 +292,8 @@ def fig3_p119_sensing_crossover(out_dir: Path, split: str = 'test'):
 
 
 def fig4_residual_reuse(out_dir: Path, split: str = 'test'):
-    """Panel (a): exact RR MSE break-even ratio vs 0.50 threshold (annotated with residual correlation).
-    Panel (b): 3.2 s RMSE (matching the MSE criterion) across true |tau| and deployable predicted |tau_hat| bins."""
+    """Panel (a): exact RR MSE break-even ratio vs 0.50 threshold on deployable predicted-|tau_hat| bins (primary).
+    Panel (b): 3.2 s RMSE (matching the MSE criterion) across deployable predicted-|tau_hat| and oracle true-|tau| bins."""
     p = Path(f'outputs/go2_lifted/p122_residual_reuse_{split}.json')
     if not p.exists():
         return
@@ -300,12 +304,13 @@ def fig4_residual_reuse(out_dir: Path, split: str = 'test'):
 
     fig, axes = plt.subplots(1, 2, figsize=(12.4, 3.9))
     by_s = d['by_strength']
+    by_p = d['by_pred_strength']
 
-    # Panel (a): ONLY the RR MSE break-even ratio against its exact 0.50 threshold (+ residual corr annotations)
-    br_v = [by_s[b]['rr_breakeven_ratio']['value'] for b in bins]
-    br_lo = [max(0.0, by_s[b]['rr_breakeven_ratio']['value'] - by_s[b]['rr_breakeven_ratio']['low']) for b in bins]
-    br_hi = [max(0.0, by_s[b]['rr_breakeven_ratio']['high'] - by_s[b]['rr_breakeven_ratio']['value']) for b in bins]
-    rc_v = [by_s[b]['res_corr']['value'] for b in bins]
+    # Panel (a): Primary deployable predicted-|tau_hat| bins — RR MSE break-even ratio vs 0.50 (+ residual corr)
+    br_v = [by_p[b]['rr_breakeven_ratio']['value'] for b in bins]
+    br_lo = [max(0.0, by_p[b]['rr_breakeven_ratio']['value'] - by_p[b]['rr_breakeven_ratio']['low']) for b in bins]
+    br_hi = [max(0.0, by_p[b]['rr_breakeven_ratio']['high'] - by_p[b]['rr_breakeven_ratio']['value']) for b in bins]
+    rc_v = [by_p[b]['res_corr']['value'] for b in bins]
     cols_a = [C['teal'] if v > 0.5 else C['red'] for v in br_v]
 
     axes[0].bar(x, br_v, 0.52, yerr=[br_lo, br_hi], capsize=4, color=cols_a, zorder=3)
@@ -313,9 +318,9 @@ def fig4_residual_reuse(out_dir: Path, split: str = 'test'):
     for i, (bv, hi, r) in enumerate(zip(br_v, br_hi, rc_v)):
         axes[0].text(i, bv + hi + 0.04, f'r = {r:+.2f}', ha='center', va='bottom', fontsize=8.1, color='#1e293b')
     axes[0].set_xticks(x); axes[0].set_xticklabels(blabs, fontsize=8.4)
-    axes[0].set_ylim(0, 1.48); axes[0].set_yticks([0.0, 0.25, 0.5, 0.75, 1.0, 1.25])
+    axes[0].set_ylim(0, 1.38); axes[0].set_yticks([0.0, 0.25, 0.5, 0.75, 1.0, 1.25])
     axes[0].set_ylabel('RR MSE break-even ratio  E[e(a′)·e(a)] / E[‖e(a)‖²]')
-    axes[0].set_title('(a) Action-independence test of residuals (3.2 s)', pad=8)
+    axes[0].set_title('(a) Residual ratio by predicted coupling |τ̂| (3.2 s)', pad=8)
     axes[0].legend(frameon=False, loc='upper right', fontsize=8.3)
     _style_grid(axes[0])
 
