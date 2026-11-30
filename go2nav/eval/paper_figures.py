@@ -121,82 +121,97 @@ def fig1_foundation_probes(out_dir: Path):
 
 
 def fig2_counterfactual_recovery(out_dir: Path):
-    """Unified centred R^2 across test and untouched confirm (zero hard-coded metrics)."""
+    """Unified centred R^2 across test and untouched confirm, including fitted Social Force baselines."""
     ctrl_p = Path('outputs/go2_lifted/p119_controls.json')
     if not ctrl_p.exists():
         return
     ctrl = json.loads(ctrl_p.read_text())
+    sf_p = Path('outputs/go2_lifted/social_force_branch_eval.json')
+    sf_data = json.loads(sf_p.read_text()) if sf_p.exists() else {}
 
     specs = [
-        ('Obs-only\n(no branches)', ['nobranches']),
-        ('Full-vis\n(visual both)', ['full_s0', 'full_s1']),
-        ('Hybrid\n(selective)', ['hybrid_s0', 'hybrid_s1']),
-        ('Geom-only\n(no vectors)', ['novec_s0', 'novec_s1']),
+        ('Obs-only\n(no branch)', 'ctrl', ['nobranches']),
+        ('SF\n(MSE-fit)', 'sf', ['social_force_mse']),
+        ('SF\n(R²-fit)', 'sf', ['social_force_r2']),
+        ('Full-vis\n(vis. both)', 'ctrl', ['full_s0', 'full_s1']),
+        ('Hybrid\n(selective)', 'ctrl', ['hybrid_s0', 'hybrid_s1']),
+        ('Geom-only\n(no vecs)', 'ctrl', ['novec_s0', 'novec_s1']),
     ]
 
-    def _get(split, keys, metric):
+    def _get(split, kind, keys, metric):
         vals, los, his = [], [], []
-        src = ctrl[split]['matched']['n00']
-        for k in keys:
-            node = src.get(k, {}).get(metric)
-            if node:
-                vals.append(node['value']); los.append(node['low']); his.append(node['high'])
+        if kind == 'sf':
+            for k in keys:
+                node = sf_data.get(k, {}).get(split, {}).get(metric)
+                if node:
+                    vals.append(node['value']); los.append(node['low']); his.append(node['high'])
+        else:
+            src = ctrl[split]['matched']['n00']
+            for k in keys:
+                node = src.get(k, {}).get(metric)
+                if node:
+                    vals.append(node['value']); los.append(node['low']); his.append(node['high'])
         if not vals:
             return np.nan, 0.0, 0.0
         m = float(np.mean(vals))
         return m, max(0.0, m - float(np.mean(los))), max(0.0, float(np.mean(his)) - m)
 
-    fig, axes = plt.subplots(1, 2, figsize=(12.6, 3.9), gridspec_kw={'width_ratios': [1.05, 1.25]})
+    fig, axes = plt.subplots(1, 2, figsize=(13.2, 4.0), gridspec_kw={'width_ratios': [1.05, 1.25]})
     labels = [s[0] for s in specs]
     x = np.arange(len(labels), dtype=float)
 
-    r_t = [_get('test', s[1], 'ret16') for s in specs]
-    tr_t = [_get('test', s[1], 'tr_ret16') for s in specs]
-    r_c = [_get('confirm', s[1], 'ret16') for s in specs]
+    r_t = [_get('test', s[1], s[2], 'ret16') for s in specs]
+    tr_t = [_get('test', s[1], s[2], 'tr_ret16') for s in specs]
+    r_c = [_get('confirm', s[1], s[2], 'ret16') for s in specs]
     w = 0.25
 
     axes[0].axhline(0, color='black', lw=0.85, zorder=2)
     axes[0].bar(x - w, [v[0] for v in r_t], w, yerr=[[v[1] for v in r_t], [v[2] for v in r_t]],
-                capsize=3, label='Test: retreat vs. hold', color=C['blue'], zorder=3)
+                capsize=2.5, label='Test: retreat vs. hold', color=C['blue'], zorder=3)
     axes[0].bar(x, [v[0] for v in tr_t], w, yerr=[[v[1] for v in tr_t], [v[2] for v in tr_t]],
-                capsize=3, label='Test: unseen transfer', color=C['teal'], zorder=3)
+                capsize=2.5, label='Test: unseen transfer', color=C['teal'], zorder=3)
     axes[0].bar(x + w, [v[0] for v in r_c], w, yerr=[[v[1] for v in r_c], [v[2] for v in r_c]],
-                capsize=3, label='Confirm (197 units)', color=C['orange'], zorder=3)
-    axes[0].set_xticks(x); axes[0].set_xticklabels(labels, fontsize=8.3)
+                capsize=2.5, label='Confirm (197 units)', color=C['orange'], zorder=3)
+    axes[0].set_xticks(x); axes[0].set_xticklabels(labels, fontsize=7.9)
     axes[0].set_ylabel('Centred counterfactual R² (1.6 s)')
     axes[0].set_title('(a) Retreat counterfactual recovery (Go2)', pad=8)
-    axes[0].set_ylim(-0.05, 0.88)
-    axes[0].legend(frameon=False, loc='upper left', fontsize=8.2)
+    axes[0].set_ylim(-0.08, 0.88)
+    axes[0].legend(frameon=False, loc='upper left', fontsize=8.0)
     _style_grid(axes[0])
 
-    # Panel (b): OOD action contrasts across BOTH test and confirm!
-    rt_rnd = [_get('test', s[1], 'rnd16') for s in specs]
-    rc_rnd = [_get('confirm', s[1], 'rnd16') for s in specs]
-    rt_adv = [_get('test', s[1], 'adv16') for s in specs]
-    rc_adv = [_get('confirm', s[1], 'adv16') for s in specs]
+    # Panel (b): OOD action contrasts across test & confirm — distinct purple/red palette with hatch for confirm!
+    rt_rnd = [_get('test', s[1], s[2], 'rnd16') for s in specs]
+    rc_rnd = [_get('confirm', s[1], s[2], 'rnd16') for s in specs]
+    rt_adv = [_get('test', s[1], s[2], 'adv16') for s in specs]
+    rc_adv = [_get('confirm', s[1], s[2], 'adv16') for s in specs]
     wb = 0.19
+    clip_lo = -0.95
     axes[1].axhline(0, color='black', lw=0.85, zorder=2)
     series = [
-        (-1.5 * wb, rt_rnd, C['purple'], 'random (test)'),
-        (-0.5 * wb, rc_rnd, C['blue'], 'random (confirm)'),
-        (+0.5 * wb, rt_adv, C['red'], 'advance (test)'),
-        (+1.5 * wb, rc_adv, C['orange'], 'advance (confirm)'),
+        (-1.5 * wb, rt_rnd, C['purple'], None, 1.0, 'random (test)'),
+        (-0.5 * wb, rc_rnd, '#c084fc', '///', 0.95, 'random (confirm)'),
+        (+0.5 * wb, rt_adv, C['red'], None, 1.0, 'advance (test)'),
+        (+1.5 * wb, rc_adv, '#fca5a5', '///', 0.95, 'advance (confirm)'),
     ]
-    for off, arr, col, lab in series:
+    for off, arr, col, hch, alp, lab in series:
         vals = [v[0] for v in arr]
-        axes[1].bar(x + off, np.clip(vals, -0.60, None), wb, label=lab, color=col, zorder=3)
+        axes[1].bar(x + off, np.clip(vals, clip_lo, None), wb, label=lab, color=col,
+                    hatch=hch, alpha=alp, edgecolor='#1e293b' if hch else 'none', lw=0.5, zorder=3)
         for j in range(1, len(specs)):
-            axes[1].errorbar(x[j] + off, vals[j], yerr=[[arr[j][1]], [arr[j][2]]],
-                             fmt='none', ecolor='black', capsize=2.5, lw=0.9, zorder=4)
-    # Annotate clipped obs-only values
+            if vals[j] > clip_lo:
+                lo_e = min(arr[j][1], max(0.0, vals[j] - clip_lo))
+                axes[1].errorbar(x[j] + off, vals[j], yerr=[[lo_e], [arr[j][2]]],
+                                 fmt='none', ecolor='black', capsize=2.0, lw=0.85, zorder=4)
+    # Annotate clipped obs-only values cleanly vertically inside each bar
     for off, val in ((-1.5 * wb, rt_rnd[0][0]), (-0.5 * wb, rc_rnd[0][0]), (+0.5 * wb, rt_adv[0][0]), (+1.5 * wb, rc_adv[0][0])):
-        axes[1].text(x[0] + off, -0.57, f'{val:.1f}', ha='center', va='bottom', fontsize=6.7, color='white', fontweight='bold', zorder=4)
+        axes[1].text(x[0] + off, clip_lo + 0.04, f'{val:.1f}', ha='center', va='bottom', rotation=90, fontsize=6.6,
+                     color='white' if off in (-1.5 * wb, 0.5 * wb) else '#1e293b', fontweight='bold', zorder=4)
 
-    axes[1].set_xticks(x); axes[1].set_xticklabels(labels, fontsize=8.3)
-    axes[1].set_ylim(-0.63, 0.42)
-    axes[1].set_ylabel('Centred counterfactual R² (clipped at −0.6)')
+    axes[1].set_xticks(x); axes[1].set_xticklabels(labels, fontsize=7.9)
+    axes[1].set_ylim(clip_lo - 0.05, 0.44)
+    axes[1].set_ylabel('Centred counterfactual R² (clipped at −0.95)')
     axes[1].set_title('(b) Out-of-distribution action contrasts (test & confirm)', pad=8)
-    axes[1].legend(frameon=False, loc='lower right', ncol=2, fontsize=8.0)
+    axes[1].legend(frameon=False, loc='lower right', ncol=2, fontsize=7.9)
     _style_grid(axes[1])
 
     fig.tight_layout()
@@ -406,7 +421,7 @@ def fig5_planning_attribution(out_dir: Path):
         # Paired identical-weight attribution (per-cand. minus averaged)
         ('Geom s0\nper−avg', bank_dir / 'lifted_s0.json', bank_dir / 'lifted_s0_mean.json', C['orange']),
         ('Geom s1\nper−avg', bank_dir / 'lifted_s1.json', bank_dir / 'lifted_s1_mean.json', C['orange']),
-        ('GT-pos s1\nper−avg', bank_dir / 'lifted_gt_s1.json', bank_dir / 'lifted_gt_s1_mean.json', C['red']),
+        ('GT-pos s1\nper−avg', bank_dir / 'lifted_gt_s1.json', bank_dir / 'lifted_gt_s1_mean.json', C['orange']),
     ]
     labs, vals, los, his, cols = [], [], [], [], []
     for lab, pa, pb, col in comparisons:
