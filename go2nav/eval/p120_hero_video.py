@@ -69,7 +69,8 @@ def _rot2(a):
 
 
 def record_episode(trace_dir: Path, *, set_name: str, maze: int, episode_index: int, walkers: int, kind: str,
-                   model: str, horizon_s: float = 6.4, terminal: str = 'walkers', seed: int = 0):
+                   model: str, horizon_s: float = 6.4, terminal: str = 'walkers', seed: int = 0,
+                   demo_textures: bool = True):
     import torch
     torch.set_num_threads(int(os.environ.get('GENESIS_TORCH_THREADS', '4')))
     from go2nav.eval.mission import episode_spec
@@ -92,7 +93,7 @@ def record_episode(trace_dir: Path, *, set_name: str, maze: int, episode_index: 
 
     with tempfile.TemporaryDirectory(prefix='hero_rec_') as tmp:
         session = MissionSession(spec, Path(tmp), policy_checkpoint=CONTINUOUS_POLICY, dynamics=dynamics,
-                                 safety='continuous', range_sensor=True, noslip=True)
+                                 demo_textures=demo_textures, safety='continuous', range_sensor=True, noslip=True)
         session.settle(warm_renderer=True)
         mission = RoundTripMission(episode['beacon_xy_world'], episode['home_se2_world'][:2],
                                    arrival_radius_m=ARRIVAL_RADIUS_M, navigation_frames=FRAMES)
@@ -238,10 +239,13 @@ def record_episode(trace_dir: Path, *, set_name: str, maze: int, episode_index: 
     )
     info = dict(
         set=set_name, maze=maze, episode=episode_index, walkers=walkers, kind=kind, model=model,
+        demo_textures=bool(demo_textures),
         exit=exit_, round_trip=(exit_ == 'round_trip'), simulated_s=round(frame * FRAME_S, 1),
         minimum_clearance_m=round(float(min_clear), 3), frames=len(rec_pose),
         wall_s=round(time.time() - t_wall0, 1),
         walls=spec['geometry']['wall_boxes'],
+        appearance_arm=spec['appearance_arm'],
+        appearance_seed=spec['appearance_seed'],
         home=list(map(float, episode['home_se2_world'][:2])),
         goal=list(map(float, episode['beacon_xy_world'])),
         walker_colours=w_colours, walker_heights=w_heights,
@@ -355,7 +359,7 @@ def _draw_minimap(info, pose_xy, yaw, trail_xy, w_xy, lifted_xy, lifted_v, plan_
 
 def render_video(trace_dir: Path, out_mp4: Path, title_label: str = '', fps: int = 20):
     import genesis as gs
-    from go2nav.corpus.textures import cached_box_obj
+    from go2nav.sim import appearance, demo_appearance
     from go2nav.sim.scene import LEG_JOINTS, go2_urdf
 
     info = json.loads((trace_dir / 'info.json').read_text())
@@ -371,34 +375,34 @@ def render_video(trace_dir: Path, out_mp4: Path, title_label: str = '', fps: int
     plan_w = tr['plan_walkers']
     n_frames = len(poses)
 
-    xs = [w['centre_xyz'][0] for w in info['walls']]
-    ys = [w['centre_xyz'][1] for w in info['walls']]
-    x0, x1, y0, y1 = min(xs) - 0.8, max(xs) + 0.8, min(ys) - 0.8, max(ys) + 0.8
-
     gs.init(backend=gs.cpu, logging_level='warning')
-    light = gs.options.vis.DirectionalLight(dir=(-0.45, -0.35, -1.0), color=(1.0, 0.96, 0.90), intensity=3.2)
-    vis = gs.options.VisOptions(shadow=True, ambient_light=(0.45, 0.45, 0.48), background_color=(0.86, 0.90, 0.95),
+    light = gs.options.vis.DirectionalLight(dir=(-0.45, -0.35, -1.0), color=(1.0, 0.97, 0.92), intensity=3.8)
+    vis = gs.options.VisOptions(shadow=True, ambient_light=(0.38, 0.38, 0.40), background_color=(0.86, 0.90, 0.95),
                                 plane_reflection=False, lights=[light])
     scene = gs.Scene(show_viewer=False, vis_options=vis, renderer=gs.renderers.Rasterizer())
 
-    def textured(path):
-        return gs.surfaces.Default(diffuse_texture=gs.textures.ImageTexture(image_path=str(path), encoding='srgb'))
+    # Build the EXACT same visual floor and wall meshes seen live by the onboard camera during recording
+    use_demo = bool(info.get('demo_textures', True))
+    if use_demo:
+        meshes = demo_appearance.surfaces(info['walls'])
+    else:
+        meshes = appearance.surfaces(info['walls'], info.get('appearance_arm', 'distinctive'),
+                                     int(info.get('appearance_seed', 0)))
+    mesh_tmp = tempfile.TemporaryDirectory(prefix='hero_mesh_')
+    mesh_dir = Path(mesh_tmp.name)
+    for name, mesh in meshes:
+        loaded = appearance.through_ply(mesh, mesh_dir / f'{name}.ply')
+        scene.add_entity(gs.morphs.MeshSet(files=[loaded], fixed=True, collision=False, visualization=True,
+                                           decimate=False, convexify=False, align=False,
+                                           file_meshes_are_zup=True), name=name)
 
-    scene.add_entity(gs.morphs.Mesh(file=cached_box_obj((x1 - x0 + 4.0, y1 - y0 + 4.0, 0.04), tiles_per_m=0.6),
-                                    pos=((x0 + x1) / 2, (y0 + y1) / 2, -0.02), fixed=True, collision=False,
-                                    file_meshes_are_zup=True), surface=textured(FLOOR_TEXTURE))
-    for w in info['walls']:
-        scene.add_entity(gs.morphs.Mesh(file=cached_box_obj(tuple(w['size_xyz']), tiles_per_m=0.8),
-                                        pos=tuple(w['centre_xyz']), euler=(0, 0, math.degrees(w['yaw_rad'])),
-                                        fixed=True, collision=False, file_meshes_are_zup=True),
-                         surface=textured(WALL_TEXTURE))
-
-    # Home and Beacon markers
+    # Flat floor-only Home (blue) and Goal (orange) target pads — no vertical poles so nothing ever clips the robot
     for morph, surf in (
-        (gs.morphs.Cylinder(radius=0.035, height=0.75, pos=(*info['goal'], 0.375)), gs.surfaces.Default(color=(0.95, 0.95, 0.95))),
-        (gs.morphs.Sphere(radius=0.11, pos=(*info['goal'], 0.82)), gs.surfaces.Emission(color=(1.0, 0.55, 0.12))),
-        (gs.morphs.Cylinder(radius=0.32, height=0.012, pos=(*info['goal'], 0.006)), gs.surfaces.Default(color=(1.0, 0.6, 0.2))),
-        (gs.morphs.Cylinder(radius=0.34, height=0.012, pos=(*info['home'], 0.006)), gs.surfaces.Default(color=(0.3, 0.58, 1.0))),
+        (gs.morphs.Cylinder(radius=0.38, height=0.008, pos=(*info['goal'], 0.004)), gs.surfaces.Emission(color=(1.0, 0.55, 0.12))),
+        (gs.morphs.Cylinder(radius=0.26, height=0.010, pos=(*info['goal'], 0.005)), gs.surfaces.Default(color=(0.18, 0.14, 0.12))),
+        (gs.morphs.Cylinder(radius=0.12, height=0.012, pos=(*info['goal'], 0.006)), gs.surfaces.Emission(color=(1.0, 0.65, 0.22))),
+        (gs.morphs.Cylinder(radius=0.38, height=0.008, pos=(*info['home'], 0.004)), gs.surfaces.Emission(color=(0.28, 0.60, 1.0))),
+        (gs.morphs.Cylinder(radius=0.26, height=0.010, pos=(*info['home'], 0.005)), gs.surfaces.Default(color=(0.12, 0.16, 0.22))),
     ):
         morph.fixed, morph.collision = True, False
         scene.add_entity(morph, surface=surf)
@@ -492,21 +496,24 @@ def render_video(trace_dir: Path, out_mp4: Path, title_label: str = '', fps: int
         if (i + 1) % 100 == 0 or i + 1 == n_frames:
             print(f'  rendered {i + 1}/{n_frames} frames ({time.time() - t0:.1f}s)', flush=True)
 
-    # Hold final result card for 2.5 seconds
+    # Hold final result card for 2 seconds
     cd = ImageDraw.Draw(canvas)
-    cd.rectangle((220, 420, 1040, 620), fill=(12, 18, 28), outline=(74, 222, 128), width=3)
+    cd.rectangle((200, 420, 1060, 625), fill=(12, 18, 28), outline=(74, 222, 128), width=3)
     res_head = 'ROUND TRIP COMPLETE' if info['round_trip'] else f"EXIT: {info['exit'].upper()}"
-    cd.text((260, 455), res_head, fill=(74, 222, 128) if info['round_trip'] else (248, 113, 113), font=_font(True, 34))
-    cd.text((260, 515), f"Simulated time: {info['simulated_s']} s   |   Min clearance: {info['minimum_clearance_m']:.2f} m   |   Contacts: 0",
+    cd.text((240, 452), res_head, fill=(74, 222, 128) if info['round_trip'] else (248, 113, 113), font=_font(True, 34))
+    c_txt = 'Contacts: 0' if info['round_trip'] else f"Exit: {info['exit']}"
+    cd.text((240, 512), f"Simulated time: {info['simulated_s']} s   |   Min clearance: {info['minimum_clearance_m']:.2f} m   |   {c_txt}",
             fill=(235, 240, 248), font=_font(False, 22))
-    cd.text((260, 558), "Strictly onboard RGB + 2-D range + odometry (zero labels, zero wall-map neural inputs)",
-            fill=(160, 176, 196), font=_font(False, 18))
+    tex_note = ('Live textured scene (Bricks097 walls + WoodFloor043 parquet; unseen in training)'
+                if use_demo else 'Benchmark appearance (12.5-cm distinctive cells; matched live & 3rd-person)')
+    cd.text((240, 558), tex_note, fill=(160, 176, 196), font=_font(False, 17))
     end_bytes = canvas.tobytes()
     for _ in range(fps * 2):
         proc.stdin.write(end_bytes)
 
     proc.stdin.close()
     proc.wait()
+    mesh_tmp.cleanup()
     print(f'Wrote {out_mp4} ({out_mp4.stat().st_size / 1e6:.1f} MB)', flush=True)
 
 
@@ -525,6 +532,7 @@ def main():
         s.add_argument('--model', required=True)
         s.add_argument('--title', default='')
         s.add_argument('--fps', type=int, default=20)
+        s.add_argument('--no-demo-textures', action='store_true')
     r = sub.add_parser('render')
     r.add_argument('--trace-dir', required=True, type=Path)
     r.add_argument('--out', required=True, type=Path)
@@ -534,15 +542,19 @@ def main():
     a = p.parse_args()
     if a.cmd == 'record':
         record_episode(a.trace_dir, set_name=a.set, maze=a.maze, episode_index=a.episode,
-                       walkers=a.walkers, kind=a.kind, model=a.model)
+                       walkers=a.walkers, kind=a.kind, model=a.model,
+                       demo_textures=not a.no_demo_textures)
     elif a.cmd == 'render':
         render_video(a.trace_dir, a.out, title_label=a.title, fps=a.fps)
     else:
         tdir = a.trace_dir or a.out.with_suffix('') / 'trace'
-        subprocess.run([sys.executable, '-m', 'go2nav.eval.p120_hero_video', 'record',
-                        '--trace-dir', str(tdir), '--set', a.set, '--maze', str(a.maze),
-                        '--episode', str(a.episode), '--walkers', str(a.walkers),
-                        '--kind', a.kind, '--model', a.model], check=True)
+        rec_cmd = [sys.executable, '-m', 'go2nav.eval.p120_hero_video', 'record',
+                   '--trace-dir', str(tdir), '--set', a.set, '--maze', str(a.maze),
+                   '--episode', str(a.episode), '--walkers', str(a.walkers),
+                   '--kind', a.kind, '--model', a.model]
+        if a.no_demo_textures:
+            rec_cmd.append('--no-demo-textures')
+        subprocess.run(rec_cmd, check=True)
         subprocess.run([sys.executable, '-m', 'go2nav.eval.p120_hero_video', 'render',
                         '--trace-dir', str(tdir), '--out', str(a.out),
                         '--title', a.title, '--fps', str(a.fps)], check=True)

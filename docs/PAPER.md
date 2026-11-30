@@ -232,7 +232,7 @@ The rung labels are defined in docs/dynamic/PLAN.md; each is explained here in p
     `0.19–0.47`) is architectural pooling/erasure rather than missing backbone signal. `DINOv2-S` matches `DINOv2-L`
     AUROC (`0.987`) while beating both `DINOv2-L` (`41.1%` vs `28.7%`) and `V-JEPA 2.1 ViT-L` (`23.9%`) on unsupervised
     k-means grouping at `60×` lower latency (`4.2 s` vs `251.0 s`).
-  - **Aligned online 500-Hz rigid-body Unitree Go2 Genesis closed-loop missions (`P120`, `2,200` missions, zero falls or
+  - **Aligned online 500-Hz rigid-body Unitree Go2 Genesis closed-loop missions (`P120`, `2,240` missions, zero falls or
     crashes, 50-Hz continuous PPO walking controller):**
     - Complete `280`-mission 4-suite range-ring matrix (`polite12`, `reactive12`, `rude12`, `rude4`): `ring_velocity`
       `234/280` RT (`22` cw, `24` to); in-domain wall-map `M5` `226/280` RT (`2` cw, `1` wall, `2` stop, `49` to);
@@ -240,11 +240,15 @@ The rung labels are defined in docs/dynamic/PLAN.md; each is explained here in p
       to — matching `M5` completions overall, beating `M5` on `polite12` `79` vs `75`, and beating `ring_velocity` on
       `reactive12` `76` vs `74` RT / `4` vs `6` cw); `lifted_s1_mean` `227/280` (`15` cw); `lifted_s1_off` `218/280`
       (`19` cw + `4` wall + `1` stop).
-    - End-to-end live-RGB `P118` hybrid (`lifted_visual`, `62.2–76.3 ms` full-suite mean plan latency): `reactive12`
-      `38/40` (`95.0%` RT, `1` cw, `1` wall vs `visual_mean` `37/40`); `rude12` `31/40` (`77.5%` RT, `6` cw, `2` to vs
-      `visual_mean` `30/40`, `1` cw, `9` to); `rude4` `2/20` (`8` cw, `10` to) vs `visual_mean` `4/20` (`2` cw, `14` to)
-      — transparently showing the effect of partial observability when non-yielding `rude` crowds look visually identical
-      to yielding walkers.
+    - End-to-end live-RGB `P118` hybrid (`lifted_visual`, `62.2–76.3 ms` full-suite mean plan latency): on benchmark
+      grey tiles, `reactive12` `38/40` (`95.0%` RT, `1` cw, `1` wall vs `visual_mean` `37/40`); `rude12` `31/40`
+      (`77.5%` RT, `6` cw, `2` to vs `visual_mean` `30/40`, `1` cw, `9` to); `rude4` `2/20` (`8` cw, `10` to) vs
+      `visual_mean` `4/20` (`2` cw, `14` to) — transparently showing the effect of partial observability when
+      non-yielding `rude` crowds look visually identical to yielding walkers. Under a zero-shot closed-loop visual
+      texture stress test (`--demo-textures`: strictly unseen red-brick `Bricks097` walls + `WoodFloor043` wood parquet
+      rendered live to the onboard camera, `reactive12`, `40` missions), `lifted_visual` completes `31/40` (`77.5%` RT,
+      `8` cw, `1` wall, `0` to, `43 ms` plan latency), exposing residual closed-loop sensitivity of unsupervised
+      VideoSAUR slot masks and visual passive latents to unseen wall textures.
   - **Honest caveats retained:** on stationary `waiting` walkers `hold` matches or slightly edges seed 1 at `0.4/1.6 s`;
     `advance_vs_hold` reacts on only ~10% of moments; physical Go2 hardware deployment remains future work.
 

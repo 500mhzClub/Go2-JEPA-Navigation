@@ -49,7 +49,7 @@ def _contact_exit(session, exc):
 
 def run_genesis_mission(set_name, maze, episode_index, *, walkers, kind, horizon_s, terminal, seed=0, frames=FRAMES,
                         model='ring_velocity', max_speed=None, cells=True, policy_path=CONTINUOUS_POLICY,
-                        arrival_radius_m=ARRIVAL_RADIUS_M, render_rgb=False):
+                        arrival_radius_m=ARRIVAL_RADIUS_M, render_rgb=False, demo_textures=False):
     """Run one full-physics 500-Hz Genesis Go2 round-trip mission under the P17 sampling planner."""
     import torch
     torch.set_num_threads(int(os.environ.get('GENESIS_TORCH_THREADS', '4')))
@@ -70,7 +70,7 @@ def run_genesis_mission(set_name, maze, episode_index, *, walkers, kind, horizon
     with tempfile.TemporaryDirectory(prefix=f'gen_m{maze}_e{episode_index}_') as tmp:
         render_rgb = render_rgb or str(model).startswith('lifted_visual')
         session = MissionSession(spec, Path(tmp), policy_checkpoint=Path(policy_path), dynamics=dynamics,
-                                 safety='continuous', range_sensor=True, noslip=True)
+                                 demo_textures=demo_textures, safety='continuous', range_sensor=True, noslip=True)
         session.settle(warm_renderer=render_rgb)
         mission = RoundTripMission(episode['beacon_xy_world'], episode['home_se2_world'][:2],
                                    arrival_radius_m=arrival_radius_m, navigation_frames=frames)
@@ -170,7 +170,7 @@ def run_genesis_mission(set_name, maze, episode_index, *, walkers, kind, horizon
         minimum_clearance_m=round(float(min_clear if np.isfinite(min_clear) else 0.), 3),
         waiting_s=round(waiting_frames*FRAME_S, 1), sealed_end_s=sealed_s, reachable_cells=reachable,
         plans=plans, plan_s=round(spent/max(plans, 1), 3), wall_s=round(time.time()-t_wall0, 1), chosen=chosen,
-        backend='genesis_500hz_continuous_ppo',
+        demo_textures=bool(demo_textures), backend='genesis_500hz_continuous_ppo',
     )
 
 
@@ -187,15 +187,15 @@ def _job(args):
 
 
 def run(out, *, set_name, mazes, episodes, walkers, kind, horizon_s, terminal, workers=4, seed=0,
-        model='ring_velocity', max_speed=None, cells=True):
+        model='ring_velocity', max_speed=None, cells=True, demo_textures=False):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     config = dict(set=set_name, mazes=list(mazes), episodes=list(episodes), walkers=list(walkers), kind=kind,
                   horizon_s=horizon_s, terminal=terminal, seed=seed, model=model, max_speed=max_speed, cells=cells,
-                  backend='genesis_500hz_continuous_ppo')
+                  demo_textures=bool(demo_textures), backend='genesis_500hz_continuous_ppo')
     (out/'config.json').write_text(json.dumps(config, indent=1)+'\n')
     kwargs = dict(kind=kind, horizon_s=horizon_s, terminal=terminal, seed=seed, model=model, max_speed=max_speed,
-                  cells=cells)
+                  cells=cells, demo_textures=demo_textures)
     jobs = [(str(out), (set_name, m, e, n), kwargs) for n in walkers for m in mazes for e in episodes]
     with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context('spawn'), max_tasks_per_child=1) as pool:
         rows = list(pool.map(_job, jobs))
@@ -221,6 +221,8 @@ def main():
     r.add_argument('--model', default='ring_velocity')
     r.add_argument('--max-speed', type=float)
     r.add_argument('--no-cells', action='store_true')
+    r.add_argument('--demo-textures', action='store_true',
+                   help='Render live Bricks097 walls + WoodFloor043 parquet inside Genesis for the onboard RGB camera.')
     s = sub.add_parser('summary')
     s.add_argument('folders', type=Path, nargs='+')
     a = p.parse_args()
@@ -231,7 +233,7 @@ def main():
         return
     report = run(a.out, set_name=a.set, mazes=a.mazes, episodes=a.episodes, walkers=a.walkers, kind=a.kind,
                  horizon_s=a.horizon, terminal=a.terminal, workers=a.workers, seed=a.seed, model=a.model,
-                 max_speed=a.max_speed, cells=not a.no_cells)
+                 max_speed=a.max_speed, cells=not a.no_cells, demo_textures=a.demo_textures)
     print(json.dumps(report['summary'], indent=1))
 
 
