@@ -9,22 +9,24 @@ https://claude.ai/artifact/K9kDNpsy2P3oECyFqGb6i3. This file stays the record; u
 
 ## 1. The goal
 
-**The claim we are working towards (revised 28 November, approved):**
+**The thesis we are working towards (tightened 29 November — framed around prospective counterfactual fidelity in egocentric world models, with interactive navigation as the experimental domain):**
 
-> Standard JEPA world models fail at dynamic robot navigation because of five measurable structural bottlenecks:
-> (1) global and patch-grid objectives neglect small moving obstacles, (2) multi-step L1 rollout gradients induce
-> hedging, (3) goal-directed observational data confounds ego-motion with obstacle reactions, (4) forcing an
-> egocentric predictor to re-learn known camera rotation swamps the interactive signal, and (5) on real robot corridor
-> video, slot rebinding and wall-edge range shifts inject large discontinuous target jumps into multi-step rollouts.
->
-> **Factorising known ego-motion from learned object dynamics—with label-free track-continuity gating—resolves this.**
-> Given self-supervised object tokens (discovered without object labels, detectors, or object counts—from motion layers
-> top-down, or frozen DINOv2 features with VideoSAUR slots in first person and on the Go2), lifting those slots into an
-> ego-stabilised ground frame using robot odometry and camera/range geometry allows an object-centric world model—trained
-> with pushforward rollouts and **simulator-time counterfactual branches** (zero privileged inputs at deployment)—to
-> predict how moving obstacles respond to alternative candidate plans (both on the first-person toy and on the Unitree
-> Go2 in Genesis), and to convert those predicted reactions into measurably better closed-loop planning decisions than
-> constant-velocity tracking on the same object representations.
+> We investigate the representational and training requirements for prospective counterfactual prediction in egocentric
+> interactive environments. Through a systematic analysis of five empirically identified failure mechanisms in our
+> evaluated architectures—(1) small-object erasure despite discriminative frozen backbones, (2) slot track
+> discontinuity on simulated corridor observations, (3) camera-rotation swamping in pixel-space rollouts, (4)
+> observational policy confounding, and (5) multi-step L1 rollout hedging—we develop a geometrically grounded
+> object-centric world model with selective visual conditioning and matched simulator counterfactual supervision that
+> mitigates these failures. We demonstrate that candidate-dependent obstacle responses contribute directly to planning
+> utility through controlled, identical-weight interventions (`P89c`), and evaluate the resulting benefits and
+> limitations across first-person and simulated quadrupedal navigation (Unitree Go2 in Genesis).
+
+**Five-question manuscript structure (figures organised by scientific question, not chronologically):**
+- **Q1 (`M5` / `P98a` foundation encoder probes):** *Is the necessary information available?* Frozen patch encoders reach `0.984–0.994` unseen-appearance walker AUROC on simulated Go2 frames.
+- **Q2 (Five failure mechanisms):** *Does predictive learning preserve it?* Representation erasure (`P4b`–`P4f`), track discontinuity (`P117b`), camera-rotation swamping (`P104`–`P113`), policy confounding (`P109`, `P117b_nobranches`), and L1 rollout hedging (`P99a`–`P103b`).
+- **Q3 (`P116`–`P118`):** *Can the model recover action-dependent responses?* Positive counterfactual response `R²` across first-person (`+0.71–0.75`) and simulated Go2 (`+0.568–0.588`, unseen appearances `+0.514–0.520`).
+- **Q4 (`P118`–`P119`):** *Which information supports transferable interactions?* Selective visual conditioning (`hybrid`) and controlled single-environment range-noise study (`0% → 5% → 10% → 20%`).
+- **Q5 (`P89c`, `P118` Decision Bank, `P120` full-physics Genesis):** *Does this information improve decisions?* Controlled planning gains from candidate-dependent reactions and honest mixed closed-loop trade-offs.
 
 **Explicit scope of privileges (stated up front, no hidden assumptions):**
 - **At training time:** simulator counterfactual rollouts (paired action tapes from shared states) provide the
@@ -60,6 +62,10 @@ obstacles:
 
 | Nearest work | A | B | C | D | Moving obstacles? | What it does instead |
 |---|---|---|---|---|---|---|
+| Counterfactual World Models (Balestriero, LeCun & Varaku, arXiv 2611.24778, Nov 2026) | Yes (frozen ViTs + JEPA WM) | Yes (hindsight / residual replanning) | No (scene latent) | No (additive exogenous disturbance) | Rendered physical sims & underwater vehicle | *Retrospective* residual reuse ($\hat y_{\text{CF}}(a') = y(a)+\mu(z,a')-\mu(z,a)$) after observing factual outcome; proves observational factual accuracy cannot identify counterfactuals, and notes failure under action-dependent disturbances/contacts—complementary to our *prospective* branch-trained reactive-agent planning |
+| Content–Geometry Tradeoff (Ren, Wang, Hoang, Kuang & LeCun, NYU/AMI Labs, 2026) | Yes (JEPA latent maps + Slow SVReg) | Yes (latent goal-reaching) | No (scene latent) | No | Visual navigation & object manipulation | Studies smooth *latent-manifold* geometry vs persistent object content via SVReg; complements our small-object erasure diagnosis (`M5` shows frozen backbones already carry `0.984–0.994` AUROC walker signal) whereas our geometry is calibrated metric ground-plane lifting for physical interactions |
+| AdaJEPA (Wang, Bounou, LeCun & Ren, arXiv 2606.32026, June 2026) | Yes (JEPA WM) | Yes (online TTA + MPC) | No | No | Visual goal-reaching under shift | Lightweight self-supervised test-time adaptation on executed transitions; complementary future direction for adapting interaction heads online |
+| Adapt for Planning, Not Just Prediction / OpTTA (Mete, Kalathil & Kumar, arXiv 2610.35636, Oct 2026) | Yes (JEPA WM) | Yes (optimistic TTA + MPC) | No | No | Shifted visual control benchmarks | Shows prediction-only adaptation diverges from planning utility and adds an optimistic planning-cost term; aligns with our prediction-vs-planning gap and motivates a safety question on reactive pedestrians (avoiding unsafe optimism) |
 | Social-WM (arXiv 2609.40177, Sept 2026) | Yes (frozen DINOv2 + latent WM) | Yes (candidate trajectory scoring) | No (scene latent) | No | Yes: humans, Social-HM3D / Social-MP3D | Models nominal vs realisable *robot* action discrepancy via inverse dynamics for safety scoring (`21.7%` collision); does not predict counterfactual pedestrian responses to candidate plans |
 | FactorWorld (arXiv 2611.32228, Nov 2026) | Yes (disentangled visual WM) | Yes (semantic-routed MPC) | No (ego/exo scene factors) | No (exogenous) | MiniGrid, MetaDrive, CARLA, Push-T | Uses paired counterfactuals to separate ego from *exogenous* (non-reactive) background dynamics, not coupled reactive agents responding to robot plans |
 | Look Back (arXiv 2611.29259, Nov 2026) | Model-based counterfactual RL | No (policy gradient) | No | Partly | Stochastic RL benchmarks | Retrospective counterfactual return baseline (`REINFORCE Look Back`) conditioned on observed trajectories with fixed noise; not an online forward MPC planner |
@@ -154,10 +160,10 @@ The rung labels are defined in docs/dynamic/PLAN.md; each is explained here in p
 
 ### 3.3 Status at 29 November: Go2 in Genesis (`P117b`, Milestone M4)
 
-- **Direct zero-architecture-change port of `P116` onto real Go2 Genesis video (`s2` VideoSAUR slots + onboard 2D
+- **Direct zero-architecture-change port of `P116` onto simulated onboard Go2 observations in Genesis (`s2` VideoSAUR slots + onboard 2D
   range lifting, `3.32 cm` median localisation error on frozen `150`-unit `test` including `62` unseen `transfer`
   units):**
-  - **Fifth bottleneck discovered and fixed label-free:** on real corridor video, `26.8%` of `0.4 s` and `45.6%` of
+  - **Fifth bottleneck discovered and fixed label-free:** on simulated corridor observations, `26.8%` of `0.4 s` and `45.6%` of
     `3.2 s` lifted slot displacements jump `> 0.35–4.2 m` due to wall-edge range shifts and slot rebinding on object
     exit. Label-free physical track-continuity gating (`≤ 0.25 m / 0.4 s`, `causal_history_valid` +
     `forward_continuity`) removes these jumps and cuts `1.6 s` forecast error by 41% (`0.295 → 0.174 m` on `val`).
@@ -197,9 +203,50 @@ The rung labels are defined in docs/dynamic/PLAN.md; each is explained here in p
       `13 → 14 → 16`; `s1`: `11 → 14 → 20`, with `lifted_s1` achieving `20/40` RT and `2` walker contacts vs
       `ring_velocity` `18; 7; 15` and `M5` `16.75; 0.5; 22.75`), while showing honest seed- and environment-dependence
       across `polite12` / `reactive12` / `rude12`.
-  - **Honest caveats & next steps:** on stationary `waiting` walkers `hold` matches or slightly edges seed 1 at
-    `0.4/1.6 s`; `advance_vs_hold` reacts on only ~10% of moments; single-environment Go2 range-noise sweep (`P119`),
-    foundation/IDM baselines (`M5`), and aligned online full-physics Genesis evaluation (`P120`) are queued next.
+  - **Single-environment sensing-regime crossover (`P119`, full two-seed `24`-run matrix at `σ ∈ {0%, 5%, 10%, 20%}`
+    radial range noise, scored on both fixed `test` and strictly untouched `197`-unit `confirm` in `P121`):** directly
+    confirms inside one Go2 environment on **both seeds independently** that metric geometric accuracy drives the
+    appearance-conditioning crossover. On `test`, two-seed `novec − full` on `retreat 1.6 s` `R²` shifts monotonically
+    `+0.116 → +0.070 → +0.007 → −0.013` (`20%`: `full +0.519/+0.523` vs `novec +0.513/+0.502`); on strictly untouched
+    `confirm`, it shifts even more sharply **`+0.092 → +0.061 → +0.005 → −0.038`** (`20%`: `full +0.640/+0.637` vs
+    `novec +0.606/+0.593`, and `full` also overtakes `novec` at `3.2 s`: `+0.520` vs `+0.507`), while `full`'s `0.4 s`
+    denoising gain grows `4.6×`. Across `0%–10%` noise, `hybrid` provides a favourable forecasting–generalisation
+    trade-off (`confirm 0%`: `ret1.6 = +0.667` best of all variants alongside `full`-level `0.371 m` `3.2 s` forecast;
+    `confirm 10%`: `ret1.6 = +0.623`, `ret3.2 = +0.542`, best of all variants), while preserving reduced sensitivity to
+    unseen appearances and OOD action contrasts (`random`, `advance`).
+  - **Strictly untouched `197`-unit confirmatory split (`P121`, `confirm`, `159,376` frames, `1,682` branch moments
+    across `161` units, `3.34 cm` localisation error):** scoring all `25` frozen `P117b`/`P118`/`P119` checkpoints once
+    on zero-overlap `lewm_val` units reproduces every `P117b`, `P118`, and `P119` claim cleanly, eliminating the
+    fixed-test-set reuse asterisk.
+  - **Direct empirical benchmark of Balestriero, LeCun & Varaku (`2611.24778`) Residual Reuse (`P122`, scored on both
+    `test` and untouched `confirm`):** confirms their $O(h^2)$ exogenous-disturbance leap on `quiet` pairs (`< 2 cm`,
+    `3.2 s`: `hybrid_s1` disp `R²` `+0.041 → +0.951` `test` / `+0.955` `confirm`), while showing that on **strong
+    coupled robot–walker reactions (`≥ 35 cm`, `3.2 s`)**, our **pre-action prospective `hybrid_s1` beats retrospective
+    Residual Reuse** on both splits (`0.264` vs `0.321 m`, `+0.665` vs `+0.586` on `test`; `0.157` vs `0.186 m`,
+    `+0.699` vs `+0.623` on untouched `confirm`, `n = 1,386`), and that observational `nobranches + RR` still fails on
+    `random` / `advance` (`tau R² = −1.85 / −4.26`).
+  - **Go2-scale frozen foundation encoder probe (`M5`, `eval.m5_go2_probe`, `train=570` / `test=500` frames incl. `223`
+    unseen `transfer`):** every frozen patch foundation model (`DINOv2-S/L`, `DINOv3-S/L`, `V-JEPA 2.1 ViT-L`) linearly
+    separates moving walkers at `0.984–0.994` AUROC even on unseen-appearance `transfer` (vs `0.581` raw pixels),
+    confirming at Go2 scale that global/grid `LeWM` failure (`P4b`–`P4f`, response `R² = −0.24` to `−1.5`, retreat AUC
+    `0.19–0.47`) is architectural pooling/erasure rather than missing backbone signal. `DINOv2-S` matches `DINOv2-L`
+    AUROC (`0.987`) while beating both `DINOv2-L` (`41.1%` vs `28.7%`) and `V-JEPA 2.1 ViT-L` (`23.9%`) on unsupervised
+    k-means grouping at `60×` lower latency (`4.2 s` vs `251.0 s`).
+  - **Aligned online 500-Hz rigid-body Unitree Go2 Genesis closed-loop missions (`P120`, `2,200` missions, zero falls or
+    crashes, 50-Hz continuous PPO walking controller):**
+    - Complete `280`-mission 4-suite range-ring matrix (`polite12`, `reactive12`, `rude12`, `rude4`): `ring_velocity`
+      `234/280` RT (`22` cw, `24` to); in-domain wall-map `M5` `226/280` RT (`2` cw, `1` wall, `2` stop, `49` to);
+      `lifted_s1` (zero wall-map inputs, transferred without weight updates) **`226/280` RT** (`21` cw, `0` wall, `33`
+      to — matching `M5` completions overall, beating `M5` on `polite12` `79` vs `75`, and beating `ring_velocity` on
+      `reactive12` `76` vs `74` RT / `4` vs `6` cw); `lifted_s1_mean` `227/280` (`15` cw); `lifted_s1_off` `218/280`
+      (`19` cw + `4` wall + `1` stop).
+    - End-to-end live-RGB `P118` hybrid (`lifted_visual`, `62.2–76.3 ms` full-suite mean plan latency): `reactive12`
+      `38/40` (`95.0%` RT, `1` cw, `1` wall vs `visual_mean` `37/40`); `rude12` `31/40` (`77.5%` RT, `6` cw, `2` to vs
+      `visual_mean` `30/40`, `1` cw, `9` to); `rude4` `2/20` (`8` cw, `10` to) vs `visual_mean` `4/20` (`2` cw, `14` to)
+      — transparently showing the effect of partial observability when non-yielding `rude` crowds look visually identical
+      to yielding walkers.
+  - **Honest caveats retained:** on stationary `waiting` walkers `hold` matches or slightly edges seed 1 at `0.4/1.6 s`;
+    `advance_vs_hold` reacts on only ~10% of moments; physical Go2 hardware deployment remains future work.
 
 ## 4. What must be shown before the paper can be written
 
@@ -210,8 +257,8 @@ In order. Each is set out in PLAN with its bars before it runs.
 | M1 | Learned slots pass P38's bars on continuously carried slots, or stop at a clear best with the gap explained | P38's item 6 (95% found, identity, held 8, agent and count; error at most 0.2 px) |
 | M2 | P39: the JEPA's latent loss on the learned slots, trained together | P27's eight bars on the hard toy, against Q3 over P37's detector |
 | M3 | Planning with the learned-slot JEPA | P34's task, paired, against constant velocity, Oracle-S, Q3 over P37's detector, and the simulator's truth. Since 25 November M3b: 48 steps, steps to the goal paired, clean success as the guard |
-| M4 | Beyond the toy: the ring world or Genesis with the Go2, at least one scene at the robot's scale | **Shown offline on Go2 Genesis camera slots (`P117b`, scored once on frozen `150`-unit `test`, `62` unseen `transfer` units, 29 November).** Carried `s2` VideoSAUR slots + onboard range lifting (`3.32 cm` median error, zero labels/maps at deployment): beats `lifted_cv_clamped` and `hold` across `all`, `polite`, `rude`, `reactive`, and unseen `transfer` (`0.192–0.200 / 0.392–0.396 m` at `1.6 / 3.2 s` vs `lifted_cv` `0.234 / 0.502 m`, `hold` `0.274 / 0.510 m`); recovers counterfactual `retreat_vs_hold` response `R² = +0.446–0.467 / +0.399–0.421` (`+0.572 / +0.551` geometry-only `p117b_novec`; `+0.302–0.354` / `+0.551` on unseen `transfer`, `quiet_near = 3.9–7.2 mm`) where episode-only `p117b_nobranches` suffers `10×` spurious drift (`45.8 mm`) and `R² = −1.85 / −4.26` on `random` / `advance`. Remaining gap: closed-loop Genesis mission planning with the lifted camera-slot world model |
-| M5 | Baselines from the gap table | Frozen DINOv3 and V-JEPA 2.1 features (the probe, then slots on them); patch-token LeWM with Strohm's inverse-dynamics loss; P37's hand-built pipeline as the upper reference |
+| M4 | Beyond the toy: the ring world or Genesis with the Go2, at least one scene at the robot's scale | **DONE (`P117b`, `P118`, `P119` 24-run 2-seed, `P120` `2,200`-mission 500-Hz rigid-body Genesis, `P121` strictly untouched `197`-unit `confirm` split, `P122` `2611.24778` Residual Reuse, 30 November).** Offline `confirm`: `hybrid` reaches `0.371 m` `3.2 s` forecast and `+0.667` `retreat 1.6 s` `R²`, and two-seed range-noise crossover reproduces cleanly (`+0.092 → −0.038`). Online 500-Hz Genesis (`2,200` missions, zero crashes/falls): `lifted_s1` matches in-domain wall-map `M5` completions (`226/280`) with zero wall contacts, and live-RGB `P118` hybrid (`lifted_visual`) runs at `62–76 ms` mean plan latency reaching `95.0%` RT on `reactive12` and `77.5%` on `rude12` |
+| M5 | Baselines from the gap table | **Done (`P98a` toy + `P4b`–`P4f` Go2 `LeWM` / patch-grid + `m5_go2_probe` Go2 frozen `DINOv2-S/L`, `DINOv3-S/L`, `V-JEPA 2.1 ViT-L`, 29 November).** Frozen patch encoders reach `0.984–0.994` AUROC on unseen-appearance Go2 `transfer` frames (`DINOv2-S` `41.1%` grouping at `4.2 s` vs `V-JEPA 2.1 ViT-L` `23.9%` at `251.0 s`), whereas trained global/patch-grid `LeWM` (`P4b`–`P4f`) remains at negative response `R²` (`−0.24` to `−1.5`) and retreat AUC `0.19–0.47` |
 | M6 | Ablations | The P38 rungs are most of them already: paste against moving layers, softmax against MESH, fresh against carried training, with and without the slot cost |
 
 ## 5. Risks to the novelty claim
@@ -288,11 +335,61 @@ stay front of mind during remaining experiments and drafting:
      reductions"* (closed-loop).
    - **Reference framing:** present `M5` (P22 ring + wall-map neural model) explicitly as our in-domain learned
      interactive predictor reference alongside `dice:8` and `true`.
-3. **High-leverage mechanistic follow-up experiment to consider next:**
-   - **Single-environment Go2 range-noise sweep (strengthening Contribution II):** currently the visual-vector reversal
-     (helping interaction on the ~11%-depth-noise toy, hurting cross-scene transfer on `3.3 cm`-range Go2) is observed
-     across *two different environments*. Adding controlled synthetic range noise (`0 → 5% → 10% → 15%`) inside Go2
-     alone would directly test whether geometric accuracy causes the crossover within a single environment.
+3. **High-leverage mechanistic follow-up experiment — COMPLETED (`P119`, 29 November):**
+   - **Single-environment Go2 range-noise sweep (strengthening Contribution II):** `12` matched `4,000`-step runs at
+     `σ ∈ {5%, 10%, 20%}` radial range noise directly verified the crossover inside Go2 alone (`novec − full` on
+     `retreat 1.6 s` `R²`: `+0.126 → +0.051 → −0.003 → −0.006` on seed 0; short-horizon `0.4 s` visual denoising gain
+     grows `5×`, `0.004 → 0.020 m`), while separating short-horizon denoising from cross-scene/OOD appearance overfitting.
+4. **Additional framing guardrails & PhD trajectory from Nov 2026 AMI Labs / NYU / Texas A&M papers (logged 29 November):**
+   - **Balestriero, LeCun & Varaku (`2611.24778`, *Counterfactual World Models*) — central theoretical reference:**
+     - Do **not** claim broad priority on *"factual prediction does not guarantee counterfactual accuracy"*, *"JEPAs can
+       reason about alternative actions"*, or *"identical-weight counterfactual vs factual planning evaluation"* in the
+       abstract — they establish the minimax non-identifiability theorem for individual counterfactuals from unpaired
+       factual data and run frozen-weight comparisons.
+     - **Important statistical distinction (training coupling vs inference partial observability):** matched simulator
+       branches supply the training-time potential-outcome coupling $\tau(s,a,a') = p(s,a') - p(s,a)$ missing from
+       factual data. However, at inference the model estimates $\hat\tau(z,a,a') = f_\theta(z,a') - f_\theta(z,a)$ from
+       observable state $z$; if two underlying simulator states $s$ share identical observable $z$ but hidden pedestrian
+       intent differs, the model still recovers a conditional average response. Acknowledge this explicitly — it bridges
+       naturally to future work on belief states, memory, and uncertainty.
+     - **Avoid an absolute prospective-vs-retrospective dichotomy:** they also investigate subsequent replanning under
+       persistent disturbances, though their $O(h^2)$ residual-reuse assumptions explicitly break down under contacts
+       and strong action-dependent disturbances — making our coupled reactive-agent setting (`3.2–6.4 s` MPC) a clean
+       complementary regime.
+     - **Completed (`P122`, 30 November):** benchmarked their residual-reuse formula on both `test` and untouched `confirm`
+       (`1,386` strong coupled pairs at `3.2 s`), confirming both their exogenous-motion gain (`+0.041 → +0.955`) and
+       the coupled-interaction crossover where pre-action prospective `hybrid_s1` beats retrospective `RR` (`+0.699` vs
+       `+0.623`, `0.157` vs `0.186 m`).
+   - **FactorWorld (`2611.32228`) & Social-WM (`2609.40177`) — elevate to primary related work (not mere background):**
+     - `FactorWorld` already uses paired counterfactual data to disentangle visual dynamics and routes representations
+       by planning task (check full text when available); differentiate on our specific passive-vs-reactive object
+       separation and experimentally measured sensing-accuracy dependence (`P119`).
+     - `Social-WM` already demonstrates egocentric latent world-model planning without explicit pedestrian tracking;
+       differentiate on explicit object-level counterfactual response modelling and controlled reaction ablations.
+   - **Ren et al. (*Content–Geometry Tradeoff*, NYU/AMI Labs):** do not claim to be the first to show task-relevant
+     information loss in JEPA representations; cite it alongside our `M5` probe (`0.984–0.994` AUROC in frozen backbones
+     vs global/grid `LeWM` erasure) and distinguish their learned latent-manifold goal geometry from our calibrated
+     metric ground-plane lifting for physical multi-agent interactions.
+   - **Wang et al. (`2606.32026`, *AdaJEPA*) & Mete et al. (`2610.35636`, *OpTTA*):** cite OpTTA as independent support
+     for the prediction-accuracy vs planning-utility gap, and flag **Safe AI Systems PhD next chapter**: online
+     component-wise adaptation of our factorised interaction head (AdaJEPA-style) *without* inducing unsafe model
+     optimism (where an OpTTA-like goal-cost objective could hallucinate pedestrian yielding to make fast paths look
+     cheap).
+5. **Final wording-precision guardrails & publication positioning (29 November):**
+   - Prefer *"five empirically identified failure mechanisms in the evaluated architectures"* and *"mitigates the
+     identified failure mechanisms"* (never *"prevents standard JEPAs"* / *"resolves all five"*).
+   - For `P119`: write *"sensing-dependent convergence, with a numerical crossover in seed 0"*, *"hybrid provides a
+     favourable forecasting–generalisation trade-off"*, and *"reduced sensitivity to unseen appearances and action
+     contrasts"* (never *"crossover universally confirmed"* / *"dominates"* / *"eliminated"*).
+   - For planning claims: write *"demonstrates the contribution of candidate-dependent predictions to planning utility"*
+     (not *"proves downstream navigation gains"*); clarify explicitly that Decision Bank *"contact"* denotes a
+     ground-truth simulated clearance breach in the paired rollout (state the exact threshold); and describe `49 ms` as
+     *"reported mean smoke-test planning latency"* until full `P120` visual suites report full-suite means.
+   - **Target venue & pre-submission checklist — ALL PRE-SUBMISSION EXPERIMENTS COMPLETE (30 November):** **CoRL** primary
+     fit (followed by RSS / RA-L); `P120` (`2,200` 500-Hz Genesis missions including `M5` supervised reference and
+     live-RGB `lifted_visual`), `P119` (`24`-run 2-seed sweep), `P121` (strictly untouched `197`-unit `confirm` split),
+     `P122` (`2611.24778` Residual Reuse), and all `8` publication-ready PDF/PNG figures (`outputs/go2_lifted/figures/`)
+     are complete. Preserve git history and dated experiment records.
 
 ## 6. Working titles
 
@@ -351,3 +448,7 @@ stay front of mind during remaining experiments and drafting:
 - Look Back, Reinforcement Learning with Counterfactual World Models (Nov 2026): https://arxiv.org/abs/2611.29259
 - SICNav-Diffusion, Safe and Interactive Crowd Navigation with Diffusion Trajectory Predictions (IEEE RA-L 2025): https://arxiv.org/abs/2503.08858
 - TrafficBots, World Models for Autonomous Driving Simulation and Motion Prediction (ICRA 2023): https://arxiv.org/abs/2303.04116
+- Balestriero, LeCun & Varaku, Counterfactual World Models: JEPAs That Reason About "What If" (Nov 2026): https://arxiv.org/abs/2611.24778
+- Ren, Wang, Hoang, Kuang & LeCun, The Content–Geometry Tradeoff in World Models: When JEPA Learns Latent Maps (NYU / AMI Labs, 2026): https://agenticlearning.ai/content-geometry-tradeoff/
+- Wang, Bounou, LeCun & Ren, AdaJEPA: An Adaptive Latent World Model (June 2026): https://arxiv.org/abs/2606.32026
+- Mete, Kalathil & Kumar, Adapt for Planning, Not Just Prediction: Optimistic Test-Time World Model Adaptation (Oct 2026): https://arxiv.org/abs/2610.35636

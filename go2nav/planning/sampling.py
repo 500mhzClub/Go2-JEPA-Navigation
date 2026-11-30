@@ -205,6 +205,11 @@ def make_model(name, seed=0):
         prefix, _, path = name.partition(':')
         mode = 'mean' if prefix == 'lifted_mean' else ('off' if prefix == 'lifted_off' else 'normal')
         return LiftedPlannerModel(path, interaction_mode=mode)
+    if name.startswith(('lifted_visual:', 'lifted_visual_mean:', 'lifted_visual_off:')):
+        from go2nav.planning.lifted_visual import LiftedVisualPlannerModel
+        prefix, _, path = name.partition(':')
+        mode = 'mean' if prefix == 'lifted_visual_mean' else ('off' if prefix == 'lifted_visual_off' else 'normal')
+        return LiftedVisualPlannerModel(path, interaction_mode=mode)
     if name.startswith('modes:') or name.startswith('expect:'):     # expect: a contact priced by its probability
         from go2nav.planning.object_model import ModesModel
         model = ModesModel(name.partition(':')[2])

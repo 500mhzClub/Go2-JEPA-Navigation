@@ -42,11 +42,18 @@ FAR_BRANCH_M = 4.5          # secondary quiet-far zone for false-response measur
 TEST_SEED = 20261128
 
 
-def extract_test(corpus, val_index, out, count=150, scale=2, batch_frames=128, device='cuda:0'):
-    """Select `count` walker-bearing `lewm_val` units strictly disjoint from `val_index` (prioritising all remaining
-    unseen-appearance `transfer` units) and extract `scale=2` (32x24) DINOv2 ViT-S/14 features."""
+def extract_test(corpus, val_index, out, count=150, scale=2, batch_frames=128, device='cuda:0',
+                 exclude_indices=(), role_name='lewm_test', seed=TEST_SEED):
+    """Select `count` walker-bearing `lewm_val` units strictly disjoint from `val_index` (and any `exclude_indices`),
+    prioritising all remaining unseen-appearance `transfer` units, and extract `scale=2` (32x24) DINOv2 ViT-S/14 features."""
     corpus, out = Path(corpus), Path(out)
-    used = set(json.loads(Path(val_index).read_text())['units']['lewm_val'])
+    used = set()
+    for idx_p in (val_index, *exclude_indices):
+        if idx_p is None:
+            continue
+        d_idx = json.loads(Path(idx_p).read_text())
+        for u_list in d_idx.get('units', {}).values():
+            used.update(u_list)
     c_idx = json.loads((corpus/'index_257.json').read_text())
     eligible_transfer, eligible_other = [], []
     for u in sorted(c_idx['units'], key=lambda x: x['path']):
@@ -60,11 +67,11 @@ def extract_test(corpus, val_index, out, count=150, scale=2, batch_frames=128, d
             eligible_transfer.append(u['path'])
         else:
             eligible_other.append(u['path'])
-    rng = np.random.default_rng(TEST_SEED)
+    rng = np.random.default_rng(seed)
     take_other = max(0, count-len(eligible_transfer))
     chosen_other = sorted(rng.choice(eligible_other, min(take_other, len(eligible_other)), replace=False).tolist())
     chosen = sorted(eligible_transfer+chosen_other)
-    print(f'extract-test: {len(eligible_transfer)} transfer + {len(chosen_other)} other = {len(chosen)} disjoint units',
+    print(f'extract-test ({role_name}): {len(eligible_transfer)} transfer + {len(chosen_other)} other = {len(chosen)} disjoint units',
           flush=True)
 
     dev = torch.device(device)
@@ -72,7 +79,7 @@ def extract_test(corpus, val_index, out, count=150, scale=2, batch_frames=128, d
     model = df.load_encoder(dev)
     mean = torch.tensor(df.MEAN, device=dev)[:, None, None]
     std = torch.tensor(df.STD, device=dev)[:, None, None]
-    role_dir = out/'lewm_test'
+    role_dir = out/role_name
     role_dir.mkdir(parents=True, exist_ok=True)
     frames_map = {}
     t0 = time.time()
@@ -102,7 +109,7 @@ def extract_test(corpus, val_index, out, count=150, scale=2, batch_frames=128, d
                   flush=True)
 
     index = dict(schema='go2nav_dino_features.v1', encoder=df.ENCODER, grid=(df.GRID[0]*scale, df.GRID[1]*scale),
-                 dims=384, corpus=str(corpus), seed=TEST_SEED, scale=scale, units={'lewm_test': chosen},
+                 dims=384, corpus=str(corpus), seed=seed, scale=scale, units={role_name: chosen},
                  frames=frames_map)
     (out/'index.json').write_text(json.dumps(index, indent=1)+'\n')
     return dict(units=len(chosen), transfer=len(eligible_transfer), frames=sum(frames_map.values()))
@@ -461,6 +468,8 @@ def main():
     e = sub.add_parser('extract-test')
     e.add_argument('--corpus', required=True, type=Path)
     e.add_argument('--val-index', required=True, type=Path)
+    e.add_argument('--exclude-index', type=Path, nargs='*', default=[])
+    e.add_argument('--role-name', default='lewm_test')
     e.add_argument('--out', required=True, type=Path)
     e.add_argument('--count', type=int, default=150)
     e.add_argument('--batch-frames', type=int, default=128)
@@ -470,7 +479,7 @@ def main():
     c.add_argument('--corpus', required=True, type=Path)
     c.add_argument('--ranges', required=True, type=Path)
     c.add_argument('--features', required=True, type=Path)
-    c.add_argument('--role', required=True, choices=('lewm_train', 'lewm_val', 'lewm_test'))
+    c.add_argument('--role', required=True, choices=('lewm_train', 'lewm_val', 'lewm_test', 'lewm_confirm'))
     c.add_argument('--out', required=True, type=Path)
     c.add_argument('--batch-units', type=int, default=24)
     c.add_argument('--chunk', type=int, default=32)
@@ -485,7 +494,8 @@ def main():
 
     a = p.parse_args()
     if a.cmd == 'extract-test':
-        extract_test(a.corpus, a.val_index, a.out, a.count, batch_frames=a.batch_frames)
+        extract_test(a.corpus, a.val_index, a.out, a.count, batch_frames=a.batch_frames,
+                     exclude_indices=a.exclude_index, role_name=a.role_name)
     elif a.cmd == 'cache-slots':
         cache_slots(a.model, a.corpus, a.ranges, a.features, a.role, a.out, a.batch_units, a.chunk, workers=a.workers)
     else:

@@ -23,7 +23,7 @@ import torch
 
 from go2nav.data.go2_lifted import HISTORY_STEPS, MATCH_M, ROLLOUT_STEPS, STEP_FRAMES
 from go2nav.models.lifted_world import LiftedWorldConfig, LiftedWorldModel, from_local, to_local
-from go2nav.training.go2_lifted import causal_history_valid
+from go2nav.training.go2_lifted import add_radial_range_noise, causal_history_valid, noise_max_step
 
 HORIZONS = (1, 4, 8)                # 0.4 s, 1.6 s, 3.2 s
 CV_MAX_SPEED_M_S = .45              # physical walker max is 0.35 m/s; clamp prevents single-beam outliers crippling CV
@@ -79,20 +79,22 @@ def _unit_bootstrap_r2_slope(pred, true, units, n_boot=1000, seed=0):
 
 
 @torch.no_grad()
-def eval_forecast(model, slots_path, device, stride=8):
+def eval_forecast(model, slots_path, device, stride=8, range_noise_frac=0., noise_seed=202):
     d = np.load(slots_path, allow_pickle=False)
     starts = d['starts']
     kinds = d['unit_kinds'].tolist()
     behs = d['unit_behaviours'].tolist()
     vectors = d['vectors']
-    pos_w = d['pos_w']
+    pos_clean = d['pos_w']
     valid = d['valid']
     pose = d['pose']
+    pos_w = add_radial_range_noise(pos_clean, pose, valid, range_noise_frac, seed=noise_seed)
+    max_step = noise_max_step(range_noise_frac, MAX_HIST_STEP_M)
     walkers_xy = d['walkers_xy']
     waiting = d['waiting']
     in_sight = d['in_sight']
 
-    # Collect evaluation windows: every `stride` frames where at least one visible walker is bound to a valid slot
+    # Collect evaluation windows using clean binding so every noise level scores the exact same paired windows
     wins = []
     hist_span = (HISTORY_STEPS-1)*STEP_FRAMES
     fut_span = ROLLOUT_STEPS*STEP_FRAMES
@@ -106,7 +108,7 @@ def eval_forecast(model, slots_path, device, stride=8):
             for wk in vis:
                 if not np.isfinite(walkers_xy[t, wk]).all():
                     continue
-                dk = np.where(valid[t], np.linalg.norm(np.nan_to_num(pos_w[t])-walkers_xy[t, wk], axis=-1), np.inf)
+                dk = np.where(valid[t], np.linalg.norm(np.nan_to_num(pos_clean[t])-walkers_xy[t, wk], axis=-1), np.inf)
                 k = int(dk.argmin())
                 if dk[k] <= MATCH_M:
                     pairs.append((k, int(wk)))
@@ -130,7 +132,7 @@ def eval_forecast(model, slots_path, device, stride=8):
         h0 = torch.from_numpy(pose[t0s, 2]).to(device)
         hv = torch.from_numpy(vectors[h_frames]).to(device).float()
         hp_w = torch.from_numpy(np.nan_to_num(pos_w[h_frames], nan=0.)).to(device)
-        hval = causal_history_valid(hp_w, torch.from_numpy(valid[h_frames]).to(device), MAX_HIST_STEP_M)
+        hval = causal_history_valid(hp_w, torch.from_numpy(valid[h_frames]).to(device), max_step)
         hp_loc = to_local(hp_w, orig[:, None, None], h0[:, None, None])
         rp_loc = to_local(torch.from_numpy(pose[frames, :2]).to(device), orig[:, None], h0[:, None])
 
@@ -197,12 +199,14 @@ def eval_forecast(model, slots_path, device, stride=8):
 
 
 @torch.no_grad()
-def eval_response(model, slots_path, branches_path, device):
+def eval_response(model, slots_path, branches_path, device, range_noise_frac=0., noise_seed=202):
     sd = np.load(slots_path, allow_pickle=False)
     bd = np.load(branches_path, allow_pickle=False)
     starts = sd['starts']
     kinds = sd['unit_kinds'].tolist()
-    vectors, pos_w, valid, pose = sd['vectors'], sd['pos_w'], sd['valid'], sd['pose']
+    vectors, valid, pose = sd['vectors'], sd['valid'], sd['pose']
+    pos_w = add_radial_range_noise(sd['pos_w'], pose, valid, range_noise_frac, seed=noise_seed)
+    max_step = noise_max_step(range_noise_frac, MAX_HIST_STEP_M)
 
     u_idx = bd['unit_idx'].astype(np.int64)
     t0_abs = starts[u_idx]+bd['t0'].astype(np.int64)
@@ -226,7 +230,7 @@ def eval_response(model, slots_path, branches_path, device):
         hv = torch.from_numpy(vectors[h_frames]).to(device).float().repeat_interleave(4, 0)
         hp_w = torch.from_numpy(np.nan_to_num(pos_w[h_frames], nan=0.)).to(device)
         hp_loc = to_local(hp_w, orig[:, None, None], h0[:, None, None]).repeat_interleave(4, 0)
-        hval = causal_history_valid(hp_w, torch.from_numpy(valid[h_frames]).to(device), MAX_HIST_STEP_M).repeat_interleave(4, 0)
+        hval = causal_history_valid(hp_w, torch.from_numpy(valid[h_frames]).to(device), max_step).repeat_interleave(4, 0)
         rp_loc = to_local(torch.from_numpy(br_rp[sl]).to(device), orig[:, None, None], h0[:, None, None]).flatten(0, 1)
         _, p_loc = model.rollout(hv, hp_loc, rp_loc, ROLLOUT_STEPS, hist_valid=hval)
         p_w = from_local(p_loc.unflatten(0, (b, 4)), orig[:, None, None, None], h0[:, None, None, None])
@@ -291,18 +295,23 @@ def eval_response(model, slots_path, branches_path, device):
     )
 
 
-def score(world_path, cache_dir, split, out, stride=8):
+def score(world_path, cache_dir, split, out, stride=8, range_noise_frac=0.):
     cache_dir, out = Path(cache_dir), Path(out)
     device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
     model = load_lifted(world_path, device)
     slots_path = cache_dir/f'{split}_slots.npz'
     branches_path = cache_dir/f'{split}_branches.npz'
+    nseed = {'val': 202, 'test': 303, 'confirm': 404}.get(split, 303)
     report = dict(
         split=split,
         world=str(world_path),
         use_vectors=bool(model.config.use_vectors),
-        forecast=eval_forecast(model, slots_path, device, stride=stride),
-        response=eval_response(model, slots_path, branches_path, device) if branches_path.exists() else None,
+        interaction_geom_only=bool(model.config.interaction_geom_only),
+        range_noise_frac=float(range_noise_frac),
+        forecast=eval_forecast(model, slots_path, device, stride=stride, range_noise_frac=range_noise_frac,
+                               noise_seed=nseed),
+        response=eval_response(model, slots_path, branches_path, device, range_noise_frac=range_noise_frac,
+                               noise_seed=nseed) if branches_path.exists() else None,
     )
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=1)+'\n')
@@ -316,11 +325,12 @@ def main():
     s = sub.add_parser('score')
     s.add_argument('--world', required=True, type=Path)
     s.add_argument('--cache-dir', required=True, type=Path)
-    s.add_argument('--split', required=True, choices=('val', 'test'))
+    s.add_argument('--split', required=True, choices=('val', 'test', 'confirm'))
     s.add_argument('--out', required=True, type=Path)
     s.add_argument('--stride', type=int, default=8)
+    s.add_argument('--range-noise-frac', type=float, default=0.)
     a = p.parse_args()
-    score(a.world, a.cache_dir, a.split, a.out, a.stride)
+    score(a.world, a.cache_dir, a.split, a.out, a.stride, a.range_noise_frac)
 
 
 if __name__ == '__main__':

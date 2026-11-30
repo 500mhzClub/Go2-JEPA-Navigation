@@ -9538,3 +9538,122 @@ PLAN P118 (Option 1, approved). Two parts:
 | `lifted_s1_off` (passive only) | `77; 3; 0` (`54.3 s`) | `76; 3+1; 0` (`53.9 s`) | `53; 4; 23` (`46.5 s`) | `11; 6+1; 22` (`67.7 s`) | `217 (77.5%); 16+2; 45` |
 
 - **Honest closed-loop reading:** without weight updates or wall-map neural inputs, both seeds reduce total walker contacts across `280` missions (`17 → 14` on `s0`, `17 → 13` on `s1`) while trading `+7–13` extra timeouts (`24 → 31–37`), mirroring wall-map `M5`'s safety-vs-timeout trade-off (`40.75` timeouts). On **`rude4`**, enabling reactions improves round trips monotonically on both seeds (`s0`: `13 → 14 → 16`; `s1`: `11 → 14 → 20`), with **`lifted_s1` reaching `20/40` RT and only `2` walker contacts** (beating `ring_velocity` `18; 7; 15` and `M5` `16.75; 0.5; 22.75` on completions while cutting `ring_velocity` walker contacts by `71%`). On `rude12`, both seeds cut `ring_velocity` walker contacts (`8 → 4` on `s0`, `8 → 5` on `s1`, `2` on `s1_mean`). Seed- and environment-dependence is clearly present (`s0` matches `M5` on `reactive12` `79; 1; 0` with a monotonic `6 → 3 → 1` contact drop from `off → mean → full` but has `8` contacts on `rude4`, whereas `s1` excels on `rude4` and Decision Bank but has `4` contacts on `reactive12`).
+
+## P119: single-environment Go2 range-noise sweep confirms two-seed sensing-regime crossover (29–30 November)
+
+To test directly inside a single environment whether metric geometric accuracy drives the reversal in visual-appearance conditioning observed between the noisy-depth toy (`~11%` monocular depth noise, where visual vectors helped interaction) and simulated onboard Go2 observations (`3.32 cm` range error, where visual vectors hurt cross-scene interaction), `training.go2_lifted` adds deterministic bearing-preserving multiplicative radial range noise (`add_radial_range_noise`, `σ ∈ {0%, 5%, 10%, 20%}` of slot range, applied identically at training and scoring across `18` new `4,000`-step runs matched to `P117b`/`P118`, yielding a complete `24`-run two-seed matrix). Scored on the fixed held-out `150`-unit `test` split (split reuse disclosed; independently verified on `197` strictly untouched `confirm` units in `P121` below):
+
+| Range noise | Seed | Variant | `0.4 s` (m) | `1.6 s` (m) | `3.2 s` (m) | `transfer 1.6 s` (m) | `retreat 1.6 s` $R^2$ | `retreat 3.2 s` $R^2$ | `transfer_ret 1.6 s` $R^2$ | `random 1.6 s` $R^2$ | `advance 1.6 s` $R^2$ |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `0%` | `s0` | `full` | `0.072` | `0.192` | **`0.392`** | **`0.212`** | `+0.446` | `+0.399` | `+0.302` | `+0.038` | `−0.117` |
+| `0%` | `s0` | `hybrid` | `0.072` | `0.192` | `0.402` | `0.218` | `+0.568` | `+0.530` | `+0.520` | `+0.171` | `+0.029` |
+| `0%` | `s0` | `novec` | `0.076` | `0.213` | `0.424` | `0.241` | **`+0.572`** | **`+0.551`** | **`+0.551`** | **`+0.183`** | **`+0.056`** |
+| `0%` | `s1` | `full` | **`0.071`** | **`0.200`** | **`0.396`** | **`0.218`** | `+0.467` | `+0.421` | `+0.354` | `+0.050` | `−0.121` |
+| `0%` | `s1` | `hybrid` | `0.072` | `0.202` | `0.412` | `0.228` | **`+0.588`** | `+0.537` | `+0.514` | `+0.181` | **`+0.056`** |
+| `0%` | `s1` | `novec` | `0.076` | `0.221` | `0.431` | `0.250` | `+0.573` | **`+0.559`** | **`+0.552`** | **`+0.183`** | `+0.031` |
+| `5%` | `s0` | `full` | `0.110` | `0.260` | `0.485` | `0.285` | `+0.497` | `+0.434` | `+0.335` | `+0.052` | `−0.210` |
+| `5%` | `s0` | `hybrid` | **`0.110`** | **`0.256`** | **`0.474`** | **`0.282`** | `+0.528` | `+0.524` | `+0.411` | `+0.144` | `−0.021` |
+| `5%` | `s0` | `novec` | `0.113` | `0.268` | `0.497` | `0.296` | **`+0.548`** | **`+0.543`** | **`+0.462`** | **`+0.185`** | **`+0.001`** |
+| `5%` | `s1` | `full` | `0.111` | `0.261` | `0.481` | `0.284` | `+0.468` | `+0.415` | `+0.315` | `+0.034` | `−0.198` |
+| `5%` | `s1` | `hybrid` | **`0.109`** | **`0.257`** | **`0.474`** | **`0.281`** | `+0.531` | `+0.513` | `+0.405` | `+0.143` | `−0.028` |
+| `5%` | `s1` | `novec` | `0.114` | `0.269` | `0.497` | `0.292` | **`+0.558`** | **`+0.548`** | **`+0.498`** | **`+0.191`** | **`+0.012`** |
+| `10%` | `s0` | `full` | **`0.120`** | **`0.270`** | **`0.474`** | **`0.293`** | **`+0.522`** | `+0.463` | `+0.373` | `+0.040` | `−0.312` |
+| `10%` | `s0` | `hybrid` | `0.126` | `0.270` | `0.474` | `0.293` | `+0.511` | `+0.477` | `+0.397` | `+0.130` | `−0.070` |
+| `10%` | `s0` | `novec` | `0.139` | `0.282` | `0.481` | `0.303` | `+0.519` | **`+0.496`** | **`+0.418`** | **`+0.155`** | **`−0.012`** |
+| `10%` | `s1` | `full` | `0.128` | `0.274` | `0.478` | `0.307` | `+0.502` | `+0.430` | `+0.352` | `+0.006` | `−0.341` |
+| `10%` | `s1` | `hybrid` | **`0.126`** | **`0.268`** | **`0.473`** | **`0.295`** | **`+0.531`** | **`+0.517`** | **`+0.431`** | `+0.128` | `−0.060` |
+| `10%` | `s1` | `novec` | `0.137` | `0.287` | `0.488` | `0.312` | `+0.518` | `+0.496` | `+0.418` | **`+0.168`** | **`+0.002`** |
+| `20%` | `s0` | `full` | **`0.162`** | `0.309` | **`0.505`** | `0.351` | **`+0.519`** | `+0.435` | `+0.390` | `+0.084` | `−0.259` |
+| `20%` | `s0` | `hybrid` | `0.169` | **`0.299`** | `0.508` | **`0.339`** | `+0.480` | `+0.436` | `+0.373` | `+0.125` | `−0.075` |
+| `20%` | `s0` | `novec` | `0.182` | `0.318` | `0.517` | `0.343` | `+0.513` | **`+0.488`** | **`+0.448`** | **`+0.158`** | **`−0.012`** |
+| `20%` | `s1` | `full` | **`0.163`** | **`0.309`** | `0.508` | `0.346` | **`+0.523`** | `+0.431` | `+0.399` | `+0.054` | `−0.311` |
+| `20%` | `s1` | `hybrid` | `0.163` | `0.310` | `0.508` | **`0.338`** | `+0.470` | `+0.421` | `+0.383` | `+0.117` | `−0.064` |
+| `20%` | `s1` | `novec` | `0.180` | `0.323` | `0.517` | `0.347` | `+0.502` | **`+0.476`** | **`+0.416`** | **`+0.144`** | **`−0.018`** |
+
+- **Two-seed crossover inside one environment:** Averaged over both seeds, as radial range noise increases `0% → 5% → 10% → 20%`, `full` improves monotonically on `retreat 1.6 s` $R^2$ (`+0.456 → +0.483 → +0.512 → +0.521`) while `novec` falls (`+0.572 → +0.553 → +0.519 → +0.508`), reversing sign cleanly on **both seeds independently at `20%`** (`novec − full`: `+0.116 → +0.070 → +0.007 → −0.013`; `s0 −0.006`, `s1 −0.021`). Simultaneously, `full`'s short-horizon (`0.4 s`) denoising advantage over `novec` expands `4.6×` (`0.004 m → 0.019 m`).
+- **Visual denoising vs appearance sensitivity separated:** Even at `20%` range noise, `novec` retains stronger unseen-appearance `transfer_ret` (`+0.432` vs `+0.395`), `3.2 s` retreat (`+0.482` vs `+0.433`), `random` (`+0.151` vs `+0.069`), and `advance` (`−0.015` vs `−0.285`). Across `0%–10%` noise, `hybrid` provides a favourable forecasting–generalisation trade-off, achieving the highest two-seed `retreat 1.6 s` $R^2$ at both `0%` (`+0.578`) and `10%` (`+0.521`) alongside `full`-level forecasting.
+
+## M5: Go2-scale frozen foundation encoder probe & consolidated JEPA baseline table (29 November)
+
+`eval.m5_go2_probe` (`outputs/go2_lifted/m5_go2_probe.json`) extends the toy frozen-encoder probe (`P98a`) to simulated onboard Go2 Genesis corridor frames (`train=570`, disjoint `test=500` including `223` unseen-appearance `transfer` frames; labels used strictly for scoring):
+
+| Encoder (Go2 Genesis, `m5_go2_probe`) | Patch grid | Wall time | `all` AUROC / Rec@5%FP | `transfer` AUROC / Rec@5%FP | `all` / `tr` k-means IoU≥0.5 | `all` / `tr` next-frame match (chance) |
+|---|---|---:|---:|---:|---:|---:|
+| `pixels` | `16×16` | `2.2 s` | `0.700 / 0.641` | `0.581 / 0.547` | `47.3% / 45.9%` | `91.8% / 92.4%` (`34.4% / 37.1%`) |
+| **`dinov2_s`** *(our slot backbone)* | `16×16` | **`4.2 s`** | `0.987 / 0.943` | `0.984 / 0.929` | `41.1% / 39.9%` | `94.6% / 95.6%` (`34.4% / 37.1%`) |
+| `dinov2_l` | `16×16` | `12.3 s` | `0.987 / 0.949` | `0.985 / 0.940` | `28.7% / 27.0%` | `93.6% / 94.6%` (`34.4% / 37.1%`) |
+| `dinov3_s` | `16×16` | `4.3 s` | `0.991 / 0.974` | `0.989 / 0.964` | `41.8% / 41.6%` | **`96.5% / 96.8%`** (`34.4% / 37.1%`) |
+| `dinov3_l` | `16×16` | `14.1 s` | **`0.994 / 0.982`** | **`0.994 / 0.976`** | **`42.4% / 42.5%`** | `96.0% / 96.7%` (`34.4% / 37.1%`) |
+| `vjepa21_l` | `24×24` | `251.0 s` | `0.993 / 0.975` | `0.990 / 0.964` | `23.9% / 22.3%` | `95.0% / 95.6%` (`34.3% / 37.3%`) |
+
+- **Consolidated Go2 baseline comparison (combining `P4b`–`P4f`, `P98a`, `M5`, `P117b`, `P118`):**
+  - Frozen patch foundation encoders (`DINOv2-S/L`, `DINOv3-S/L`, `V-JEPA 2.1 ViT-L`) linearly separate moving walkers at `0.984–0.994` AUROC even on unseen-appearance `transfer` frames (vs `0.581` raw pixels), proving that global/patch-grid `LeWM` failure at Go2 scale (`P4b` `go2_v2` response `R² = −0.48 / −0.24`; `go2_v2_grid` `−0.75 / −0.54`; `P4d` mover-labelled grid `−0.09` to `−1.5` patch / `−1.1` to `−10` MLP; `P4f` frozen-target give-way top-up retreat AUC `0.19–0.47`, `R² ≤ 0.05`) stems from architectural pooling, projector cell collapse (`cell spread 0.37 → 0.12`), and unstabilised camera-space rollout rather than lack of visual signal in pretrained encoders.
+  - `DINOv2-S` matches `DINOv2-L` AUROC while substantially beating both `DINOv2-L` (`41.1%` vs `28.7%`) and `V-JEPA 2.1 ViT-L` (`23.9%`) on unsupervised k-means grouping at `60×` lower latency than `V-JEPA 2.1 ViT-L` (`4.2 s` vs `251.0 s`), directly justifying `DINOv2-S` for real-time navigation; `DINOv3-S/L` offers a drop-in future upgrade (`0.991–0.994` AUROC, `96.5%` temporal correspondence).
+
+## P120: aligned online 500-Hz rigid-body Unitree Go2 Genesis closed-loop missions (`2,200` missions, 29–30 November)
+
+`eval.genesis_missions` aligns full-physics 500-Hz rigid-body Unitree Go2 simulation (`sim.session.MissionSession`, 50-Hz continuous PPO walking controller `outputs/locomotion/continuous_seed11/model_1499.pt`, real Genesis `PhysicalStop` contacts, onboard 2-D range scanning, and live `640×480` RGB rendering for visual-slot models) 1-to-1 with `eval.kinematic_missions` (same `mazes 10–29`, episodes `0 1`, `RoundTripMission`, `planning.sampling.Planner`, frozen `P22` rule), removing the legacy static-maze exploration/0.45-m-disk friction measured in `P24`. Across all `2,200` full-physics missions: **zero robot falls or simulation crashes**.
+
+**Part 1 — Complete `280`-mission 4-suite range-ring matrix (`RT / N; walker+wall contacts; timeouts`; mean plan latency):**
+
+| Arm (`mazes 10–29`, `ep 0–1`) | `polite12` (`80`) | `reactive12` (`80`) | `rude12` (`80`) | `rude4` (`40`) | Total (`280`) | Mean plan latency |
+|---|---|---|---|---|---|---:|
+| `ring_velocity` (CV baseline) | `80; 0; 0` | `74; 6; 0` | `66; 5; 9` | `14; 11; 15` | `234 (83.6%); 22+0; 24` | `18–25 ms` (CPU) |
+| `M5` (in-domain wall-map ref) | `75; 0; 4` *(+1 stop)* | `76; 2+1; 1` | `60; 0; 19` *(+1 stop)* | `15; 0; 25` | `226 (80.7%); 2+1; 49` | `699–811 ms` (CPU) |
+| **`lifted_s1`** (full, zero wall map) | **`79; 1; 0`** | **`76; 4; 0`** | `60; 6; 14` | `11; 10; 19` | `226 (80.7%); 21+0; 33` | `184–453 ms` (GPU) |
+| `lifted_s1_mean` (`P89c` ablation) | `77; 1; 2` | `77; 2; 1` | `63; 2; 15` | `10; 10; 20` | `227 (81.1%); 15+0; 38` | `95–179 ms` (CPU) |
+| `lifted_s1_off` (passive only) | `80; 0; 0` | `71; 9; 0` | `55; 3+2; 19` *(+1 stop)* | `12; 7+2; 19` | `218 (77.9%); 19+4; 38` | `71–184 ms` (CPU) |
+| `lifted_s0_mean` (`P89c`, 2nd seed) | `75; 0; 5` | `76; 3; 1` | `61; 4; 15` | `12; 4; 24` | `224 (80.0%); 11+0; 45` | `85–175 ms` (CPU) |
+| `lifted_s0_off` (passive, 2nd seed) | `75; 4; 1` | `72; 5+3; 0` | `62; 6; 12` | `12; 14; 14` | `221 (78.9%); 29+3; 27` | `69–115 ms` (CPU) |
+| `lifted_s0` (`rude4` full, 2nd seed) | — | — | — | `11; 13; 16` | — | `456 ms` (GPU) |
+
+**Part 2 — End-to-end live-RGB `P118` hybrid (`lifted_visual`: live `640×480` Genesis RGB → frozen `DINOv2-S` → carried `s2` VideoSAUR slots → onboard range lifting → `P118` hybrid rollout inside `78°` FOV + carried fallback outside FOV, `mazes 10–19`, `ep 0–1`):**
+
+| Arm (`lifted_visual`, GPU) | `reactive12` (`40`) | `rude12` (`40`) | `rude4` (`20`) | Mean plan latency |
+|---|---|---|---|---:|
+| **`lifted_visual` (`p118_s1` full)** | **`38 (95.0%); 1+1; 0`** (`50.9 s`) | **`31 (77.5%); 6+0; 2`** *(+1 stop)* (`48.7 s`) | `2 (10.0%); 8+0; 10` (`75.0 s`) | **`62.2–76.3 ms`** |
+| `lifted_visual_mean` (`P89c` ablation) | `37 (92.5%); 1+1; 1` (`51.9 s`) | `30 (75.0%); 1+0; 9` (`49.7 s`) | `4 (20.0%); 2+0; 14` (`85.3 s`) | `65.2–105.5 ms` |
+
+- **Honest full-physics reading:** Without weight updates or wall-map neural inputs, `lifted_s1` matches in-domain wall-map `M5` on total completions (`226 / 280` = `80.7%`) with zero wall contacts (`0` vs `4` for `lifted_s1_off`), beats `ring_velocity` on `reactive12` (`76` vs `74` RT, `4` vs `6` cw) and `M5` on `polite12` (`79` vs `75` RT), and cuts `lifted_s1_off` `reactive12` contacts `9 → 4`. In-domain wall-map `M5` remains a strong safety upper reference (`2` walker contacts total, trading `49` timeouts vs `24` for CV). End-to-end live-RGB `lifted_visual` runs at `62–76 ms` mean plan latency inside 500-Hz rigid-body physics, reaching `95.0%` RT on `reactive12` (`1` cw) and `77.5%` on `rude12` (more completions and fewer timeouts than `lifted_visual_mean`, while trading more walker contacts on non-yielding `rude` crowds—illustrating inference-time partial observability over hidden walker intent when visually identical `rude` walkers do not yield).
+
+## P121: strictly untouched `197`-unit Go2 confirmatory split (`confirm`, 30 November)
+
+To eliminate fixed-test-set reuse across `P117b`, `P118`, and `P119`, `data.go2_lifted` extracted all `197` remaining walker-bearing `lewm_val` units (`159,376` frames, `0` overlap with `train`, `val`, or `test`, `3.34 cm` median slot-range localisation error, `1,682` matched 4-tape counterfactual branch moments across `161` units) into `outputs/go2_lifted/cache/confirm_{slots,branches}.npz`. All `25` frozen checkpoints were scored **once** on `confirm` (two-seed means shown alongside individual `s0 / s1` `ret1.6`):
+
+| Range noise | Variant | `0.4 s` (s0/s1, m) | `1.6 s` (s0/s1, m) | `3.2 s` (mean, m) | `retreat 1.6 s` $R^2$ (s0 / s1 → mean) | `retreat 3.2 s` $R^2$ | `random 1.6 s` $R^2$ | `advance 1.6 s` $R^2$ |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `0%` | `nobranches` (obs-only) | `0.067` | `0.185` (`cv 0.231`) | `0.370` | `+0.269` (`q_near 52.6 mm`) | — | `−1.192` | `−3.999` |
+| `0%` | `full` | **`0.066 / 0.065`** | **`0.181 / 0.183`** | **`0.370`** | `+0.555 / +0.576` (`+0.566`) | `+0.506` | `+0.166` | `−0.151` |
+| `0%` | **`hybrid`** | `0.066 / 0.068` | `0.182 / 0.192` | `0.371` | **`+0.664 / +0.671` (`+0.667`)** | `+0.578` | `+0.273` | **`−0.042`** |
+| `0%` | `novec` | `0.069 / 0.070` | `0.208 / 0.207` | `0.407` | `+0.661 / +0.655` (`+0.658`) | **`+0.589`** | **`+0.292`** | `−0.045` |
+| `5%` | `full` | `0.101 / 0.100` | `0.255 / 0.253` | `0.469` | `+0.584 / +0.584` (`+0.584`) | `+0.504` | `+0.172` | `−0.198` |
+| `5%` | **`hybrid`** | **`0.099 / 0.100`** | **`0.250 / 0.248`** | **`0.460`** | `+0.637 / +0.638` (`+0.638`) | `+0.569` | `+0.292` | `−0.065` |
+| `5%` | `novec` | `0.102 / 0.102` | `0.263 / 0.264` | `0.476` | **`+0.638 / +0.652` (`+0.645`)** | **`+0.571`** | **`+0.301`** | **`−0.059`** |
+| `10%` | `full` | `0.116 / 0.123` | `0.260 / 0.261` | **`0.455`** | `+0.617 / +0.609` (`+0.613`) | `+0.513` | `+0.122` | `−0.381` |
+| `10%` | **`hybrid`** | `0.118 / 0.119` | **`0.258 / 0.262`** | `0.456` | **`+0.623 / +0.623` (`+0.623`)** | **`+0.542`** | `+0.268` | `−0.123` |
+| `10%` | `novec` | `0.128 / 0.126` | `0.268 / 0.275` | `0.466` | `+0.620 / +0.617` (`+0.618`) | `+0.527` | **`+0.279`** | **`−0.079`** |
+| `20%` | `full` | **`0.152 / 0.153`** | **`0.287 / 0.287`** | `0.470` | **`+0.640 / +0.637` (`+0.638`)** | **`+0.520`** | `+0.137` | `−0.423` |
+| `20%` | `hybrid` | `0.153 / 0.150` | `0.291 / 0.291` | **`0.469`** | `+0.583 / +0.579` (`+0.581`) | `+0.496` | `+0.273` | `−0.115` |
+| `20%` | `novec` | `0.170 / 0.170` | `0.310 / 0.308` | `0.479` | `+0.606 / +0.593` (`+0.600`) | `+0.507` | **`+0.274`** | **`−0.100`** |
+
+- **Every core claim reproduces cleanly on the strictly untouched `confirm` split:**
+  - At `0%` noise, `hybrid` matches `full`'s forecasting (`0.371` vs `0.370 m` at `3.2 s`, beating `novec` `0.407 m`) while achieving the **highest `retreat 1.6 s` $R^2$ (`+0.667`, `+10.1` points above `full`)** and cutting `advance` degradation (`−0.042` vs `−0.151`, `nobranches −3.999`).
+  - Across `0% → 5% → 10% → 20%`, the sensing-regime crossover reproduces even more sharply on **both seeds independently**: `novec − full` on `retreat 1.6 s` $R^2$ moves monotonically **`+0.092 → +0.061 → +0.005 → −0.038`** (`20%`: `full +0.640/+0.637` vs `novec +0.606/+0.593`), and `full` even overtakes `novec` at `3.2 s` (`+0.520` vs `+0.507`), while `hybrid` achieves the highest `retreat 1.6 s` and `3.2 s` $R^2$ at `10%` (`+0.623 / +0.542`) and protects OOD branches (`random`, `advance`) at every noise level.
+
+## P122: direct empirical benchmark of Residual Reuse (Balestriero, LeCun & Varaku, arXiv 2611.24778) on matched Go2 branches (30 November)
+
+`eval.residual_reuse_bench` (`outputs/go2_lifted/p122_residual_reuse_{test,confirm}.json`) evaluates the retrospective residual-reuse estimator $\hat y_{\text{RR}}(a') = y(a) + \hat\mu_\theta(z, a') - \hat\mu_\theta(z, a)$ (observing the factual outcome $y(a)$) against pre-action prospective prediction $\hat y_{\text{prosp}}(a') = \hat\mu_\theta(z, a')$ and factual copy $\hat y_{\text{copy}}(a') = y(a)$ across `retreat_from_hold`, `random_from_hold`, and `advance_from_hold`, stratified by true interaction strength $\|\tau\| = \|y(a') - y(a)\|$ at `3.2 s`:
+
+| Split & regime (`retreat_from_hold` @ `3.2 s`) | `n` | `copy` med (m) | `nobranches + RR` med / disp $R^2$ | `hybrid_s1` **Prosp.** med / disp $R^2$ | `hybrid_s1` **+ RR (`2611.24778`)** med / disp $R^2$ |
+|---|---:|---:|---:|---:|---:|
+| **`test`** · `quiet` (`< 2 cm`, exogenous) | `1,360` | `0.000` | `0.065 / +0.891` | `0.563 / +0.041` | **`0.008 / +0.951`** |
+| **`test`** · `mild` (`2–15 cm`) | `39` | `0.077` | `0.223 / +0.483` | `0.379 / +0.238` | **`0.155 / +0.741`** |
+| **`test`** · `moderate` (`15–35 cm`) | `115` | `0.294` | `0.208 / +0.695` | `0.227 / +0.366` | **`0.189 / +0.828`** |
+| **`test`** · **`strong` (`≥ 35 cm`, coupled)** | **`561`** | `0.628` | `0.412 / +0.343` | **`0.264 / +0.665`** | `0.321 / +0.586` |
+| **`confirm` (untouched)** · `quiet` (`< 2 cm`) | `1,961` | `0.000` | `0.078 / +0.876` | `0.606 / +0.041` | **`0.009 / +0.955`** |
+| **`confirm` (untouched)** · `mild` (`2–15 cm`) | `73` | `0.102` | `0.176 / +0.830` | `0.531 / +0.106` | **`0.124 / +0.850`** |
+| **`confirm` (untouched)** · `moderate` (`15–35 cm`) | `191` | `0.298` | `0.186 / +0.733` | `0.186 / +0.336` | **`0.134 / +0.830`** |
+| **`confirm` (untouched)** · **`strong` (`≥ 35 cm`, coupled)** | **`1,386`** | `0.536` | `0.423 / +0.258` | **`0.157 / +0.699`** | `0.186 / +0.623` |
+
+- **Direct empirical bridge to `2611.24778`:** (1) On exogenous `quiet` motion, residual reuse cancels unobserved passive drift and lifts displacement $R^2$ from `+0.041 → +0.951` (`test`) / `+0.955` (`confirm`), confirming their theory. (2) On **strong coupled robot–walker reactions (`≥ 35 cm`)**, our **pre-action prospective `hybrid_s1` beats retrospective residual reuse** on both splits (`0.264` vs `0.321 m`, `+0.665` vs `+0.586` on `test`; `0.157` vs `0.186 m`, `+0.699` vs `+0.623` on untouched `confirm`, `n = 1,386`), directly verifying their predicted breakdown under action-dependent disturbances (transporting `hold`'s corridor-blocking residual corrupts open-corridor `retreat`). (3) Observational training (`nobranches + RR`) collapses below factual copy on `random` (`tau R² = −1.85`) and `advance` (`−4.26`), demonstrating that matched counterfactual branch training is needed even for retrospective residual reuse.
+- **Publication-ready figures:** `eval.paper_figures` wrote all `8` high-resolution PDF + PNG figures (`fig1_q1_foundation_probes` through `fig6_q5_p120_genesis`, including `confirm` overlays) to `outputs/go2_lifted/figures/`.

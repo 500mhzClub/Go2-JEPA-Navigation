@@ -107,3 +107,24 @@ def test_lifted_planner_model_modes_and_shapes(tmp_path):
                                            pose=np.array([0., 0., 0.], np.float32)))
             out_b = pm_back.walkers({}, -r_xy, np.zeros((3, 16)), np.full(3, 16))
             assert np.allclose(out_b[:, :, 0], -out[:, :, 0], atol=1e-4)
+
+
+def test_add_radial_range_noise_preserves_bearing_and_is_deterministic():
+    from go2nav.training.go2_lifted import add_radial_range_noise, noise_max_step
+
+    pose = np.array([[1., -2., .3], [2., 0., -.5]], np.float32)
+    pos_w = np.array([[[3., -1.], [1., 1.]], [[4., 2.], [0., 0.]]], np.float32)
+    valid = np.array([[True, False], [True, True]], bool)
+    assert np.array_equal(add_radial_range_noise(pos_w, pose, valid, 0., seed=7), pos_w)
+    a = add_radial_range_noise(pos_w, pose, valid, .10, seed=7)
+    b = add_radial_range_noise(pos_w, pose, valid, .10, seed=7)
+    assert np.array_equal(a, b)
+    assert np.array_equal(a[0, 1], pos_w[0, 1])                                     # invalid slot untouched
+    # Bearing from camera origin must be preserved identically for valid slots
+    d_clean = pos_w - pose[:, None, :2]
+    d_noisy = a - pose[:, None, :2]
+    for t, k in ((0, 0), (1, 0), (1, 1)):
+        ang_c = np.arctan2(d_clean[t, k, 1], d_clean[t, k, 0])
+        ang_n = np.arctan2(d_noisy[t, k, 1], d_noisy[t, k, 0])
+        assert abs(ang_c - ang_n) < 1e-5
+    assert noise_max_step(0.) == .25 and noise_max_step(.10) > .60

@@ -13,6 +13,7 @@ walker replay from shared `train` moments; zero simulator states or branches are
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import time
 
@@ -24,7 +25,7 @@ from go2nav.models.lifted_world import (LiftedWorldConfig, LiftedWorldModel, lif
                                         to_local)
 from go2nav.training.run_log import RunLog, snapshot
 
-MEMORY_FRACTION = .82
+MEMORY_FRACTION = float(os.environ.get('GO2_LIFTED_MEM_FRAC', '.82'))
 DEFAULTS = dict(
     seed=0,
     steps=8000,
@@ -39,6 +40,7 @@ DEFAULTS = dict(
     move_min_m=.04,
     move_max_m=.25,
     max_step_m=.25,
+    range_noise_frac=0.,
     log_every=250,
     val_every=500,
     checkpoint_every=2000,
@@ -108,23 +110,46 @@ def label_free_slot_weights(starts, pos_w, valid, static_weight=.15, move_min=.0
     return w
 
 
+def add_radial_range_noise(pos_w, pose, valid, noise_frac, seed=0):
+    """P119 controlled depth-noise intervention: perturb every valid lifted slot's radial range from the robot camera
+    by multiplicative Gaussian noise N(0, noise_frac^2) while preserving exact bearing (matching monocular apparent-size
+    depth noise)."""
+    if not noise_frac or noise_frac <= 0.:
+        return pos_w
+    rng = np.random.default_rng(seed)
+    scale = np.clip(1.+rng.normal(0., float(noise_frac), size=valid.shape), .25, 2.5).astype(np.float32)
+    origin = pose[:, None, :2].astype(np.float32)
+    d = np.nan_to_num(pos_w, nan=0.).astype(np.float32)-origin
+    noisy = origin+d*scale[..., None]
+    return np.where(valid[..., None], noisy, pos_w).astype(np.float32)
+
+
+def noise_max_step(noise_frac, base=.25):
+    """Noise-aware label-free continuity threshold: admits noisy radial steps while still dropping >1 m wall jumps."""
+    return float(base+4.*max(0., float(noise_frac)))
+
+
 class Go2Split:
     """One Go2 split's lifted camera slots and counterfactual branches held on the GPU for zero-stall training."""
 
-    def __init__(self, slots_path, branches_path, device, static_weight=.15, move_min=.04, move_max=.25, max_step_m=.25):
+    def __init__(self, slots_path, branches_path, device, static_weight=.15, move_min=.04, move_max=.25,
+                 max_step_m=.25, range_noise_frac=0., noise_seed=0):
         d = np.load(slots_path, allow_pickle=False)
         starts = d['starts']
-        pos_w = d['pos_w']
         valid = d['valid']
-        weights = label_free_slot_weights(starts, pos_w, valid, static_weight, move_min, move_max)
-        self.max_step_m = max_step_m
+        pose = d['pose']
+        pos_w = add_radial_range_noise(d['pos_w'], pose, valid, range_noise_frac, seed=noise_seed)
+        eff_max_step = noise_max_step(range_noise_frac, max_step_m)
+        eff_move_max = noise_max_step(range_noise_frac, move_max)
+        weights = label_free_slot_weights(starts, pos_w, valid, static_weight, move_min, eff_move_max)
+        self.max_step_m = eff_max_step
 
         self.starts = starts
         self.vectors = torch.from_numpy(d['vectors']).to(device)                    # (N, 6, 128) float16
         self.pos_w = torch.from_numpy(np.nan_to_num(pos_w, nan=0.)).to(device)      # (N, 6, 2) float32
         self.valid = torch.from_numpy(valid).to(device)                             # (N, 6) bool
         self.weights = torch.from_numpy(weights).to(device)                         # (N, 6) float32
-        self.pose = torch.from_numpy(d['pose']).to(device)                          # (N, 3) float32
+        self.pose = torch.from_numpy(pose).to(device)                               # (N, 3) float32
 
         # Valid episode window starts (indices into flat N array)
         span = (HISTORY_STEPS+ROLLOUT_STEPS-1)*STEP_FRAMES
@@ -234,10 +259,13 @@ def train(cache_dir, out, cfg):
     torch.manual_seed(cfg['seed'])
     np.random.seed(cfg['seed'])
 
+    rn = float(cfg.get('range_noise_frac', 0.))
     tr = Go2Split(cache_dir/'train_slots.npz', cache_dir/'train_branches.npz', device,
-                  cfg['static_weight'], cfg['move_min_m'], cfg['move_max_m'], cfg['max_step_m'])
+                  cfg['static_weight'], cfg['move_min_m'], cfg['move_max_m'], cfg['max_step_m'],
+                  range_noise_frac=rn, noise_seed=101)
     va = Go2Split(cache_dir/'val_slots.npz', cache_dir/'val_branches.npz', device,
-                  cfg['static_weight'], cfg['move_min_m'], cfg['move_max_m'], cfg['max_step_m'])
+                  cfg['static_weight'], cfg['move_min_m'], cfg['move_max_m'], cfg['max_step_m'],
+                  range_noise_frac=rn, noise_seed=202)
     print(f'Loaded Go2 splits on {device}: train_win={len(tr.win_starts)}, train_br={len(tr.br_t0)}, '
           f'val_win={len(va.win_starts)}, val_br={len(va.br_t0)}', flush=True)
 
@@ -339,6 +367,7 @@ def main():
     t.add_argument('--branch-weight', type=float, default=DEFAULTS['branch_weight'])
     t.add_argument('--no-vectors', action='store_true')
     t.add_argument('--interaction-geom-only', action='store_true')
+    t.add_argument('--range-noise-frac', type=float, default=0.)
     t.add_argument('--passive-weight', type=float, default=DEFAULTS['model']['passive_weight'])
     t.add_argument('--lr', type=float, default=DEFAULTS['lr'])
     a = p.parse_args()
@@ -350,6 +379,7 @@ def main():
     cfg['branch_batch'] = a.branch_batch
     cfg['branch_weight'] = a.branch_weight
     cfg['lr'] = a.lr
+    cfg['range_noise_frac'] = float(a.range_noise_frac)
     cfg['model']['use_vectors'] = not a.no_vectors
     cfg['model']['interaction_geom_only'] = bool(a.interaction_geom_only)
     cfg['model']['passive_weight'] = a.passive_weight
