@@ -55,8 +55,27 @@ def _boot_r2(err2, ref2, units, n_boot=500, seed=0):
     return dict(value=round(pt, 4), low=round(float(lo), 4), high=round(float(hi), 4))
 
 
+def _boot_stat(fn, arrays, units, n_boot=500, seed=0):
+    units = np.asarray(units)
+    if len(units) == 0:
+        return None
+    pt = float(fn(*arrays))
+    uniq = np.unique(units)
+    if len(uniq) < 2:
+        return dict(value=round(pt, 4), low=round(pt, 4), high=round(pt, 4))
+    by_u = [np.flatnonzero(units == u) for u in uniq]
+    rng = np.random.default_rng(seed)
+    vals = []
+    for _ in range(n_boot):
+        pick = rng.integers(0, len(uniq), len(uniq))
+        idx = np.concatenate([by_u[i] for i in pick])
+        vals.append(float(fn(*(a[idx] for a in arrays))))
+    lo, hi = np.quantile(vals, (0.025, 0.975))
+    return dict(value=round(pt, 4), low=round(float(lo), 4), high=round(float(hi), 4))
+
+
 def _summarize(y_a, y_ap, y_t0, mu_a, mu_ap, units):
-    """Compute position errors and displacement/contrast R2 for `copy`, `prosp`, and `rr` (2611.24778)."""
+    """Compute position errors, displacement/contrast R2, and residual correlation corr(e(a'), e(a))."""
     if len(y_a) == 0:
         return dict(n=0)
     y_a, y_ap, y_t0 = np.asarray(y_a, float), np.asarray(y_ap, float), np.asarray(y_t0, float)
@@ -67,12 +86,30 @@ def _summarize(y_a, y_ap, y_t0, mu_a, mu_ap, units):
     yhat_prosp = mu_ap
     yhat_rr = y_a + (mu_ap - mu_a)
 
+    # Action-pair forecast residuals: e(a) = y(a) - mu(a), e(a') = y(a') - mu(a')
+    # Note: ||yhat_rr - y(a')||^2 = ||e(a') - e(a)||^2 = ||e(a')||^2 + ||e(a)||^2 - 2 e(a').e(a),
+    # so RR beats prospective in MSE iff (e(a').e(a)) / ||e(a)||^2 > 0.5.
+    ea = y_a - mu_a
+    eap = y_ap - mu_ap
+    dot_e = np.sum(ea * eap, axis=-1)
+    ea2 = np.sum(ea ** 2, axis=-1)
+    eap2 = np.sum(eap ** 2, axis=-1)
+
     disp2 = np.sum((y_ap - y_t0) ** 2, axis=-1)
     tau2 = np.sum((y_ap - y_a) ** 2, axis=-1)
     out = dict(
         n=int(len(y_a)),
         n_units=int(len(np.unique(units))),
         true_tau_median_m=round(float(np.median(np.sqrt(tau2))), 4),
+        pred_tau_median_m=round(float(np.median(np.linalg.norm(mu_ap - mu_a, axis=-1))), 4),
+        res_corr=_boot_stat(
+            lambda d, a2, b2: d.sum() / (np.sqrt(a2.sum() * b2.sum()) + 1e-12),
+            (dot_e, ea2, eap2), units,
+        ),
+        rr_breakeven_ratio=_boot_stat(
+            lambda d, a2: d.sum() / (a2.sum() + 1e-12),
+            (dot_e, ea2), units,
+        ),
     )
     for name, yh in (('copy', yhat_copy), ('prosp', yhat_prosp), ('rr', yhat_rr)):
         e = np.linalg.norm(yh - y_ap, axis=-1)
@@ -160,11 +197,16 @@ def score_model(world_path, slots_path, branches_path, device):
             yt0_a, mua_a, muap_a = np.asarray(yt0, float), np.asarray(mua, float), np.asarray(muap, float)
             uu_a = np.asarray(uu)
             tau_n = np.linalg.norm(yap_a - ya_a, axis=-1) if len(ya_a) else np.zeros(0)
-            entry = dict(all=_summarize(ya_a, yap_a, yt0_a, mua_a, muap_a, uu_a), by_strength={})
+            ptau_n = np.linalg.norm(muap_a - mua_a, axis=-1) if len(ya_a) else np.zeros(0)
+            entry = dict(all=_summarize(ya_a, yap_a, yt0_a, mua_a, muap_a, uu_a), by_strength={}, by_pred_strength={})
             for bname, lo, hi in BINS:
                 m = (tau_n >= lo) & (tau_n < hi)
                 entry['by_strength'][bname] = _summarize(
                     ya_a[m], yap_a[m], yt0_a[m], mua_a[m], muap_a[m], uu_a[m]
+                )
+                mp = (ptau_n >= lo) & (ptau_n < hi)
+                entry['by_pred_strength'][bname] = _summarize(
+                    ya_a[mp], yap_a[mp], yt0_a[mp], mua_a[mp], muap_a[mp], uu_a[mp]
                 )
             out[h_key] = entry
         return out
