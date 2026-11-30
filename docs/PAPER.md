@@ -46,9 +46,11 @@ memory?
 2. **Action to obstacle:** how the robot's actions change what moving obstacles do.
 3. **Obstacle progression:** how moving obstacles move on their own.
 
-## 2. The novelty angle
+## 2. The novelty angle (historical lab record; see `MANUSCRIPT_DRAFT.md` for current paper framing)
 
 ### 2.1 The gap
+
+> **Framing note (updated 30 November):** The four-column table below records the original 19 November project roadmap. As measured in `C1` below, *label-free discovery from motion without pretrained features* (column C) was achieved on the top-down toy (`P38h`), whereas first-person and simulated Go2 experiments use frozen self-supervised encoders (`DINOv2` + `VideoSAUR`, or depth/range lifting). The manuscript (`paper_bundle/MANUSCRIPT_DRAFT.md`) therefore frames the core novelty around **prospective counterfactual fidelity under action-coupled moving obstacles**: five empirically isolated failure modes, matched simulator branch supervision vs observational policy confounding, selective visual conditioning (`Hybrid`), and calibrated Decision Bank vs closed-loop planning trade-offs.
 
 As far as our search of 19 November found, no published system has all four of these, for navigation among moving
 obstacles:

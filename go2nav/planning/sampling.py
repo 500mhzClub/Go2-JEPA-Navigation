@@ -200,8 +200,11 @@ def make_model(name, seed=0):
     if name.startswith('objects:'):
         from go2nav.planning.object_model import ObjectModel
         return ObjectModel(name.partition(':')[2])
-    if name == 'social_force':
+    if name == 'social_force' or name.startswith('social_force:'):
         from go2nav.planning.lifted_model import SocialForcePlannerModel
+        if ':' in name:
+            A, B, r_sum = (float(x) for x in name.partition(':')[2].split(','))
+            return SocialForcePlannerModel(A=A, B=B, r_sum=r_sum)
         return SocialForcePlannerModel()
     if name.startswith(('lifted_gt:', 'lifted_gt_mean:', 'lifted_gt_off:')):
         from go2nav.planning.lifted_model import LiftedGTPlannerModel

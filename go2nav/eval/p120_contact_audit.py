@@ -160,8 +160,9 @@ def run_stats(out_path: Path):
             print(f'    {m}: {x["a_k"]} vs {x["b_k"]} / {x["n"]} | diff={x["diff_pp"]:+.2f} pp [{x["low_pp"]:+.2f}, {x["high_pp"]:+.2f}] | McNemar p={x["mcnemar_p"]}')
 
 
-def _replay_one_contact(row):
-    """Replay one Genesis `contact_walker` mission in a fresh process and inspect the final plans before contact."""
+def _replay_one_episode(row, *, mode='contact'):
+    """Replay one Genesis mission and inspect the final plans before contact (`mode='contact'`) or right around
+    the closest-approach near-pass (`mode='nearpass'`) using identical full-vs-off reaction queries."""
     import torch
     torch.set_num_threads(int(os.environ.get('GENESIS_TORCH_THREADS', '4')))
     from go2nav.eval.mission import episode_spec
@@ -179,7 +180,7 @@ def _replay_one_contact(row):
     placed = placement_for(row['set'], row['maze'], row['episode'], spec, episode, row['walkers'], row['kind'])
     dynamics = Dynamics(obstacles=placed) if placed else None
 
-    recent_plans = []  # keep last 6 plans before contact
+    all_plans = []
 
     with tempfile.TemporaryDirectory(prefix='cw_audit_') as tmp:
         session = MissionSession(spec, Path(tmp), policy_checkpoint=CONTINUOUS_POLICY, dynamics=dynamics,
@@ -199,8 +200,7 @@ def _replay_one_contact(row):
             res = orig_walkers(snapshot, xy, yaw, frames, *args, **kwargs)
             w_arr = res[0] if isinstance(res, tuple) else res
             last_call['xy'] = np.asarray(xy, np.float32).copy()
-            last_call['w_full'] = np.asarray(w_arr, np.float32).copy()
-            # Also query passive-only (`off`) on the exact same batch to measure reaction-head shift!
+            last_call['w_chosen'] = np.asarray(w_arr, np.float32).copy()
             prev_mode = planner.model.interaction_mode
             planner.model.interaction_mode = 'off'
             res_off = orig_walkers(snapshot, xy, yaw, frames, *args, **kwargs)
@@ -215,7 +215,6 @@ def _replay_one_contact(row):
             if 'xy' in last_call:
                 r_now = planner.model.ring_frames[-1]
                 c_now = planner.model.cam_frames[-1]
-                # Determine which ring slots were matched to live camera slots
                 matched_ring = set()
                 r_ok = np.flatnonzero((r_now['id'] >= 0) & np.isfinite(r_now['xy']).all(-1))
                 for rk in r_ok:
@@ -223,17 +222,18 @@ def _replay_one_contact(row):
                         dk = np.where(c_now['valid'], np.linalg.norm(c_now['xy'] - r_now['xy'][rk], axis=-1), np.inf)
                         if float(dk.min()) <= MATCH_M:
                             matched_ring.add(int(rk))
-                recent_plans.append(dict(
+                all_plans.append(dict(
                     frame=cur_frame[0],
-                    robot_xy=last_call['xy'][idx][:25].copy(),         # next 2.5 s
-                    w_full=last_call['w_full'][idx][:25].copy(),
+                    robot_xy=last_call['xy'][idx][:25].copy(),
+                    w_full=last_call['w_chosen'][idx][:25].copy(),
                     w_off=last_call['w_off'][idx][:25].copy(),
                     ring_xy=r_now['xy'].copy(),
                     matched_ring=sorted(matched_ring),
                     gt_wxy=last_call['snapshot']['walkers_xy'].copy(),
                     gt_rxy=last_call['snapshot']['xy'].copy(),
                 ))
-                del recent_plans[:-6]
+                if mode == 'contact':
+                    del all_plans[:-6]
             return idx
 
         planner.model.walkers = _wrap_walkers
@@ -242,12 +242,18 @@ def _replay_one_contact(row):
         requested = np.zeros(3, np.float32)
         queue, exit_, frame = [], 'timeout', 0
         cur_frame = [0]
+        min_w_dist, min_w_frame, min_w_idx = np.inf, 0, 0
         try:
             while True:
                 cur_frame[0] = frame
                 xy = session.base_xy.copy()
                 yaw = float(session.base_yaw)
                 w_xy = np.array([w.xy for w in session.obstacles.walkers], float)
+                if len(w_xy):
+                    ds_w = np.linalg.norm(w_xy - xy[None], axis=-1)
+                    wi = int(ds_w.argmin())
+                    if float(ds_w[wi]) < min_w_dist:
+                        min_w_dist, min_w_frame, min_w_idx = float(ds_w[wi]), frame, wi
                 state = mission.advance(xy, frame=frame, requested=requested)
                 if state['terminal'] is not None:
                     exit_ = 'round_trip' if state['terminal'] == 'OBSERVED_ROUND_TRIP_CANDIDATE' else 'timeout'
@@ -278,35 +284,37 @@ def _replay_one_contact(row):
 
         end_rxy = session.base_xy.copy()
         end_wxy = np.array([w.xy for w in session.obstacles.walkers], float)
-        col_w = int(np.linalg.norm(end_wxy - end_rxy[None], axis=-1).argmin())
+        if mode == 'contact':
+            ref_frame = frame
+            col_w = int(np.linalg.norm(end_wxy - end_rxy[None], axis=-1).argmin())
+            sel_plans = all_plans[-3:]
+        else:
+            ref_frame = min_w_frame
+            col_w = min_w_idx
+            before = [pl for pl in all_plans if pl['frame'] <= min_w_frame]
+            sel_plans = before[-3:]
 
-    # Analyse the last pre-contact plan (and the plan ~0.8-1.5s before contact)
     rec = dict(
-        suite=row.get('_suite', ''), maze=row['maze'], episode=row['episode'],
-        walkers=row['walkers'], kind=row['kind'], exit=exit_, contact_t_s=round(frame * FRAME_S, 1),
-        colliding_walker=col_w, plans=[],
+        suite=row.get('_suite', ''), mode=mode, maze=row['maze'], episode=row['episode'],
+        walkers=row['walkers'], kind=row['kind'], exit=exit_, ref_t_s=round(ref_frame * FRAME_S, 1),
+        min_w_dist_m=round(min_w_dist, 3), target_walker=col_w, plans=[],
     )
-    for pl in recent_plans[-3:]:
-        # Match colliding walker `col_w` at that plan time to closest ring slot
+    for pl in sel_plans:
         gt_w = pl['gt_wxy'][col_w]
         rk_dists = np.linalg.norm(pl['ring_xy'] - gt_w[None], axis=-1)
         rk = int(np.nanargmin(rk_dists)) if np.isfinite(rk_dists).any() else -1
         tracked_err = float(rk_dists[rk]) if rk >= 0 else float('nan')
         vis_matched = (rk in pl['matched_ring']) and tracked_err <= 0.45
-
-        # Compare predicted min robot-walker distance over next 2.5s under full vs passive-off
         if rk >= 0 and tracked_err <= 0.60 and np.abs(pl['w_full'][:, rk, 0]).max() < 50:
             d_full = float(np.linalg.norm(pl['robot_xy'] - pl['w_full'][:, rk], axis=-1).min())
             d_off = float(np.linalg.norm(pl['robot_xy'] - pl['w_off'][:, rk], axis=-1).min())
-            # Reaction vector magnitude at horizon 1.6s (step 15)
             h_idx = min(15, len(pl['w_full']) - 1)
             react_mag = float(np.linalg.norm(pl['w_full'][h_idx, rk] - pl['w_off'][h_idx, rk]))
             optimistic_clear_gain = d_full - d_off
         else:
             d_full = d_off = react_mag = optimistic_clear_gain = float('nan')
-
         rec['plans'].append(dict(
-            dt_before_contact_s=round((frame - pl['frame']) * FRAME_S, 2),
+            dt_before_ref_s=round((ref_frame - pl['frame']) * FRAME_S, 2),
             tracked_err_m=round(tracked_err, 3) if np.isfinite(tracked_err) else None,
             vis_matched=bool(vis_matched),
             pred_min_dist_full_m=round(d_full, 3) if np.isfinite(d_full) else None,
@@ -315,6 +323,76 @@ def _replay_one_contact(row):
             react_mag_16s_m=round(react_mag, 3) if np.isfinite(react_mag) else None,
         ))
     return rec
+
+
+def run_baserate(out_path: Path):
+    """Base-rate controls: (a) all 4 contacts of averaged-reaction visual_mean, and (b) 10 safe rude12 near-passes."""
+    import subprocess
+    import sys
+
+    def _run_list(targets, mode):
+        out = []
+        for idx, row in enumerate(targets):
+            t0 = time.time()
+            with tempfile.NamedTemporaryFile(suffix='.json', delete=False) as tf:
+                tmp_in = Path(tf.name)
+            tmp_out = tmp_in.with_suffix('.out.json')
+            tmp_in.write_text(json.dumps(dict(row, _mode=mode)))
+            subprocess.run([sys.executable, '-m', 'go2nav.eval.p120_contact_audit', '_one',
+                            '--in-json', str(tmp_in), '--out-json', str(tmp_out)], check=True)
+            res = json.loads(tmp_out.read_text())
+            tmp_in.unlink(missing_ok=True)
+            tmp_out.unlink(missing_ok=True)
+            out.append(res)
+            last_p = res['plans'][-1] if res['plans'] else {}
+            print(f'  [{mode} {idx+1}/{len(targets)}] {row["_suite"]} m{row["maze"]}e{row["episode"]}w{row["walkers"]} '
+                  f'vis={last_p.get("vis_matched")} opt_gain={last_p.get("optimistic_clear_gain_m")} ({time.time()-t0:.1f}s)', flush=True)
+        return out
+
+    # (a) All 4 contacts of visual_mean
+    mean_targets = []
+    for suite in ('reactive12_visual_p118_s1_mean', 'rude12_visual_p118_s1_mean', 'rude4_visual_p118_s1_mean'):
+        for fname, r in _load_suite(ROOT / suite).items():
+            if r['exit'] == 'contact_walker':
+                r['_suite'] = suite
+                mean_targets.append(r)
+
+    # (b) 10 closest-clearance completed round-trips on rude12_visual_p118_s1 (safe rude near-passes!)
+    near_rows = []
+    for fname, r in _load_suite(ROOT / 'rude12_visual_p118_s1').items():
+        if r['round_trip']:
+            r['_suite'] = 'rude12_visual_p118_s1'
+            near_rows.append(r)
+    near_rows.sort(key=lambda r: r['minimum_clearance_m'])
+    near_targets = near_rows[:10]
+
+    print(f'Running base-rate controls: {len(mean_targets)} visual_mean contacts + {len(near_targets)} safe rude12 near-passes...', flush=True)
+    mean_res = _run_list(mean_targets, 'contact')
+    near_res = _run_list(near_targets, 'nearpass')
+
+    def _agg(eps):
+        vis_eps = [e for e in eps if any(p['vis_matched'] for p in e['plans'])]
+        final_gains = [e['plans'][-1]['optimistic_clear_gain_m'] for e in vis_eps if e['plans'] and e['plans'][-1]['vis_matched'] and e['plans'][-1]['optimistic_clear_gain_m'] is not None]
+        mean3_gains = [float(np.mean([p['optimistic_clear_gain_m'] for p in e['plans'] if p['vis_matched'] and p['optimistic_clear_gain_m'] is not None])) for e in vis_eps]
+        max3_gains = [float(np.max([p['optimistic_clear_gain_m'] for p in e['plans'] if p['vis_matched'] and p['optimistic_clear_gain_m'] is not None])) for e in vis_eps]
+        return dict(
+            n=len(eps), n_vis=len(vis_eps),
+            n_final_gt2cm=sum(g > 0.02 for g in final_gains),
+            n_mean3_gt2cm=sum(g > 0.02 for g in mean3_gains),
+            n_max3_gt2cm=sum(g > 0.02 for g in max3_gains),
+            median_final_m=round(float(np.median(final_gains)), 3) if final_gains else None,
+            median_mean3_m=round(float(np.median(mean3_gains)), 3) if mean3_gains else None,
+            median_max3_m=round(float(np.median(max3_gains)), 3) if max3_gains else None,
+        )
+
+    report = dict(
+        visual_mean_contacts=dict(summary=_agg(mean_res), episodes=mean_res),
+        rude12_safe_nearpasses=dict(summary=_agg(near_res), episodes=near_res),
+    )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(report, indent=1) + '\n')
+    print('MEAN CONTACTS SUMMARY:', json.dumps(report['visual_mean_contacts']['summary']), flush=True)
+    print('SAFE NEARPASS SUMMARY:', json.dumps(report['rude12_safe_nearpasses']['summary']), flush=True)
 
 
 def run_contacts(out_path: Path):
@@ -378,6 +456,8 @@ def main():
     s1.add_argument('--out', type=Path, default=Path('outputs/go2_lifted/p120_stats_cis.json'))
     s2 = sub.add_parser('contacts')
     s2.add_argument('--out', type=Path, default=Path('outputs/go2_lifted/p120_contact_audit.json'))
+    s_br = sub.add_parser('baserate')
+    s_br.add_argument('--out', type=Path, default=Path('outputs/go2_lifted/p120_baserate_audit.json'))
     s3 = sub.add_parser('_one')
     s3.add_argument('--in-json', type=Path, required=True)
     s3.add_argument('--out-json', type=Path, required=True)
@@ -386,8 +466,11 @@ def main():
         run_stats(a.out)
     elif a.cmd == 'contacts':
         run_contacts(a.out)
+    elif a.cmd == 'baserate':
+        run_baserate(a.out)
     else:
-        res = _replay_one_contact(json.loads(a.in_json.read_text()))
+        row = json.loads(a.in_json.read_text())
+        res = _replay_one_episode(row, mode=row.get('_mode', 'contact'))
         a.out_json.write_text(json.dumps(res, indent=1) + '\n')
 
 

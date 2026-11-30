@@ -269,10 +269,10 @@ class LiftedGTPlannerModel(LiftedPlannerModel):
 
 
 class SocialForcePlannerModel:
-    """Analytical Helbing-style Social Force baseline on the exact same onboard `ring_walkers.Tracker` tracks."""
+    """Analytical Helbing-style Social Force baseline (fitted on train branches) on onboard `ring_walkers.Tracker` tracks."""
     takes_tapes = True
 
-    def __init__(self, A=0.60, B=0.35, r_sum=0.55, tau=0.50, v_max=0.40, slots_n=6):
+    def __init__(self, A=0.10, B=0.15, r_sum=0.55, tau=0.50, v_max=0.35, slots_n=6):
         self.A, self.B, self.r_sum, self.tau, self.v_max = A, B, r_sum, tau, v_max
         self.slots_n = slots_n
         self.tracker = ring_walkers.Tracker()
