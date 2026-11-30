@@ -200,6 +200,14 @@ def make_model(name, seed=0):
     if name.startswith('objects:'):
         from go2nav.planning.object_model import ObjectModel
         return ObjectModel(name.partition(':')[2])
+    if name == 'social_force':
+        from go2nav.planning.lifted_model import SocialForcePlannerModel
+        return SocialForcePlannerModel()
+    if name.startswith(('lifted_gt:', 'lifted_gt_mean:', 'lifted_gt_off:')):
+        from go2nav.planning.lifted_model import LiftedGTPlannerModel
+        prefix, _, path = name.partition(':')
+        mode = 'mean' if prefix == 'lifted_gt_mean' else ('off' if prefix == 'lifted_gt_off' else 'normal')
+        return LiftedGTPlannerModel(path, interaction_mode=mode)
     if name.startswith(('lifted:', 'lifted_mean:', 'lifted_off:')):
         from go2nav.planning.lifted_model import LiftedPlannerModel
         prefix, _, path = name.partition(':')

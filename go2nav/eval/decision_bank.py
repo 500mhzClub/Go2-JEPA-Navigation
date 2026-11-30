@@ -237,11 +237,14 @@ def score_mission(json_file, model, recover=None):
                         groups=None if groups is None else np.array(groups))
         return out
     planner.model.walkers = recorded_walkers
+    observes_gt = hasattr(planner.model, 'observe_gt')
     observes, records = hasattr(planner.model, 'observe'), hasattr(planner.model, 'record')
     at = {m['frame']: (j, m) for j, m in enumerate(meta['moments'])}
     rows, last = [], max(at, default=-1)
     for frame in range(last+1):
-        if observes:
+        if observes_gt:
+            planner.model.observe_gt(world.walkers_xy(), world.xy, world.yaw)
+        elif observes:
             planner.model.observe(frame*FRAME_S, world.scan(), world.xy, world.yaw, world.geometry)
         if frame in at:
             j, m = at[frame]

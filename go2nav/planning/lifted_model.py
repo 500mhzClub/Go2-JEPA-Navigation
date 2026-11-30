@@ -242,3 +242,94 @@ class LiftedPlannerModel:
         out = to_frames(knots, horizon)                                             # (K, horizon, S, 2)
         out[:, :, ~present_now] = FAR
         return out
+
+
+class LiftedGTPlannerModel(LiftedPlannerModel):
+    """Upper-bound diagnostic: identical trained `LiftedWorldModel`, fed noiseless ground-truth walker positions."""
+
+    def observe_gt(self, walkers_xy, xy, yaw):
+        pos = np.full((self.slots_n, 2), np.nan, np.float32)
+        seen = np.zeros(self.slots_n, bool)
+        ids = np.full(self.slots_n, -1, np.int32)
+        vel = np.zeros((self.slots_n, 2), np.float32)
+        w = np.asarray(walkers_xy, np.float32).reshape(-1, 2)
+        n = min(len(w), self.slots_n)
+        if n:
+            pos[:n] = w[:n]
+            seen[:n] = True
+            ids[:n] = np.arange(n, dtype=np.int32)
+            if self.frames:
+                prev = self.frames[-1]['xy'][:n]
+                ok = np.isfinite(prev).all(-1)
+                vel[:n] = np.where(ok[:, None], (pos[:n] - prev) / 0.1, 0.0)
+        self.frames.append(dict(xy=pos, seen=seen, id=ids, velocity=vel,
+                                pose=np.array([float(xy[0]), float(xy[1]), float(yaw)], np.float32)))
+        self.frames = self.frames[-(STEP_FRAMES * (self.history - 1) + 1):]
+        self.frame += 1
+
+
+class SocialForcePlannerModel:
+    """Analytical Helbing-style Social Force baseline on the exact same onboard `ring_walkers.Tracker` tracks."""
+    takes_tapes = True
+
+    def __init__(self, A=0.60, B=0.35, r_sum=0.55, tau=0.50, v_max=0.40, slots_n=6):
+        self.A, self.B, self.r_sum, self.tau, self.v_max = A, B, r_sum, tau, v_max
+        self.slots_n = slots_n
+        self.tracker = ring_walkers.Tracker()
+        self.slots = ring_walkers.Slots(slots_n)
+        self.fields, self.frame = None, 0
+        self.last = None
+
+    def bind(self, fields):
+        self.fields = fields
+
+    def observe(self, t, scan, xy, yaw, geometry):
+        found = ring_walkers.detect(*scan, xy, yaw, self.fields.wall_clearance)
+        self.tracker.update(t, found, ring_walkers.mount_of(xy, yaw), geometry)
+        position, seen, ids, _, velocity = self.slots.update(self.tracker, self.frame)
+        self.last = dict(xy=position.astype(np.float64), ids=ids.astype(np.int32),
+                         velocity=velocity.astype(np.float64))
+        self.frame += 1
+
+    def record(self, requested):
+        pass
+
+    def walkers(self, snapshot, xy, yaw, frames, geometry=None, requested=None):
+        count, horizon = xy.shape[:2]
+        if self.last is None:
+            return np.full((count, horizon, self.slots_n, 2), FAR, dtype=np.float64)
+        present = (self.last['ids'] >= 0) & np.isfinite(self.last['xy']).all(-1)
+        if not present.any():
+            return np.full((count, horizon, self.slots_n, 2), FAR, dtype=np.float64)
+
+        at_idx = np.flatnonzero(present)
+        n_w = len(at_idx)
+        p = np.broadcast_to(self.last['xy'][at_idx][None], (count, n_w, 2)).copy()
+        v0 = np.broadcast_to(self.last['velocity'][at_idx][None], (count, n_w, 2)).copy()
+        v = v0.copy()
+        dt = 0.1
+        traj = np.empty((count, horizon, n_w, 2), dtype=np.float64)
+        alive = np.ones((count, n_w), dtype=bool)
+
+        for t_i in range(horizon):
+            r_xy = xy[:, t_i, None, :]                                              # (K, 1, 2)
+            diff = p - r_xy                                                         # (K, W, 2)
+            dist = np.linalg.norm(diff, axis=-1, keepdims=True).clip(min=1e-4)
+            n_hat = diff / dist
+            # Exponential social repulsion from candidate robot position + relaxation toward observed desired velocity
+            f_rep = self.A * np.exp(np.clip((self.r_sum - dist) / self.B, -20.0, 4.0)) * n_hat
+            f_des = (v0 - v) / self.tau
+            v_next = v + (f_des + f_rep) * dt
+            spd = np.linalg.norm(v_next, axis=-1, keepdims=True)
+            v_next = np.where(spd > self.v_max, v_next * (self.v_max / np.maximum(spd, 1e-6)), v_next)
+            p_next = p + v_next * dt
+            if geometry is not None:
+                free = geometry.wall_distance(p_next) >= moving.RADIUS_M
+                alive = alive & free
+            p = np.where(alive[..., None], p_next, p)
+            v = np.where(alive[..., None], v_next, 0.0)
+            traj[:, t_i] = p
+
+        out = np.full((count, horizon, self.slots_n, 2), FAR, dtype=np.float64)
+        out[:, :, at_idx] = traj
+        return out
