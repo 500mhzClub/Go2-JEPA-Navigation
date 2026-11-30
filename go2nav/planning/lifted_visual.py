@@ -93,6 +93,7 @@ class LiftedVisualPlannerModel:
         self.prev_slots = s[:, -1]
         vec = s[0, 0].cpu().numpy().astype(np.float32)                              # (6, 128)
         own = masks[0, 0].float().argmax(0).cpu().numpy().reshape(ROWS, COLS)
+        self.last_own = own
 
         # 3. Lift each slot mask to world (x, y) using live onboard range scan
         rm_t, rv_t = np.asarray(scan[0], np.float32), np.asarray(scan[1], bool)
