@@ -108,21 +108,28 @@ class _OnlineBeliefTracker:
 
 
 def _expand_laplace_quadrature(frames_m: np.ndarray, sig_frames: np.ndarray, post_pi: np.ndarray,
-                               xy_robot: np.ndarray, quad_scale: float, geometry):
-    """Zero-mean, variance-preserving 3-point Laplace quadrature along the robot-walker closing axis.
+                               xy_robot: np.ndarray, quad_scale: float, geometry, quad_tau_s: float = None):
+    """Zero-mean 3-point Laplace quadrature along the robot-walker closing axis.
 
     For each intent mode m with mean mu_m(t), scale sigma_m(t), and posterior pi_m:
-      - center:  mu_m(t)                                 weight 0.50 * pi_m
-      - closing: mu_m(t) + c * sigma_m(t) * u_robot(t)   weight 0.25 * pi_m
-      - opening: mu_m(t) - c * sigma_m(t) * u_robot(t)   weight 0.25 * pi_m
+      - center:  mu_m(t)                                   weight 0.50 * pi_m
+      - closing: mu_m(t) + c(t) * sigma_m(t) * u_robot(t)  weight 0.25 * pi_m
+      - opening: mu_m(t) - c(t) * sigma_m(t) * u_robot(t)  weight 0.25 * pi_m
     At quad_scale = 1.0, c = sqrt(2) preserves the exact 1-D Laplace variance 2 * sigma^2 with zero mean bias.
+    When `quad_tau_s` is set (Receding-Horizon Quadrature), `c(t) = quad_scale * sqrt(2) * exp(-t / quad_tau_s)`
+    keeps full collision protection over the physical braking window while avoiding far-horizon corridor sealing.
     """
     c = float(quad_scale) * math.sqrt(2.0)
+    if quad_tau_s is not None and quad_tau_s > 0.0:
+        t_s = np.arange(frames_m.shape[1], dtype=np.float64) * 0.1          # 10 Hz frames
+        decay = np.exp(-t_s / float(quad_tau_s))[None, :, None, None]       # (1, horizon, 1, 1)
+    else:
+        decay = 1.0
     # Unit vector from predicted walker position toward robot position at each (tape, frame, mode)
     d = xy_robot[:, :, None, :] - frames_m                                  # (count, horizon, M, 2)
     nrm = np.linalg.norm(d, axis=-1, keepdims=True)
     u = np.where(nrm > 1e-4, d / np.maximum(nrm, 1e-4), 0.0)
-    delta = (c * sig_frames[..., None]) * u                                 # (count, horizon, M, 2)
+    delta = (c * decay * sig_frames[..., None]) * u                         # (count, horizon, M, 2)
     f_close = _clamp_to_walls(frames_m + delta, geometry)
     f_open = _clamp_to_walls(frames_m - delta, geometry)
     trajs = np.concatenate((frames_m, f_close, f_open), axis=2)             # (count, horizon, 3*M, 2)
@@ -135,7 +142,7 @@ class IBJEPAPlannerModel:
     takes_tapes = True
 
     def __init__(self, path, interaction_mode='normal', risk_mode='multimodal', online_bayes=True,
-                 quad_scale=0.0, device=None):
+                 quad_scale=0.0, quad_tau_s=None, device=None):
         self.device = torch.device(device or os.environ.get('LIFTED_DEVICE', 'cpu'))
         if self.device.type == 'cuda':
             torch.backends.cuda.enable_flash_sdp(False)
@@ -147,6 +154,7 @@ class IBJEPAPlannerModel:
         self.risk_mode = risk_mode                      # 'multimodal' or 'mean_traj'
         self.online_bayes = bool(online_bayes)
         self.quad_scale = float(quad_scale)
+        self.quad_tau_s = None if quad_tau_s is None else float(quad_tau_s)
         self.history = cfg.history
         self.slots_n = cfg.slots
         self.num_modes = self.model.num_modes
@@ -307,7 +315,8 @@ class IBJEPAPlannerModel:
                 if self.quad_scale > 0.0:
                     sig_knots = np.concatenate((np.zeros((count, 1, m), np.float64), mode_sig), axis=1)
                     sig_frames = to_frames(sig_knots[..., None], horizon)[..., 0]
-                    q_trajs, q_w = _expand_laplace_quadrature(frames_m, sig_frames, post_pi, xy, self.quad_scale, geometry)
+                    q_trajs, q_w = _expand_laplace_quadrature(
+                        frames_m, sig_frames, post_pi, xy, self.quad_scale, geometry, quad_tau_s=self.quad_tau_s)
                     all_trajs.append(q_trajs)
                     all_weights.append(np.broadcast_to(q_w[None], (count, len(q_w))))
                     all_groups.append(np.full(len(q_w), gi, dtype=np.int32))
@@ -340,7 +349,7 @@ class IBJEPAVisualPlannerModel:
     takes_tapes = True
 
     def __init__(self, world_path, interaction_mode='normal', risk_mode='multimodal', online_bayes=True,
-                 quad_scale=0.0, slots_path=DEFAULT_SLOTS, device=None):
+                 quad_scale=0.0, quad_tau_s=None, slots_path=DEFAULT_SLOTS, device=None):
         self.device = torch.device(device or os.environ.get('LIFTED_DEVICE', 'cuda' if torch.cuda.is_available() else 'cpu'))
         if self.device.type == 'cuda':
             torch.backends.cuda.enable_flash_sdp(False)
@@ -350,6 +359,7 @@ class IBJEPAVisualPlannerModel:
         self.risk_mode = risk_mode
         self.online_bayes = bool(online_bayes)
         self.quad_scale = float(quad_scale)
+        self.quad_tau_s = None if quad_tau_s is None else float(quad_tau_s)
         self.history = cfg.history
         self.slots_n = cfg.slots
         self.num_modes = self.model.num_modes
@@ -537,7 +547,8 @@ class IBJEPAVisualPlannerModel:
                 if self.quad_scale > 0.0:
                     sig_knots = np.concatenate((np.zeros((count, 1, m), np.float64), mode_sig_all[:, :, ck]), axis=1)
                     sig_frames = to_frames(sig_knots[..., None], horizon)[..., 0]
-                    q_trajs, q_w = _expand_laplace_quadrature(frames_m, sig_frames, post_pi, xy, self.quad_scale, geometry)
+                    q_trajs, q_w = _expand_laplace_quadrature(
+                        frames_m, sig_frames, post_pi, xy, self.quad_scale, geometry, quad_tau_s=self.quad_tau_s)
                     all_trajs.append(q_trajs)
                     all_weights.append(np.broadcast_to(q_w[None], (count, len(q_w))))
                     all_groups.append(np.full(len(q_w), gi, dtype=np.int32))
