@@ -233,7 +233,8 @@ def make_model(name, seed=0):
         return IBJEPAPlannerModel(path, interaction_mode=imode, risk_mode=rmode, online_bayes=obayes,
                                   quad_scale=qscale, quad_tau_s=qtau)
     if name.startswith(('ibjepa_visual:', 'ibjepa_visual_mean:', 'ibjepa_visual_off:', 'ibjepa_visual_nomm:',
-                        'ibjepa_visual_nobayes:', 'ibjepa_visual_quad:', 'ibjepa_visual_quad05:', 'ibjepa_visual_rhq:')):
+                        'ibjepa_visual_nobayes:', 'ibjepa_visual_quad:', 'ibjepa_visual_quad05:',
+                        'ibjepa_visual_rhq:', 'ibjepa_visual_adapt:')):
         from go2nav.planning.ib_jepa_planner import IBJEPAVisualPlannerModel
         prefix, _, path = name.partition(':')
         imode = 'mean' if prefix == 'ibjepa_visual_mean' else ('off' if prefix == 'ibjepa_visual_off' else 'normal')
@@ -241,8 +242,9 @@ def make_model(name, seed=0):
         obayes = prefix != 'ibjepa_visual_nobayes'
         qscale = 1.0 if prefix in ('ibjepa_visual_quad', 'ibjepa_visual_rhq') else (0.5 if prefix == 'ibjepa_visual_quad05' else 0.0)
         qtau = 1.6 if prefix == 'ibjepa_visual_rhq' else None
+        adapt = prefix == 'ibjepa_visual_adapt'
         return IBJEPAVisualPlannerModel(path, interaction_mode=imode, risk_mode=rmode, online_bayes=obayes,
-                                        quad_scale=qscale, quad_tau_s=qtau)
+                                        quad_scale=qscale, quad_tau_s=qtau, adaptive_jepa=adapt)
     if name.startswith('modes:') or name.startswith('expect:'):     # expect: a contact priced by its probability
         from go2nav.planning.object_model import ModesModel
         model = ModesModel(name.partition(':')[2])

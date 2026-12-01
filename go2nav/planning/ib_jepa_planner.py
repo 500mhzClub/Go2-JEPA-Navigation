@@ -163,6 +163,8 @@ class IBJEPAPlannerModel:
         self.belief_tracker = _OnlineBeliefTracker(self.num_modes)
         self.frames, self.fields, self.frame = [], None, 0
         self._pending_plan = None
+        self._pending_jepa = None
+        self.adaptive_jepa = False
         self.weights = None
         self.groups = None
         self.ends = None
@@ -183,13 +185,18 @@ class IBJEPAPlannerModel:
         self.frame += 1
 
     def record(self, requested):
+        req = np.asarray(requested, np.float32).reshape(-1)
         if self._pending_plan is not None and self.online_bayes and self.num_modes > 1:
             req0, target_fr, items = self._pending_plan
-            req = np.asarray(requested, np.float32).reshape(-1)
             k_exec = int(np.argmin(np.abs(req0 - req[None]).sum(-1)))
             for wid, pred_all, sig_all in items:
                 self.belief_tracker.store_prediction(wid, target_fr, pred_all[k_exec], sig_all[k_exec])
             self._pending_plan = None
+        if self._pending_jepa is not None and self.adaptive_jepa:
+            req0, target_fr, orig_t, h0_t, exp_lat0, wid_ck = self._pending_jepa
+            k_exec = int(np.argmin(np.abs(req0 - req[None]).sum(-1)))
+            self._jepa_target = (target_fr, orig_t, h0_t, exp_lat0[k_exec].detach(), wid_ck)
+            self._pending_jepa = None
 
     @torch.no_grad()
     def walkers(self, snapshot, xy, yaw, frames, geometry=None, requested=None):
@@ -349,7 +356,7 @@ class IBJEPAVisualPlannerModel:
     takes_tapes = True
 
     def __init__(self, world_path, interaction_mode='normal', risk_mode='multimodal', online_bayes=True,
-                 quad_scale=0.0, quad_tau_s=None, slots_path=DEFAULT_SLOTS, device=None):
+                 quad_scale=0.0, quad_tau_s=None, adaptive_jepa=False, slots_path=DEFAULT_SLOTS, device=None):
         self.device = torch.device(device or os.environ.get('LIFTED_DEVICE', 'cuda' if torch.cuda.is_available() else 'cpu'))
         if self.device.type == 'cuda':
             torch.backends.cuda.enable_flash_sdp(False)
@@ -360,6 +367,7 @@ class IBJEPAVisualPlannerModel:
         self.online_bayes = bool(online_bayes)
         self.quad_scale = float(quad_scale)
         self.quad_tau_s = None if quad_tau_s is None else float(quad_tau_s)
+        self.adaptive_jepa = bool(adaptive_jepa) and bool(cfg.use_jepa_ema)
         self.history = cfg.history
         self.slots_n = cfg.slots
         self.num_modes = self.model.num_modes
@@ -375,6 +383,10 @@ class IBJEPAVisualPlannerModel:
         self.belief_tracker = _OnlineBeliefTracker(self.num_modes)
         self.cam_frames, self.ring_frames, self.fields, self.frame = [], [], None, 0
         self._pending_plan = None
+        self._pending_jepa = None
+        self._jepa_target = None
+        self._jepa_surprise = {}
+        self._sigreg_energy = 1.0
         self.weights = None
         self.groups = None
         self.ends = None
@@ -435,13 +447,18 @@ class IBJEPAVisualPlannerModel:
         raise RuntimeError('IBJEPAVisualPlannerModel requires live RGB via observe_rgb')
 
     def record(self, requested):
+        req = np.asarray(requested, np.float32).reshape(-1)
         if self._pending_plan is not None and self.online_bayes and self.num_modes > 1:
             req0, target_fr, items = self._pending_plan
-            req = np.asarray(requested, np.float32).reshape(-1)
             k_exec = int(np.argmin(np.abs(req0 - req[None]).sum(-1)))
             for wid, pred_all, sig_all in items:
                 self.belief_tracker.store_prediction(wid, target_fr, pred_all[k_exec], sig_all[k_exec])
             self._pending_plan = None
+        if self._pending_jepa is not None and self.adaptive_jepa:
+            req0, target_fr, orig_t, h0_t, exp_lat0, wid_ck = self._pending_jepa
+            k_exec = int(np.argmin(np.abs(req0 - req[None]).sum(-1)))
+            self._jepa_target = (target_fr, orig_t, h0_t, exp_lat0[k_exec].detach(), wid_ck)
+            self._pending_jepa = None
 
     @torch.no_grad()
     def walkers(self, snapshot, xy, yaw, frames, geometry=None, requested=None):
@@ -492,6 +509,27 @@ class IBJEPAVisualPlannerModel:
 
         amp = self.device.type == 'cuda'
         with torch.autocast(self.device.type, dtype=torch.bfloat16, enabled=amp):
+            if self.adaptive_jepa:
+                # 1. Self-supervised SIGReg isotropic energy (instantaneous OOD texture detector)
+                z_now, _, _, _ = self.model.encode_obs(hv, hp_loc, valid=hval, target=True)
+                matched_ck_now = list(matched.values())
+                if matched_ck_now:
+                    e_now = float(z_now[0, -1, matched_ck_now].float().square().mean().item())
+                    self._sigreg_energy = 0.80 * self._sigreg_energy + 0.20 * e_now
+                # 2. Online EMA JEPA latent prediction surprise (1 - cos(z_hat, z_EMA))
+                if self._jepa_target is not None and self.frame >= self._jepa_target[0]:
+                    _, p_orig, p_h0, p_lat, p_wid_ck = self._jepa_target
+                    hp_loc_p = to_local(hp_w, p_orig[None, None, None], p_h0[None, None, None])
+                    z_tgt, _, _, _ = self.model.encode_obs(hv, hp_loc_p, valid=hval, target=True)
+                    zt = z_tgt[0, -1].float()
+                    for wid_p, ck_p in p_wid_ck:
+                        if bool(hval[0, -1, ck_p]):
+                            cs = torch.nn.functional.cosine_similarity(p_lat[ck_p].float()[None], zt[ck_p][None]).item()
+                            err_cos = float(1.0 - cs)
+                            prev_s = self._jepa_surprise.get(wid_p, 0.25)
+                            self._jepa_surprise[wid_p] = 0.65 * prev_s + 0.35 * err_cos
+                    self._jepa_target = None
+
             self.model.interaction_mode = 'off'
             ro_pass = self.model.rollout_modes(hv, hp_loc, rp_loc[:1], steps, hist_valid=hval)
             matched_ck = list(matched.values())
@@ -500,6 +538,7 @@ class IBJEPAVisualPlannerModel:
             if self.interaction_mode == 'off' or not near.any():
                 mode_loc = ro_pass['mode_pos'].expand(count, -1, -1, -1, -1)
                 sig_t = ro_pass['mode_sigma'].expand(count, -1, -1, -1)
+                exp_lat0 = ro_pass['exp_lat'][:, 0].expand(count, -1, -1) if self.adaptive_jepa else None
             elif self.interaction_mode == 'normal' and not near.all():
                 idx = torch.nonzero(near, as_tuple=False).squeeze(-1)
                 self.model.interaction_mode = 'normal'
@@ -509,6 +548,11 @@ class IBJEPAVisualPlannerModel:
                 mode_loc[idx] = ro_n['mode_pos']
                 sig_t = ro_pass['mode_sigma'].expand(count, -1, -1, -1).clone()
                 sig_t[idx] = ro_n['mode_sigma']
+                if self.adaptive_jepa:
+                    exp_lat0 = ro_pass['exp_lat'][:, 0].expand(count, -1, -1).clone()
+                    exp_lat0[idx] = ro_n['exp_lat'][:, 0]
+                else:
+                    exp_lat0 = None
             else:
                 self.model.interaction_mode = self.interaction_mode
                 self.model.response_group = count
@@ -516,6 +560,7 @@ class IBJEPAVisualPlannerModel:
                                                 rp_loc, steps, hist_valid=hval.expand(count, -1, -1))
                 mode_loc = ro_a['mode_pos']
                 sig_t = ro_a['mode_sigma']
+                exp_lat0 = ro_a['exp_lat'][:, 0] if self.adaptive_jepa else None
         self.model.interaction_mode = 'normal'
         mode_loc = mode_loc.float()
         mode_sig_all = sig_t.float().cpu().numpy()                          # (count, steps, K, M)
@@ -525,6 +570,7 @@ class IBJEPAVisualPlannerModel:
         all_trajs, all_weights, all_groups = [], [], []
         all_ends = np.full((count, len(at_idx), 2), FAR, dtype=np.float64)
         pending_items = []
+        jepa_wid_ck = []
         for gi, rk in enumerate(at_idx):
             if rk not in matched:
                 # Out-of-FOV walker: constant-velocity single future
@@ -535,6 +581,7 @@ class IBJEPAVisualPlannerModel:
                 continue
             ck = matched[rk]
             wid = int(r_now['id'][rk])
+            jepa_wid_ck.append((wid, ck))
             post_pi = self.belief_tracker.posterior(wid, prior_all[ck]) if self.online_bayes else prior_all[ck]
             if self.online_bayes and m > 1 and requested is not None:
                 pending_items.append((wid, mode_w[:, 0, ck].copy(), mode_sig_all[:, 0, ck].copy()))
@@ -544,11 +591,17 @@ class IBJEPAVisualPlannerModel:
             frames_m = to_frames(knots_m, horizon)                          # (count, horizon, M, 2)
             all_ends[:, gi] = frames_m[:, -1, int(np.argmax(post_pi))]
             if use_mm:
-                if self.quad_scale > 0.0:
+                if self.adaptive_jepa:
+                    u_dyn = float(np.clip((self._jepa_surprise.get(wid, 0.25) - 0.22) / 0.16, 0.0, 1.0))
+                    u_ood = float(np.clip((self._sigreg_energy - 1.04) / 0.10, 0.0, 1.0))
+                    eff_q = max(u_dyn, u_ood)
+                else:
+                    eff_q = self.quad_scale
+                if eff_q > 0.05:
                     sig_knots = np.concatenate((np.zeros((count, 1, m), np.float64), mode_sig_all[:, :, ck]), axis=1)
                     sig_frames = to_frames(sig_knots[..., None], horizon)[..., 0]
                     q_trajs, q_w = _expand_laplace_quadrature(
-                        frames_m, sig_frames, post_pi, xy, self.quad_scale, geometry, quad_tau_s=self.quad_tau_s)
+                        frames_m, sig_frames, post_pi, xy, eff_q, geometry, quad_tau_s=self.quad_tau_s)
                     all_trajs.append(q_trajs)
                     all_weights.append(np.broadcast_to(q_w[None], (count, len(q_w))))
                     all_groups.append(np.full(len(q_w), gi, dtype=np.int32))
@@ -565,6 +618,10 @@ class IBJEPAVisualPlannerModel:
         if pending_items and requested is not None:
             self._pending_plan = (np.asarray(requested[:, 0], np.float32).copy(),
                                   self.frame + STEP_FRAMES - 1, pending_items)
+        if self.adaptive_jepa and exp_lat0 is not None and jepa_wid_ck and requested is not None:
+            self._pending_jepa = (np.asarray(requested[:, 0], np.float32).copy(),
+                                  self.frame + STEP_FRAMES - 1, orig.detach(), h0.detach(),
+                                  exp_lat0.detach(), jepa_wid_ck)
 
         walkers_out = np.concatenate(all_trajs, axis=2)
         if use_mm:
