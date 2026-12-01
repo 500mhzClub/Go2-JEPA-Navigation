@@ -221,11 +221,34 @@ def make_model(name, seed=0):
         prefix, _, path = name.partition(':')
         mode = 'mean' if prefix == 'lifted_visual_mean' else ('off' if prefix == 'lifted_visual_off' else 'normal')
         return LiftedVisualPlannerModel(path, interaction_mode=mode)
+    if name.startswith('lifted_ens:'):
+        from go2nav.planning.ib_jepa_planner import LiftedEnsemblePlannerModel
+        return LiftedEnsemblePlannerModel(name.partition(':')[2])
     if name.startswith('lifted_resquad_c'):
         from go2nav.planning.ib_jepa_planner import LiftedResidualQuadPlannerModel
         prefix, _, path = name.partition(':')
         c_val = float(prefix[len('lifted_resquad_c'):])
         return LiftedResidualQuadPlannerModel(path, quad_c=c_val)
+    if name.startswith('cmpc_'):
+        import math
+        import re
+        from go2nav.planning.ib_jepa_planner import IBJEPAPlannerModel, IBJEPAVisualPlannerModel
+        prefix, _, path = name.partition(':')
+        is_vis = prefix.startswith('cmpc_visual_')
+        rest = prefix[len('cmpc_visual_'):] if is_vis else prefix[len('cmpc_'):]
+        m_spec = re.fullmatch(r'(?:(ps)_)?(?:(rh(?:[0-9.]+)?)_)?(?:tb(\d+)_)?c([0-9.]+)(?:_(nobayes))?', rest)
+        if not m_spec:
+            raise ValueError(f'Invalid cmpc spec: {prefix}')
+        psafe = m_spec.group(1) == 'ps'
+        rh_tok = m_spec.group(2)
+        qtau = None if rh_tok is None else (1.6 if rh_tok == 'rh' else float(rh_tok[2:]))
+        tb = int(m_spec.group(3)) if m_spec.group(3) else 8
+        c_val = float(m_spec.group(4))
+        obayes = m_spec.group(5) != 'nobayes'
+        cls = IBJEPAVisualPlannerModel if is_vis else IBJEPAPlannerModel
+        return cls(path, interaction_mode='normal', risk_mode='multimodal',
+                   online_bayes=obayes, quad_scale=c_val / math.sqrt(2.0), quad_tau_s=qtau,
+                   contingency_tb=tb, prefix_safe=psafe)
     if name.startswith('ibjepa_c'):
         import math
         from go2nav.planning.ib_jepa_planner import IBJEPAPlannerModel
@@ -427,6 +450,10 @@ class Planner:
                 raise ValueError("P22b's value is read under the frozen rule (GO2NAV_EXACT=1)")
             groups = self.model.groups if weights is not None else np.arange(walkers.shape[2])
             weights = weights if weights is not None else np.ones((count, walkers.shape[2]))
+            c_info = getattr(self.model, 'contingency_info', None)
+            if c_info is not None and self.value is None:
+                from go2nav.planning.contingency import contingency_costs
+                return contingency_costs(self, snapshot, target, requested, xy, yaw, walls, walkers, weights, groups, c_info)
             return self.expected_costs(snapshot, target, xy, yaw, walls, walkers, weights, groups)
         clearance = walls
         if walkers.shape[2]:

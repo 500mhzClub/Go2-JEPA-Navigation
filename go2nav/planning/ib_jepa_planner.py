@@ -51,32 +51,42 @@ def _load_ibjepa(path, device):
 class _OnlineBeliefTracker:
     """Maintains per-walker-ID online Bayesian log-likelihood ratios over `M` latent intent modes.
 
-    At every 0.4 s step, compares the actually observed walker position `obs_xy` against each
-    mode's previous 1-step prediction `(pred_xy_m, sigma_m)` and smoothly blends the resulting
-    online likelihood with the IB-JEPA encoder's history-based prior `prior_pi`.
+    Scores both short-horizon (0.4 s) and multi-step (1.6 s, 3.2 s) executed-tape forecasts once
+    their target frame arrives (gating multi-step forecasts on robot-trajectory execution fidelity
+    `||x_rob_obs - x_rob_plan|| <= 0.25 m` so action-conditioned mode predictions remain valid).
+    Multi-step horizons resolve intent even while holding still, where 0.4 s spread is < 1.5 cm
+    but 1.6-3.2 s spread reaches 15-50 cm.
     """
 
-    def __init__(self, num_modes: int, decay: float = 0.70, max_ll_abs: float = 4.0):
+    def __init__(self, num_modes: int, decay: float = 0.85, max_ll_abs: float = 8.0):
         self.num_modes = num_modes
         self.decay = decay
         self.max_ll_abs = max_ll_abs
         self.log_like = {}      # walker_id -> np.ndarray (M,)
-        self.pending = {}       # walker_id -> (pred_frame_idx, pred_xy (M, 2), sigma (M,))
+        self.pending = {}       # walker_id -> list of (target_frame, pred_xy (M,2), sigma (M,), rob_xy (2,) or None)
 
-    def observe(self, frame_idx: int, ids: np.ndarray, xy: np.ndarray):
+    def observe(self, frame_idx: int, ids: np.ndarray, xy: np.ndarray, rob_xy=None):
         if self.num_modes <= 1:
             return
+        rob_xy_arr = None if rob_xy is None else np.asarray(rob_xy, dtype=np.float64)
         for k, wid in enumerate(ids):
             wid = int(wid)
             if wid < 0 or not np.isfinite(xy[k]).all():
                 continue
-            pend = self.pending.get(wid)
-            if pend is None:
+            q = self.pending.get(wid)
+            if not q:
                 continue
-            target_fr, pred_xy, sig = pend
-            if frame_idx >= target_fr:
-                # Only update when intent modes actually diverged (>1.5 cm spread); otherwise
-                # the residual is pure passive tracking noise and carries zero intent signal.
+            keep = []
+            for item in q:
+                target_fr, pred_xy, sig, plan_rob_xy = item
+                if frame_idx < target_fr:
+                    keep.append(item)
+                    continue
+                # For multi-step predictions, require the robot actually stayed near the planned pose
+                if plan_rob_xy is not None and rob_xy_arr is not None:
+                    if float(np.linalg.norm(rob_xy_arr - plan_rob_xy)) > 0.25:
+                        continue
+                # Only update when intent modes actually diverged (>1.5 cm spread)
                 spread = float(np.linalg.norm(pred_xy - pred_xy[0:1], axis=-1).max())
                 if spread > 0.015:
                     err = np.abs(pred_xy - xy[k][None]).sum(-1)            # (M,)
@@ -89,6 +99,9 @@ class _OnlineBeliefTracker:
                     upd = self.decay * prev + ll
                     upd = np.clip(upd - upd.max(), -self.max_ll_abs, 0.0)
                     self.log_like[wid] = upd
+            if keep:
+                self.pending[wid] = keep[-12:]
+            else:
                 del self.pending[wid]
 
     def posterior(self, wid: int, prior_pi: np.ndarray) -> np.ndarray:
@@ -102,9 +115,14 @@ class _OnlineBeliefTracker:
         p = np.exp(log_p)
         return p / np.clip(p.sum(), 1e-9, None)
 
-    def store_prediction(self, wid: int, target_frame: int, pred_xy_m: np.ndarray, sigma_m: np.ndarray):
+    def store_prediction(self, wid: int, target_frame: int, pred_xy_m: np.ndarray, sigma_m: np.ndarray,
+                         plan_rob_xy=None):
         if self.num_modes > 1 and int(wid) >= 0:
-            self.pending[int(wid)] = (int(target_frame), pred_xy_m.astype(np.float64), sigma_m.astype(np.float64))
+            q = self.pending.setdefault(int(wid), [])
+            pr = None if plan_rob_xy is None else np.asarray(plan_rob_xy, dtype=np.float64).copy()
+            q.append((int(target_frame), pred_xy_m.astype(np.float64), sigma_m.astype(np.float64), pr))
+            if len(q) > 12:
+                self.pending[int(wid)] = q[-12:]
 
 
 def _expand_laplace_quadrature(frames_m: np.ndarray, sig_frames: np.ndarray, post_pi: np.ndarray,
@@ -143,7 +161,7 @@ class IBJEPAPlannerModel:
     takes_tapes = True
 
     def __init__(self, path, interaction_mode='normal', risk_mode='multimodal', online_bayes=True,
-                 quad_scale=0.0, quad_tau_s=None, device=None):
+                 quad_scale=0.0, quad_tau_s=None, contingency_tb=0, prefix_safe=False, device=None):
         self.device = torch.device(device or os.environ.get('LIFTED_DEVICE', 'cpu'))
         if self.device.type == 'cuda':
             torch.backends.cuda.enable_flash_sdp(False)
@@ -156,6 +174,9 @@ class IBJEPAPlannerModel:
         self.online_bayes = bool(online_bayes)
         self.quad_scale = float(quad_scale)
         self.quad_tau_s = None if quad_tau_s is None else float(quad_tau_s)
+        self.contingency_tb = int(contingency_tb)
+        self.prefix_safe = bool(prefix_safe)
+        self.contingency_info = None
         self.history = cfg.history
         self.slots_n = cfg.slots
         self.num_modes = self.model.num_modes
@@ -180,7 +201,7 @@ class IBJEPAPlannerModel:
         self.tracker.update(t, found, ring_walkers.mount_of(xy, yaw), geometry)
         position, seen, ids, _, velocity = self.slots.update(self.tracker, self.frame)
         if self.online_bayes:
-            self.belief_tracker.observe(self.frame, ids, position)
+            self.belief_tracker.observe(self.frame, ids, position, rob_xy=xy)
         self.frames.append(dict(xy=position.astype(np.float32), seen=seen.copy(), id=ids.astype(np.int32),
                                 velocity=velocity.astype(np.float32),
                                 pose=np.array([float(xy[0]), float(xy[1]), float(yaw)], np.float32)))
@@ -190,10 +211,12 @@ class IBJEPAPlannerModel:
     def record(self, requested):
         req = np.asarray(requested, np.float32).reshape(-1)
         if self._pending_plan is not None and self.online_bayes and self.num_modes > 1:
-            req0, target_fr, items = self._pending_plan
+            req0, base_fr, items = self._pending_plan
             k_exec = int(np.argmin(np.abs(req0 - req[None]).sum(-1)))
-            for wid, pred_all, sig_all in items:
-                self.belief_tracker.store_prediction(wid, target_fr, pred_all[k_exec], sig_all[k_exec])
+            for wid, step_idx, pred_all, sig_all, rob_all in items:
+                target_fr = base_fr + (step_idx + 1) * STEP_FRAMES - 1
+                pr = None if (step_idx == 0 or rob_all is None) else rob_all[k_exec]
+                self.belief_tracker.store_prediction(wid, target_fr, pred_all[k_exec], sig_all[k_exec], plan_rob_xy=pr)
             self._pending_plan = None
         if self._pending_jepa is not None and self.adaptive_jepa:
             req0, target_fr, orig_t, h0_t, exp_lat0, wid_ck = self._pending_jepa
@@ -214,7 +237,7 @@ class IBJEPAPlannerModel:
         now = picks[-1]
         present_now = (now['id'] >= 0) & np.isfinite(now['xy']).all(-1)
         if not present_now.any():
-            self.weights = None; self.groups = None; self.ends = None
+            self.weights = None; self.groups = None; self.ends = None; self.contingency_info = None
             return np.full((count, horizon, self.slots_n, 2), FAR, dtype=np.float64)
 
         origin_np = now['pose'][:2]
@@ -310,6 +333,8 @@ class IBJEPAPlannerModel:
         all_groups = []
         all_ends = np.full((count, n_pres, 2), FAR, dtype=np.float64)
         pending_items = []
+        c_frames_m, c_sig_frames, c_post_pi = [], [], []
+        use_cmpc = use_mm and self.contingency_tb > 0
 
         for gi, k in enumerate(present_idx):
             mode_w = mode_w_all[gi]
@@ -317,7 +342,11 @@ class IBJEPAPlannerModel:
             prior_pi = prior_all[gi]
             post_pi = self.belief_tracker.posterior(int(now['id'][k]), prior_pi) if self.online_bayes else prior_pi
             if self.online_bayes and m > 1 and requested is not None:
-                pending_items.append((int(now['id'][k]), mode_w[:, 0].copy(), mode_sig[:, 0].copy()))
+                for st_i in (0, 3, 7):
+                    if st_i < mode_w.shape[1]:
+                        rob_st = fut_r[:, st_i].copy() if st_i > 0 else None
+                        pending_items.append((int(now['id'][k]), st_i, mode_w[:, st_i].copy(),
+                                              mode_sig[:, st_i].copy(), rob_st))
 
             start_k = np.broadcast_to(now['xy'][k][None, None, None], (count, 1, m, 2))
             knots_m = np.concatenate((start_k, mode_w), 1)                  # (count, steps+1, M, 2)
@@ -326,12 +355,13 @@ class IBJEPAPlannerModel:
             best_m = int(np.argmax(post_pi))
             all_ends[:, gi] = frames_m[:, -1, best_m]
 
+            sig_frames_cur = None
             if use_mm:
                 if self.quad_scale > 0.0:
                     sig_knots = np.concatenate((np.zeros((count, 1, m), np.float64), mode_sig), axis=1)
-                    sig_frames = to_frames(sig_knots[..., None], horizon)[..., 0]
+                    sig_frames_cur = to_frames(sig_knots[..., None], horizon)[..., 0]
                     q_trajs, q_w = _expand_laplace_quadrature(
-                        frames_m, sig_frames, post_pi, xy, self.quad_scale, geometry, quad_tau_s=self.quad_tau_s)
+                        frames_m, sig_frames_cur, post_pi, xy, self.quad_scale, geometry, quad_tau_s=self.quad_tau_s)
                     all_trajs.append(q_trajs)
                     all_weights.append(np.broadcast_to(q_w[None], (count, len(q_w))))
                     all_groups.append(np.full(len(q_w), gi, dtype=np.int32))
@@ -339,6 +369,10 @@ class IBJEPAPlannerModel:
                     all_trajs.append(frames_m)                              # (count, horizon, M, 2)
                     all_weights.append(np.broadcast_to(post_pi[None], (count, m)))
                     all_groups.append(np.full(m, gi, dtype=np.int32))
+                if use_cmpc:
+                    c_frames_m.append(frames_m)
+                    c_sig_frames.append(sig_frames_cur)
+                    c_post_pi.append(post_pi.copy())
             else:
                 exp_f = (frames_m * post_pi[None, None, :, None]).sum(axis=2, keepdims=True)
                 all_trajs.append(exp_f)
@@ -347,15 +381,20 @@ class IBJEPAPlannerModel:
 
         if pending_items and requested is not None:
             self._pending_plan = (np.asarray(requested[:, 0], np.float32).copy(),
-                                  self.frame + STEP_FRAMES - 1, pending_items)
+                                  self.frame, pending_items)
 
         walkers_out = np.concatenate(all_trajs, axis=2)                     # (count, horizon, J, 2)
         if use_mm:
             self.weights = np.concatenate(all_weights, axis=1)              # (count, J)
             self.groups = np.concatenate(all_groups, axis=0)                # (J,)
             self.ends = all_ends                                            # (count, n_pres, 2)
+            self.contingency_info = (dict(
+                tb=self.contingency_tb, frames_m=c_frames_m, sig_frames=c_sig_frames, post_pi=c_post_pi,
+                quad_scale=self.quad_scale, quad_tau_s=self.quad_tau_s, near=near.cpu().numpy(),
+                prefix_safe=self.prefix_safe,
+            ) if use_cmpc else None)
         else:
-            self.weights = None; self.groups = None; self.ends = None
+            self.weights = None; self.groups = None; self.ends = None; self.contingency_info = None
         return walkers_out
 
 
@@ -365,7 +404,7 @@ class IBJEPAVisualPlannerModel:
 
     def __init__(self, world_path, interaction_mode='normal', risk_mode='multimodal', online_bayes=True,
                  quad_scale=0.0, quad_tau_s=None, adaptive_jepa=False, adaptive_metric=False,
-                 slots_path=DEFAULT_SLOTS, device=None):
+                 contingency_tb=0, prefix_safe=False, slots_path=DEFAULT_SLOTS, device=None):
         self.device = torch.device(device or os.environ.get('LIFTED_DEVICE', 'cuda' if torch.cuda.is_available() else 'cpu'))
         if self.device.type == 'cuda':
             torch.backends.cuda.enable_flash_sdp(False)
@@ -378,6 +417,9 @@ class IBJEPAVisualPlannerModel:
         self.quad_tau_s = None if quad_tau_s is None else float(quad_tau_s)
         self.adaptive_jepa = bool(adaptive_jepa) and bool(cfg.use_jepa_ema)
         self.adaptive_metric = bool(adaptive_metric)
+        self.contingency_tb = int(contingency_tb)
+        self.prefix_safe = bool(prefix_safe)
+        self.contingency_info = None
         self.history = cfg.history
         self.slots_n = cfg.slots
         self.num_modes = self.model.num_modes
@@ -413,7 +455,7 @@ class IBJEPAVisualPlannerModel:
         self.tracker.update(t, found, ring_walkers.mount_of(xy, yaw), geometry)
         r_pos, r_seen, r_ids, _, r_vel = self.ring_slots.update(self.tracker, self.frame)
         if self.online_bayes:
-            self.belief_tracker.observe(self.frame, r_ids, r_pos)
+            self.belief_tracker.observe(self.frame, r_ids, r_pos, rob_xy=xy)
         self.ring_frames.append(dict(xy=r_pos.astype(np.float32), seen=r_seen.copy(), id=r_ids.astype(np.int32),
                                      velocity=r_vel.astype(np.float32),
                                      pose=np.array([float(xy[0]), float(xy[1]), float(yaw)], np.float32)))
@@ -462,10 +504,12 @@ class IBJEPAVisualPlannerModel:
     def record(self, requested):
         req = np.asarray(requested, np.float32).reshape(-1)
         if self._pending_plan is not None and self.online_bayes and self.num_modes > 1:
-            req0, target_fr, items = self._pending_plan
+            req0, base_fr, items = self._pending_plan
             k_exec = int(np.argmin(np.abs(req0 - req[None]).sum(-1)))
-            for wid, pred_all, sig_all in items:
-                self.belief_tracker.store_prediction(wid, target_fr, pred_all[k_exec], sig_all[k_exec])
+            for wid, step_idx, pred_all, sig_all, rob_all in items:
+                target_fr = base_fr + (step_idx + 1) * STEP_FRAMES - 1
+                pr = None if (step_idx == 0 or rob_all is None) else rob_all[k_exec]
+                self.belief_tracker.store_prediction(wid, target_fr, pred_all[k_exec], sig_all[k_exec], plan_rob_xy=pr)
             self._pending_plan = None
         if self._pending_jepa is not None and self.adaptive_jepa:
             req0, target_fr, orig_t, h0_t, exp_lat0, wid_ck = self._pending_jepa
@@ -485,7 +529,7 @@ class IBJEPAVisualPlannerModel:
         r_now = self.ring_frames[-1]
         present_r = (r_now['id'] >= 0) & np.isfinite(r_now['xy']).all(-1)
         if not present_r.any():
-            self.weights = None; self.groups = None; self.ends = None
+            self.weights = None; self.groups = None; self.ends = None; self.contingency_info = None
             return np.full((count, horizon, self.slots_n, 2), FAR, dtype=np.float64)
 
         at_idx = np.flatnonzero(present_r)
@@ -504,7 +548,7 @@ class IBJEPAVisualPlannerModel:
         m = self.num_modes
         use_mm = (self.risk_mode == 'multimodal' and m > 1 and len(matched) > 0)
         if not matched:
-            self.weights = None; self.groups = None; self.ends = None
+            self.weights = None; self.groups = None; self.ends = None; self.contingency_info = None
             out = np.full((count, horizon, self.slots_n, 2), FAR, dtype=np.float64)
             out[:, :, at_idx] = cv
             return out
@@ -590,6 +634,9 @@ class IBJEPAVisualPlannerModel:
         pending_items = []
         jepa_wid_ck = []
         metric_items = []
+        c_frames_m, c_sig_frames, c_post_pi, c_near_rows = [], [], [], []
+        use_cmpc = use_mm and self.contingency_tb > 0
+        near_per_slot = ((pass_seq - rp_loc[:, h:h + steps, None, :]).norm(dim=-1) < self.model.config.cutoff_far).any(dim=1).cpu().numpy() if use_cmpc else None
         if self.adaptive_metric and self._metric_target is not None and self.frame >= self._metric_target[0]:
             # Update per-walker EMA of observed 1-step 2-D metric forecast residual (non-JEPA control!)
             id_to_xy = {int(r_now['id'][rk]): r_now['xy'][rk] for rk in at_idx}
@@ -607,13 +654,22 @@ class IBJEPAVisualPlannerModel:
                 all_weights.append(np.ones((count, 1), dtype=np.float64))
                 all_groups.append(np.array([gi], dtype=np.int32))
                 all_ends[:, gi] = cv[:, -1, gi]
+                if use_cmpc:
+                    c_frames_m.append(cv[:, :, gi:gi + 1, :])
+                    c_sig_frames.append(None)
+                    c_post_pi.append(np.array([1.0], dtype=np.float64))
+                    c_near_rows.append(np.zeros(count, dtype=bool))
                 continue
             ck = matched[rk]
             wid = int(r_now['id'][rk])
             jepa_wid_ck.append((wid, ck))
             post_pi = self.belief_tracker.posterior(wid, prior_all[ck]) if self.online_bayes else prior_all[ck]
             if self.online_bayes and m > 1 and requested is not None:
-                pending_items.append((wid, mode_w[:, 0, ck].copy(), mode_sig_all[:, 0, ck].copy()))
+                for st_i in (0, 3, 7):
+                    if st_i < mode_w.shape[1]:
+                        rob_st = fut_r[:, st_i].copy() if st_i > 0 else None
+                        pending_items.append((wid, st_i, mode_w[:, st_i, ck].copy(),
+                                              mode_sig_all[:, st_i, ck].copy(), rob_st))
             if self.adaptive_metric and requested is not None:
                 ep0 = (mode_w[:, 0, ck] * post_pi[None, :, None]).sum(axis=1)   # (count, 2)
                 metric_items.append((wid, ep0.copy()))
@@ -622,6 +678,7 @@ class IBJEPAVisualPlannerModel:
             knots_m = _clamp_to_walls(knots_m, geometry)
             frames_m = to_frames(knots_m, horizon)                          # (count, horizon, M, 2)
             all_ends[:, gi] = frames_m[:, -1, int(np.argmax(post_pi))]
+            sig_frames_cur = None
             if use_mm:
                 if self.adaptive_jepa:
                     u_dyn = float(np.clip((self._jepa_surprise.get(wid, 0.25) - 0.22) / 0.16, 0.0, 1.0))
@@ -633,9 +690,9 @@ class IBJEPAVisualPlannerModel:
                     eff_q = self.quad_scale
                 if eff_q > 0.05:
                     sig_knots = np.concatenate((np.zeros((count, 1, m), np.float64), mode_sig_all[:, :, ck]), axis=1)
-                    sig_frames = to_frames(sig_knots[..., None], horizon)[..., 0]
+                    sig_frames_cur = to_frames(sig_knots[..., None], horizon)[..., 0]
                     q_trajs, q_w = _expand_laplace_quadrature(
-                        frames_m, sig_frames, post_pi, xy, eff_q, geometry, quad_tau_s=self.quad_tau_s)
+                        frames_m, sig_frames_cur, post_pi, xy, eff_q, geometry, quad_tau_s=self.quad_tau_s)
                     all_trajs.append(q_trajs)
                     all_weights.append(np.broadcast_to(q_w[None], (count, len(q_w))))
                     all_groups.append(np.full(len(q_w), gi, dtype=np.int32))
@@ -643,6 +700,11 @@ class IBJEPAVisualPlannerModel:
                     all_trajs.append(frames_m)
                     all_weights.append(np.broadcast_to(post_pi[None], (count, m)))
                     all_groups.append(np.full(m, gi, dtype=np.int32))
+                if use_cmpc:
+                    c_frames_m.append(frames_m)
+                    c_sig_frames.append(sig_frames_cur)
+                    c_post_pi.append(post_pi.copy())
+                    c_near_rows.append(near_per_slot[:, ck])
             else:
                 exp_f = (frames_m * post_pi[None, None, :, None]).sum(axis=2, keepdims=True)
                 all_trajs.append(exp_f)
@@ -651,7 +713,7 @@ class IBJEPAVisualPlannerModel:
 
         if pending_items and requested is not None:
             self._pending_plan = (np.asarray(requested[:, 0], np.float32).copy(),
-                                  self.frame + STEP_FRAMES - 1, pending_items)
+                                  self.frame, pending_items)
         if self.adaptive_jepa and exp_lat0 is not None and jepa_wid_ck and requested is not None:
             self._pending_jepa = (np.asarray(requested[:, 0], np.float32).copy(),
                                   self.frame + STEP_FRAMES - 1, orig.detach(), h0.detach(),
@@ -665,8 +727,13 @@ class IBJEPAVisualPlannerModel:
             self.weights = np.concatenate(all_weights, axis=1)
             self.groups = np.concatenate(all_groups, axis=0)
             self.ends = all_ends
+            self.contingency_info = (dict(
+                tb=self.contingency_tb, frames_m=c_frames_m, sig_frames=c_sig_frames, post_pi=c_post_pi,
+                quad_scale=self.quad_scale, quad_tau_s=self.quad_tau_s, prefix_safe=self.prefix_safe,
+                near=np.stack(c_near_rows, axis=0) if c_near_rows else np.zeros((0, count), dtype=bool),
+            ) if use_cmpc else None)
         else:
-            self.weights = None; self.groups = None; self.ends = None
+            self.weights = None; self.groups = None; self.ends = None; self.contingency_info = None
         return walkers_out
 
 
@@ -728,6 +795,63 @@ class LiftedResidualQuadPlannerModel:
             all_trajs.append(q_t)
             all_weights.append(np.broadcast_to(q_w[None], (count, len(q_w))))
             all_groups.append(np.full(len(q_w), gi, dtype=np.int32))
+        self.weights = np.concatenate(all_weights, axis=1)
+        self.groups = np.concatenate(all_groups, axis=0)
+        self.ends = all_ends
+        return np.concatenate(all_trajs, axis=2)
+
+
+class LiftedEnsemblePlannerModel:
+    """Deep-ensemble baseline of deterministic Paper 1 `LiftedPlannerModel` checkpoints.
+
+    Rolls out all `E` ensemble members independently per walker (sharing a single onboard
+    ring tracker and slot assignment) and passes their `E` futures with uniform weights `1/E`
+    into the frozen `sampling.py:expected_costs` rule.
+    """
+    takes_tapes = True
+
+    def __init__(self, paths, interaction_mode='normal', device=None):
+        from go2nav.planning.lifted_model import LiftedPlannerModel
+        path_list = [p.strip() for p in paths.split(',') if p.strip()] if isinstance(paths, str) else list(paths)
+        if len(path_list) < 2:
+            raise ValueError('LiftedEnsemblePlannerModel requires at least 2 checkpoint paths')
+        self.members = [LiftedPlannerModel(p, interaction_mode=interaction_mode, device=device) for p in path_list]
+        self.tracker = self.members[0].tracker
+        self.weights = None
+        self.groups = None
+        self.ends = None
+
+    def bind(self, fields):
+        for m in self.members:
+            m.bind(fields)
+
+    def observe(self, t, scan, xy, yaw, geometry):
+        for m in self.members:
+            m.observe(t, scan, xy, yaw, geometry)
+
+    def record(self, requested):
+        for m in self.members:
+            m.record(requested)
+
+    @torch.no_grad()
+    def walkers(self, snapshot, xy, yaw, frames, geometry=None, requested=None):
+        outs = [m.walkers(snapshot, xy, yaw, frames, geometry=geometry, requested=requested) for m in self.members]
+        count, horizon, s_n, _ = outs[0].shape
+        present = np.isfinite(outs[0][0, 0]).all(-1) & (np.abs(outs[0][0, 0, :, 0]) < 1e3)
+        idx = np.flatnonzero(present)
+        if not len(idx):
+            self.weights = None; self.groups = None; self.ends = None
+            return outs[0]
+        n_e = len(outs)
+        w_u = np.full((count, n_e), 1.0 / n_e, dtype=np.float64)
+        all_trajs, all_weights, all_groups = [], [], []
+        all_ends = np.full((count, len(idx), 2), FAR, dtype=np.float64)
+        for gi, k in enumerate(idx):
+            stack_k = np.stack([o[:, :, k] for o in outs], axis=2)          # (K, T, E, 2)
+            all_ends[:, gi] = stack_k[:, -1].mean(axis=1)
+            all_trajs.append(stack_k)
+            all_weights.append(w_u)
+            all_groups.append(np.full(n_e, gi, dtype=np.int32))
         self.weights = np.concatenate(all_weights, axis=1)
         self.groups = np.concatenate(all_groups, axis=0)
         self.ends = all_ends

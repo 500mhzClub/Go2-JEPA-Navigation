@@ -68,7 +68,7 @@ def run_genesis_mission(set_name, maze, episode_index, *, walkers, kind, horizon
     dynamics = Dynamics(obstacles=placed) if placed else None
 
     with tempfile.TemporaryDirectory(prefix=f'gen_m{maze}_e{episode_index}_') as tmp:
-        render_rgb = render_rgb or str(model).startswith(('lifted_visual', 'ibjepa_visual'))
+        render_rgb = render_rgb or str(model).startswith(('lifted_visual', 'ibjepa_visual', 'cmpc_visual'))
         session = MissionSession(spec, Path(tmp), policy_checkpoint=Path(policy_path), dynamics=dynamics,
                                  demo_textures=demo_textures, safety='continuous', range_sensor=True, noslip=True)
         session.settle(warm_renderer=render_rgb)
