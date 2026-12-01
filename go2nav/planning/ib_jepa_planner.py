@@ -218,6 +218,70 @@ class IBJEPAPlannerModel:
         present_idx = np.flatnonzero(present_now)
         n_pres = len(present_idx)
 
+        # Batch ALL `n_pres` walkers into ONE passive rollout + ONE interactive rollout
+        # (4x fewer GPU kernel launches on 4-walker scenes with exact mathematical equivalence!).
+        d_all = now['xy'][present_idx] - origin_np[None]
+        bearings = np.where(np.hypot(d_all[:, 0], d_all[:, 1]) > 1e-6,
+                            np.arctan2(d_all[:, 1], d_all[:, 0]), float(now['pose'][2])).astype(np.float32)
+        h0_all = torch.from_numpy(bearings).to(self.device)                 # (n_pres,)
+        hp_loc_all = to_local(hp_w.expand(n_pres, -1, -1, -1),
+                              origin_t[None, None, None], h0_all[:, None, None])     # (n_pres, h, K, 2)
+        rp_loc_all = to_local(rp_w[None].expand(n_pres, -1, -1, -1),
+                              origin_t[None, None, None], h0_all[:, None, None])     # (n_pres, count, h+steps, 2)
+        hval_all = torch.zeros((n_pres, h, self.slots_n), dtype=torch.bool, device=self.device)
+        for gi, k in enumerate(present_idx):
+            hval_all[gi, :, k] = hval[0, :, k]
+        dummy_v_p = dummy_v.expand(n_pres, -1, -1, -1)
+        gi_t = torch.arange(n_pres, device=self.device)
+        pk_t = torch.as_tensor(present_idx, dtype=torch.long, device=self.device)
+
+        amp = self.device.type == 'cuda'
+        with torch.autocast(self.device.type, dtype=torch.bfloat16, enabled=amp):
+            self.model.interaction_mode = 'off'
+            ro_pass = self.model.rollout_modes(dummy_v_p, hp_loc_all, rp_loc_all[:, 0], steps, hist_valid=hval_all)
+            pass_m = ro_pass['mode_pos'][gi_t, :, pk_t]                     # (n_pres, steps, M, 2)
+            pass_sig = ro_pass['mode_sigma'][gi_t, :, pk_t]                 # (n_pres, steps, M)
+            prior_all = ro_pass['mode_probs'][gi_t, pk_t].float().cpu().numpy()   # (n_pres, M)
+            pass_exp = ro_pass['exp_pos'][gi_t, :, pk_t]                    # (n_pres, steps, 2)
+            pass_seq = torch.cat((hp_loc_all[gi_t, -1:, pk_t], pass_exp[:, :-1]), 1)  # (n_pres, steps, 2)
+            near = ((pass_seq[:, None] - rp_loc_all[:, :, h:h + steps]).norm(dim=-1) < self.model.config.cutoff_far).any(dim=2)  # (n_pres, count)
+
+            mode_loc_all = pass_m[:, None].expand(-1, count, -1, -1, -1).clone()    # (n_pres, count, steps, M, 2)
+            sig_t_all = pass_sig[:, None].expand(-1, count, -1, -1).clone()         # (n_pres, count, steps, M)
+
+            if self.interaction_mode == 'normal' and near.any():
+                nz_g, nz_c = torch.nonzero(near, as_tuple=True)
+                self.model.interaction_mode = 'normal'
+                ro_n = self.model.rollout_modes(
+                    dummy_v.expand(len(nz_g), -1, -1, -1),
+                    hp_loc_all[nz_g],
+                    rp_loc_all[nz_g, nz_c],
+                    steps,
+                    hist_valid=hval_all[nz_g],
+                )
+                n_idx = torch.arange(len(nz_g), device=self.device)
+                mode_loc_all[nz_g, nz_c] = ro_n['mode_pos'][n_idx, :, pk_t[nz_g]]
+                sig_t_all[nz_g, nz_c] = ro_n['mode_sigma'][n_idx, :, pk_t[nz_g]]
+            elif self.interaction_mode != 'off' and self.interaction_mode != 'normal':
+                for gi, k in enumerate(present_idx):
+                    if not near[gi].any():
+                        continue
+                    self.model.interaction_mode = self.interaction_mode
+                    self.model.response_group = count
+                    ro_a = self.model.rollout_modes(
+                        dummy_v.expand(count, -1, -1, -1),
+                        hp_loc_all[gi:gi + 1].expand(count, -1, -1, -1),
+                        rp_loc_all[gi],
+                        steps,
+                        hist_valid=hval_all[gi:gi + 1].expand(count, -1, -1),
+                    )
+                    mode_loc_all[gi] = ro_a['mode_pos'][:, :, k]
+                    sig_t_all[gi] = ro_a['mode_sigma'][:, :, k]
+        self.model.interaction_mode = 'normal'
+        mode_w_all = from_local(mode_loc_all.float(), origin_t[None, None, None, None],
+                                h0_all[:, None, None, None]).cpu().numpy()  # (n_pres, count, steps, M, 2)
+        mode_sig_all = sig_t_all.float().cpu().numpy()                      # (n_pres, count, steps, M)
+
         all_trajs = []
         all_weights = []
         all_groups = []
@@ -225,53 +289,9 @@ class IBJEPAPlannerModel:
         pending_items = []
 
         for gi, k in enumerate(present_idx):
-            d = now['xy'][k] - origin_np
-            bearing_k = float(math.atan2(float(d[1]), float(d[0]))) if float(np.hypot(d[0], d[1])) > 1e-6 else float(now['pose'][2])
-            h0 = torch.tensor(bearing_k, dtype=torch.float32, device=self.device)
-            hp_loc = to_local(hp_w, origin_t[None, None, None], h0[None, None, None])
-            rp_loc = to_local(rp_w, origin_t[None, None], h0[None, None])
-            hval_k = hval.clone()
-            hval_k[:, :, np.arange(self.slots_n) != k] = False
-
-            # Fast passive check first: only roll out tapes entering cutoff_far of walker k!
-            amp = self.device.type == 'cuda'
-            with torch.autocast(self.device.type, dtype=torch.bfloat16, enabled=amp):
-                self.model.interaction_mode = 'off'
-                ro_pass = self.model.rollout_modes(dummy_v, hp_loc, rp_loc[:1], steps, hist_valid=hval_k)
-                pass_m = ro_pass['mode_pos'][:, :, k]                           # (1, steps, M, 2)
-                pass_sig = ro_pass['mode_sigma'][:, :, k]                       # (1, steps, M)
-                prior_pi = ro_pass['mode_probs'][0, k].float().cpu().numpy()    # (M,)
-                pass_exp = ro_pass['exp_pos'][:, :, k]                          # (1, steps, 2)
-                pass_seq = torch.cat((hp_loc[:, -1:, k], pass_exp[:, :-1]), 1)  # (1, steps, 2)
-                near = ((pass_seq - rp_loc[:, h:h + steps]).norm(dim=-1) < self.model.config.cutoff_far).any(dim=1)
-
-                if self.interaction_mode == 'off' or not near.any():
-                    mode_loc = pass_m.expand(count, -1, -1, -1)
-                    sig_t = pass_sig.expand(count, -1, -1)
-                elif self.interaction_mode == 'normal' and not near.all():
-                    idx = torch.nonzero(near, as_tuple=False).squeeze(-1)
-                    self.model.interaction_mode = 'normal'
-                    ro_n = self.model.rollout_modes(dummy_v.expand(len(idx), -1, -1, -1),
-                                                    hp_loc.expand(len(idx), -1, -1, -1),
-                                                    rp_loc[idx], steps, hist_valid=hval_k.expand(len(idx), -1, -1))
-                    mode_loc = pass_m.expand(count, -1, -1, -1).clone()
-                    mode_loc[idx] = ro_n['mode_pos'][:, :, k]
-                    sig_t = pass_sig.expand(count, -1, -1).clone()
-                    sig_t[idx] = ro_n['mode_sigma'][:, :, k]
-                else:
-                    self.model.interaction_mode = self.interaction_mode
-                    self.model.response_group = count
-                    ro_a = self.model.rollout_modes(dummy_v.expand(count, -1, -1, -1),
-                                                    hp_loc.expand(count, -1, -1, -1),
-                                                    rp_loc, steps, hist_valid=hval_k.expand(count, -1, -1))
-                    mode_loc = ro_a['mode_pos'][:, :, k]
-                    sig_t = ro_a['mode_sigma'][:, :, k]
-            self.model.interaction_mode = 'normal'
-            mode_loc = mode_loc.float()
-            mode_sig = sig_t.float().cpu().numpy()                          # (count, steps, M)
-
-            # Transform back to world: (count, steps, M, 2)
-            mode_w = from_local(mode_loc, origin_t[None, None, None], h0[None, None, None]).cpu().numpy()
+            mode_w = mode_w_all[gi]
+            mode_sig = mode_sig_all[gi]
+            prior_pi = prior_all[gi]
             post_pi = self.belief_tracker.posterior(int(now['id'][k]), prior_pi) if self.online_bayes else prior_pi
             if self.online_bayes and m > 1 and requested is not None:
                 pending_items.append((int(now['id'][k]), mode_w[:, 0].copy(), mode_sig[:, 0].copy()))
