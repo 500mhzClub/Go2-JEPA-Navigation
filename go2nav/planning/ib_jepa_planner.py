@@ -109,15 +109,16 @@ class _OnlineBeliefTracker:
 
 def _expand_laplace_quadrature(frames_m: np.ndarray, sig_frames: np.ndarray, post_pi: np.ndarray,
                                xy_robot: np.ndarray, quad_scale: float, geometry, quad_tau_s: float = None):
-    """Zero-mean 3-point Laplace quadrature along the robot-walker closing axis.
+    """Zero-mean 3-point closing-axis quadrature for each intent mode m.
 
     For each intent mode m with mean mu_m(t), scale sigma_m(t), and posterior pi_m:
       - center:  mu_m(t)                                   weight 0.50 * pi_m
       - closing: mu_m(t) + c(t) * sigma_m(t) * u_robot(t)  weight 0.25 * pi_m
       - opening: mu_m(t) - c(t) * sigma_m(t) * u_robot(t)  weight 0.25 * pi_m
-    At quad_scale = 1.0, c = sqrt(2) preserves the exact 1-D Laplace variance 2 * sigma^2 with zero mean bias.
-    When `quad_tau_s` is set (Receding-Horizon Quadrature), `c(t) = quad_scale * sqrt(2) * exp(-t / quad_tau_s)`
-    keeps full collision protection over the physical braking window while avoiding far-horizon corridor sealing.
+    The 3-point variance is 0.5 * c^2 * sigma^2:
+      - c = sqrt(2) (quad_scale = 1.0) gives variance sigma^2 (half of 1-D Laplace variance 2 * sigma^2);
+      - c = 2.0     (quad_scale = sqrt(2)) matches the exact 1-D Laplace variance 2 * sigma^2.
+    When `quad_tau_s` is set (Receding-Horizon Quadrature), `c(t) = c * exp(-t / quad_tau_s)`.
     """
     c = float(quad_scale) * math.sqrt(2.0)
     if quad_tau_s is not None and quad_tau_s > 0.0:
@@ -631,3 +632,67 @@ class IBJEPAVisualPlannerModel:
         else:
             self.weights = None; self.groups = None; self.ends = None
         return walkers_out
+
+
+# Val-calibrated empirical per-step Laplace scale b(h) = 0.5 * E[|dx| + |dy|] for Paper 1 Geom-only s1
+# measured on `outputs/go2_lifted/cache/val_branches.npz` (steps 0..7 = 0.4..3.2 s; linear slope ~0.0203 m/step).
+P1_GEOM_VAL_LAPLACE_B = np.array([0.0690, 0.0869, 0.1074, 0.1283, 0.1492, 0.1706, 0.1913, 0.2114], dtype=np.float64)
+
+
+class LiftedResidualQuadPlannerModel:
+    """Baseline control: Paper 1 deterministic `LiftedPlannerModel` wrapped with identical 3-point closing-axis
+    quadrature using horizon-binned empirical Laplace residual scales calibrated strictly on `val`."""
+    takes_tapes = True
+
+    def __init__(self, path, quad_c: float = 2.0, interaction_mode='normal', device=None):
+        from go2nav.planning.lifted_model import LiftedPlannerModel
+        self.base = LiftedPlannerModel(path, interaction_mode=interaction_mode, device=device)
+        self.quad_c = float(quad_c)
+        self.weights = None
+        self.groups = None
+        self.ends = None
+
+    def bind(self, fields):
+        self.base.bind(fields)
+
+    def observe(self, t, scan, xy, yaw, geometry):
+        self.base.observe(t, scan, xy, yaw, geometry)
+
+    def record(self, requested):
+        self.base.record(requested)
+
+    @torch.no_grad()
+    def walkers(self, snapshot, xy, yaw, frames, geometry=None, requested=None):
+        out = self.base.walkers(snapshot, xy, yaw, frames, geometry=geometry, requested=requested)  # (K, T, S, 2)
+        count, horizon, s_n, _ = out.shape
+        present = np.isfinite(out[0, 0]).all(-1) & (np.abs(out[0, 0, :, 0]) < 1e3)
+        idx = np.flatnonzero(present)
+        if not len(idx) or self.quad_c <= 0.0:
+            self.weights = None; self.groups = None; self.ends = None
+            return out
+        steps = -(-horizon // STEP_FRAMES)
+        # Extrapolate val per-step Laplace scale b(h) linearly past 3.2 s, capped at 0.50 m (matching IB-JEPA max_sigma_m)
+        b_steps = np.zeros(steps, dtype=np.float64)
+        for s_i in range(steps):
+            if s_i < len(P1_GEOM_VAL_LAPLACE_B):
+                b_steps[s_i] = P1_GEOM_VAL_LAPLACE_B[s_i]
+            else:
+                b_steps[s_i] = min(0.50, P1_GEOM_VAL_LAPLACE_B[-1] + 0.0203 * (s_i - len(P1_GEOM_VAL_LAPLACE_B) + 1))
+        sig_knots = np.concatenate((np.zeros((1, 1, 1), np.float64), b_steps[None, :, None]), axis=1)
+        sig_frames = np.broadcast_to(to_frames(sig_knots[..., None], horizon)[..., 0], (count, horizon, 1))
+        qscale = self.quad_c / math.sqrt(2.0)
+        pi_one = np.array([1.0], dtype=np.float64)
+
+        all_trajs, all_weights, all_groups = [], [], []
+        all_ends = np.full((count, len(idx), 2), FAR, dtype=np.float64)
+        for gi, k in enumerate(idx):
+            f_k = out[:, :, k:k + 1]                                        # (K, T, 1, 2)
+            all_ends[:, gi] = f_k[:, -1, 0]
+            q_t, q_w = _expand_laplace_quadrature(f_k, sig_frames, pi_one, xy, qscale, geometry)
+            all_trajs.append(q_t)
+            all_weights.append(np.broadcast_to(q_w[None], (count, len(q_w))))
+            all_groups.append(np.full(len(q_w), gi, dtype=np.int32))
+        self.weights = np.concatenate(all_weights, axis=1)
+        self.groups = np.concatenate(all_groups, axis=0)
+        self.ends = all_ends
+        return np.concatenate(all_trajs, axis=2)

@@ -221,6 +221,18 @@ def make_model(name, seed=0):
         prefix, _, path = name.partition(':')
         mode = 'mean' if prefix == 'lifted_visual_mean' else ('off' if prefix == 'lifted_visual_off' else 'normal')
         return LiftedVisualPlannerModel(path, interaction_mode=mode)
+    if name.startswith('lifted_resquad_c'):
+        from go2nav.planning.ib_jepa_planner import LiftedResidualQuadPlannerModel
+        prefix, _, path = name.partition(':')
+        c_val = float(prefix[len('lifted_resquad_c'):])
+        return LiftedResidualQuadPlannerModel(path, quad_c=c_val)
+    if name.startswith('ibjepa_c'):
+        import math
+        from go2nav.planning.ib_jepa_planner import IBJEPAPlannerModel
+        prefix, _, path = name.partition(':')
+        c_val = float(prefix[len('ibjepa_c'):])
+        return IBJEPAPlannerModel(path, interaction_mode='normal', risk_mode='multimodal',
+                                  online_bayes=True, quad_scale=c_val / math.sqrt(2.0))
     if name.startswith(('ibjepa:', 'ibjepa_mean:', 'ibjepa_off:', 'ibjepa_nomm:', 'ibjepa_nobayes:', 'ibjepa_quad:',
                         'ibjepa_quad05:', 'ibjepa_rhq:')):
         from go2nav.planning.ib_jepa_planner import IBJEPAPlannerModel
