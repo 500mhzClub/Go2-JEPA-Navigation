@@ -398,6 +398,8 @@ def main():
     t.add_argument('--nll-weight', type=float, default=0.35)
     t.add_argument('--branch-mix-weight', type=float, default=0.50)
     t.add_argument('--jepa-weight', type=float, default=0.50)
+    t.add_argument('--latent-rollout', action='store_true')
+    t.add_argument('--belief-last-only', action='store_true')
     t.add_argument('--no-bf16', action='store_true')
 
     e = sub.add_parser('eval')
@@ -423,6 +425,8 @@ def main():
         cfg['model']['nll_weight'] = a.nll_weight if a.num_modes > 1 else 0.0
         cfg['model']['branch_mix_weight'] = a.branch_mix_weight
         cfg['model']['jepa_weight'] = a.jepa_weight
+        cfg['model']['latent_rollout'] = bool(a.latent_rollout)
+        cfg['model']['belief_last_only'] = bool(a.belief_last_only)
         train(a.cache_dir, a.out, cfg)
     else:
         device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')

@@ -70,6 +70,9 @@ class IBJEPAConfig:
     # Dynamics stability
     rollout_detach: bool = True
     passive_weight: float = 0.25
+    # Load-bearing latent-space rollout (true JEPA autoregressive stepping in z-space) & belief-history ablation
+    latent_rollout: bool = False
+    belief_last_only: bool = False
 
     def to_dict(self):
         return asdict(self)
@@ -105,6 +108,10 @@ def robot_history_features(positions, robot_pos, steps, has, c: IBJEPAConfig, va
         closing.clamp(-4.0, 4.0),
         prox,
     ), dim=-1)
+    if c.belief_last_only and feat.shape[1] > 1:
+        # Confound ablation: mask out past robot-interaction channels so only current-step state is visible
+        feat = feat.clone()
+        feat[:, :-1, :, 8:] = 0.0
     if valid is not None:
         feat = feat * valid.to(dtype=feat.dtype)[..., None]
     return feat
@@ -309,11 +316,20 @@ class IBJEPA(nn.Module):
             dz_m = dz_m.unflatten(0, (-1, g)).mean(1, keepdim=True).expand(-1, g, *dz_m.shape[1:]).flatten(0, 1)
         return dp_m, dz_m, sigma_m
 
-    def predict_step(self, vectors, positions, robot_pos, robot_next, valid=None, fixed_mode_probs=None, last_only=False):
+    def predict_step(self, vectors, positions, robot_pos, robot_next, valid=None, fixed_mode_probs=None,
+                     last_only=False, z_override=None):
         """One teacher-forced step over window `(B, T, K, ...)`. Set `last_only=True` during autoregressive rollout
-        to evaluate the interaction & multi-modal heads ONLY on the final frame `T-1` (8x lower activation VRAM!)."""
+        to evaluate the interaction & multi-modal heads ONLY on the final frame `T-1` (8x lower activation VRAM!).
+        When `z_override` is provided (`latent_rollout=True`), bypasses `context_encoder` and steps directly in
+        JEPA latent space."""
         c = self.config
-        z_in, steps, has, geom_raw = self.encode_obs(vectors, positions, valid=valid, target=False)
+        if z_override is None:
+            z_in, steps, has, geom_raw = self.encode_obs(vectors, positions, valid=valid, target=False)
+        else:
+            p_m = positions * valid.to(dtype=positions.dtype)[..., None] if valid is not None else positions
+            steps, has = recent_steps(p_m, valid=valid)
+            geom_raw = torch.cat((p_m / c.scale_px, steps / c.step_px, has), dim=-1)
+            z_in = z_override * valid.to(dtype=z_override.dtype)[..., None] if valid is not None else z_override
         zero_cond = torch.zeros(z_in.shape[0], z_in.shape[1], c.latent, device=z_in.device, dtype=z_in.dtype)
         pass_lat = self.passive_predictor(z_in, zero_cond)
         glat, belief, inter_ctx, mode_probs, mode_logits = self.encode_belief(
@@ -410,6 +426,7 @@ class IBJEPA(nn.Module):
         if m == 1:
             # Fast M=1 path
             seq_v, seq_p = hist_vectors, hist_positions
+            seq_z = st0['z_in'] if c.latent_rollout else None
             seq_val = hist_valid
             last_val = hist_valid[:, -1:] if hist_valid is not None else None
             out_p, out_l, out_s, out_v = [], [], [], []
@@ -421,15 +438,19 @@ class IBJEPA(nn.Module):
                         seq_v[:, -n:], seq_p[:, -n:],
                         robot_poses[:, s_i:s_i + n], robot_poses[:, s_i + 1:s_i + n + 1],
                         valid=seq_val[:, -n:] if seq_val is not None else None, last_only=True,
+                        z_override=seq_z[:, -n:] if c.latent_rollout else None,
                     )
                 mp = st['mode_pos'][:, -1:]                             # (B, 1, K, 1, 2)
                 ml = st['mode_lat'][:, -1:]
                 ms = st['sigma_m'][:, -1:]
                 nv = st['next_vec'][:, -1:]
                 np_ = mp[..., 0, :]
+                nl_ = ml[..., 0, :]
                 out_p.append(mp); out_l.append(ml); out_s.append(ms); out_v.append(nv)
                 seq_v = torch.cat((seq_v, nv.detach() if detach else nv), 1)
                 seq_p = torch.cat((seq_p, np_.detach() if detach else np_), 1)
+                if c.latent_rollout:
+                    seq_z = torch.cat((seq_z, nl_.detach() if detach else nl_), 1)
                 if seq_val is not None:
                     seq_val = torch.cat((seq_val, last_val), 1)
             mode_pos = torch.cat(out_p, 1)
@@ -451,6 +472,8 @@ class IBJEPA(nn.Module):
 
         seq_v = torch.cat((hist_vectors.repeat_interleave(m, 0), v0_m.detach() if detach else v0_m), 1)
         seq_p = torch.cat((hist_positions.repeat_interleave(m, 0), p0_m.detach() if detach else p0_m), 1)
+        seq_z = (torch.cat((st0['z_in'].repeat_interleave(m, 0), l0_m.detach() if detach else l0_m), 1)
+                 if c.latent_rollout else None)
         rp_m = robot_poses.repeat_interleave(m, 0)
         if hist_valid is not None:
             seq_val = torch.cat((hist_valid.repeat_interleave(m, 0), hist_valid[:, -1:].repeat_interleave(m, 0)), 1)
@@ -476,6 +499,7 @@ class IBJEPA(nn.Module):
                     seq_v[:, -n:], seq_p[:, -n:],
                     rp_m[:, s_i:s_i + n], rp_m[:, s_i + 1:s_i + n + 1],
                     valid=seq_val[:, -n:] if seq_val is not None else None, last_only=True,
+                    z_override=seq_z[:, -n:] if c.latent_rollout else None,
                 )
                 # Gather mode `m_id` for each item in the (B*M) batch
                 mp_all = st['mode_pos'][:, -1]                          # (B*M, K, M, 2)
@@ -489,6 +513,8 @@ class IBJEPA(nn.Module):
                 out_v.append(nv_s.unflatten(0, (b, m)).mean(1))
                 seq_v = torch.cat((seq_v, nv_s.detach() if detach else nv_s), 1)
                 seq_p = torch.cat((seq_p, mp_s.detach() if detach else mp_s), 1)
+                if c.latent_rollout:
+                    seq_z = torch.cat((seq_z, ml_s.detach() if detach else ml_s), 1)
                 if seq_val is not None:
                     seq_val = torch.cat((seq_val, last_val_m), 1)
         finally:

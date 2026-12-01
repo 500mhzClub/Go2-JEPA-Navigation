@@ -166,6 +166,8 @@ class IBJEPAPlannerModel:
         self._pending_plan = None
         self._pending_jepa = None
         self.adaptive_jepa = False
+        self._pending_metric = None
+        self.adaptive_metric = False
         self.weights = None
         self.groups = None
         self.ends = None
@@ -198,6 +200,11 @@ class IBJEPAPlannerModel:
             k_exec = int(np.argmin(np.abs(req0 - req[None]).sum(-1)))
             self._jepa_target = (target_fr, orig_t, h0_t, exp_lat0[k_exec].detach(), wid_ck)
             self._pending_jepa = None
+        if self._pending_metric is not None and self.adaptive_metric:
+            req0, target_fr, exp_pos_items = self._pending_metric
+            k_exec = int(np.argmin(np.abs(req0 - req[None]).sum(-1)))
+            self._metric_target = (target_fr, [(wid, ep_all[k_exec]) for wid, ep_all in exp_pos_items])
+            self._pending_metric = None
 
     @torch.no_grad()
     def walkers(self, snapshot, xy, yaw, frames, geometry=None, requested=None):
@@ -357,7 +364,8 @@ class IBJEPAVisualPlannerModel:
     takes_tapes = True
 
     def __init__(self, world_path, interaction_mode='normal', risk_mode='multimodal', online_bayes=True,
-                 quad_scale=0.0, quad_tau_s=None, adaptive_jepa=False, slots_path=DEFAULT_SLOTS, device=None):
+                 quad_scale=0.0, quad_tau_s=None, adaptive_jepa=False, adaptive_metric=False,
+                 slots_path=DEFAULT_SLOTS, device=None):
         self.device = torch.device(device or os.environ.get('LIFTED_DEVICE', 'cuda' if torch.cuda.is_available() else 'cpu'))
         if self.device.type == 'cuda':
             torch.backends.cuda.enable_flash_sdp(False)
@@ -369,6 +377,7 @@ class IBJEPAVisualPlannerModel:
         self.quad_scale = float(quad_scale)
         self.quad_tau_s = None if quad_tau_s is None else float(quad_tau_s)
         self.adaptive_jepa = bool(adaptive_jepa) and bool(cfg.use_jepa_ema)
+        self.adaptive_metric = bool(adaptive_metric)
         self.history = cfg.history
         self.slots_n = cfg.slots
         self.num_modes = self.model.num_modes
@@ -388,6 +397,9 @@ class IBJEPAVisualPlannerModel:
         self._jepa_target = None
         self._jepa_surprise = {}
         self._sigreg_energy = 1.0
+        self._pending_metric = None
+        self._metric_target = None
+        self._metric_err = {}
         self.weights = None
         self.groups = None
         self.ends = None
@@ -460,6 +472,11 @@ class IBJEPAVisualPlannerModel:
             k_exec = int(np.argmin(np.abs(req0 - req[None]).sum(-1)))
             self._jepa_target = (target_fr, orig_t, h0_t, exp_lat0[k_exec].detach(), wid_ck)
             self._pending_jepa = None
+        if self._pending_metric is not None and self.adaptive_metric:
+            req0, target_fr, exp_pos_items = self._pending_metric
+            k_exec = int(np.argmin(np.abs(req0 - req[None]).sum(-1)))
+            self._metric_target = (target_fr, [(wid, ep_all[k_exec]) for wid, ep_all in exp_pos_items])
+            self._pending_metric = None
 
     @torch.no_grad()
     def walkers(self, snapshot, xy, yaw, frames, geometry=None, requested=None):
@@ -572,6 +589,17 @@ class IBJEPAVisualPlannerModel:
         all_ends = np.full((count, len(at_idx), 2), FAR, dtype=np.float64)
         pending_items = []
         jepa_wid_ck = []
+        metric_items = []
+        if self.adaptive_metric and self._metric_target is not None and self.frame >= self._metric_target[0]:
+            # Update per-walker EMA of observed 1-step 2-D metric forecast residual (non-JEPA control!)
+            id_to_xy = {int(r_now['id'][rk]): r_now['xy'][rk] for rk in at_idx}
+            for wid_m, pred_xy_m in self._metric_target[1]:
+                obs_xy = id_to_xy.get(wid_m)
+                if obs_xy is not None and np.isfinite(obs_xy).all():
+                    e_m = float(np.linalg.norm(obs_xy - pred_xy_m))
+                    prev_m = self._metric_err.get(wid_m, 0.20)
+                    self._metric_err[wid_m] = 0.65 * prev_m + 0.35 * e_m
+            self._metric_target = None
         for gi, rk in enumerate(at_idx):
             if rk not in matched:
                 # Out-of-FOV walker: constant-velocity single future
@@ -586,6 +614,9 @@ class IBJEPAVisualPlannerModel:
             post_pi = self.belief_tracker.posterior(wid, prior_all[ck]) if self.online_bayes else prior_all[ck]
             if self.online_bayes and m > 1 and requested is not None:
                 pending_items.append((wid, mode_w[:, 0, ck].copy(), mode_sig_all[:, 0, ck].copy()))
+            if self.adaptive_metric and requested is not None:
+                ep0 = (mode_w[:, 0, ck] * post_pi[None, :, None]).sum(axis=1)   # (count, 2)
+                metric_items.append((wid, ep0.copy()))
             start_k = np.broadcast_to(c_now['xy'][ck][None, None, None], (count, 1, m, 2))
             knots_m = np.concatenate((start_k, mode_w[:, :, ck]), 1)
             knots_m = _clamp_to_walls(knots_m, geometry)
@@ -596,6 +627,8 @@ class IBJEPAVisualPlannerModel:
                     u_dyn = float(np.clip((self._jepa_surprise.get(wid, 0.25) - 0.22) / 0.16, 0.0, 1.0))
                     u_ood = float(np.clip((self._sigreg_energy - 1.04) / 0.10, 0.0, 1.0))
                     eff_q = max(u_dyn, u_ood)
+                elif self.adaptive_metric:
+                    eff_q = float(np.clip((self._metric_err.get(wid, 0.20) - 0.15) / 0.20, 0.0, 1.0))
                 else:
                     eff_q = self.quad_scale
                 if eff_q > 0.05:
@@ -623,6 +656,9 @@ class IBJEPAVisualPlannerModel:
             self._pending_jepa = (np.asarray(requested[:, 0], np.float32).copy(),
                                   self.frame + STEP_FRAMES - 1, orig.detach(), h0.detach(),
                                   exp_lat0.detach(), jepa_wid_ck)
+        if self.adaptive_metric and metric_items and requested is not None:
+            self._pending_metric = (np.asarray(requested[:, 0], np.float32).copy(),
+                                    self.frame + STEP_FRAMES - 1, metric_items)
 
         walkers_out = np.concatenate(all_trajs, axis=2)
         if use_mm:
