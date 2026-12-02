@@ -333,3 +333,57 @@ def mm_episode_losses(world: MultiModalSpatialJEPA, x_cam: torch.Tensor, x_lid: 
 
     total = loss_pred + loss_roll + c.sigreg_weight * loss_sig
     return dict(world=total, pred=loss_pred, rollout=loss_roll, sigreg=loss_sig)
+
+
+def mm_cf_branch_losses(world: MultiModalSpatialJEPA, x_lid_hist: torch.Tensor, x_lid_fut: torch.Tensor,
+                        actions: torch.Tensor, x_cam_hist: torch.Tensor = None, x_cam_fut: torch.Tensor = None,
+                        cf_weight: float = 1.5) -> dict:
+    """Pure-latent counterfactual branch-contrast losses from shared history across `K` candidate action tapes.
+
+    Args:
+        x_lid_hist: `(B, h, N_lid, D_lid)` shared raw LiDAR history.
+        x_lid_fut:  `(B, K, S, N_lid, D_lid)` counterfactual future raw LiDAR scans under `K` tapes.
+        actions:    `(B, K, h - 1 + S, 3)` body-frame odometry per branch (`[hist_acts, fut_acts]`).
+    Zero `(x, y)` supervision, zero clearance labels, zero slots — strictly pure latent-space JEPA!
+    """
+    c = world.config
+    b, k_br, steps = x_lid_fut.shape[:3]
+    n_h = c.history
+    xc_h = x_cam_hist if c.use_cam else None
+    xl_h = x_lid_hist if c.use_lidar else None
+    z_hist = world.encode(xc_h, xl_h, target=False)                    # (B, h, N, D)
+
+    xc_f = x_cam_fut.reshape(b * k_br, steps, *x_cam_fut.shape[3:]) if (c.use_cam and x_cam_fut is not None) else None
+    xl_f = x_lid_fut.reshape(b * k_br, steps, *x_lid_fut.shape[3:]) if c.use_lidar else None
+    z_tgt = world.encode(xc_f, xl_f, target=True).detach().reshape(b, k_br, steps, c.tokens, c.z_dim)
+
+    z_rep = z_hist[:, None].expand(b, k_br, n_h, c.tokens, c.z_dim).reshape(b * k_br, n_h, c.tokens, c.z_dim)
+    act_flat = actions.reshape(b * k_br, actions.shape[2], 3)
+    rolled = world.rollout_latent(z_rep, act_flat, steps, detach_feedback=c.pushforward,
+                                  detach_after=c.detach_after).reshape(b, k_br, steps, c.tokens, c.z_dim)
+
+    loss_roll = _pair_loss(rolled, z_tgt, c.cos_loss_weight).mean()
+
+    # Pairwise pure-latent counterfactual branch difference loss across all K*(K-1)/2 pairs
+    cf_l1_sum, cf_cos_sum, n_pairs = actions.new_zeros(()), actions.new_zeros(()), 0
+    for i in range(k_br):
+        for j in range(i + 1, k_br):
+            dp = rolled[:, i] - rolled[:, j]
+            dt = z_tgt[:, i] - z_tgt[:, j]
+            cf_l1_sum = cf_l1_sum + (dp - dt).abs().mean()
+            # Focus directional cosine on tokens that actually diverge between branches
+            active = dt.float().norm(dim=-1) > 0.05
+            if active.any():
+                c_ij = 1.0 - F.cosine_similarity(dp.float()[active], dt.float()[active], dim=-1)
+                cf_cos_sum = cf_cos_sum + c_ij.mean().to(dtype=cf_l1_sum.dtype)
+            n_pairs += 1
+    loss_cf = (cf_l1_sum + 0.5 * cf_cos_sum) / max(n_pairs, 1)
+
+    if world.sigreg is not None:
+        zf = z_hist.float().permute(1, 0, 2, 3).reshape(n_h, -1, c.z_dim)
+        loss_sig = world.sigreg(zf) / float(z_hist.shape[2])
+    else:
+        loss_sig = actions.new_zeros(())
+
+    total = loss_roll + cf_weight * loss_cf + c.sigreg_weight * loss_sig
+    return dict(world=total, rollout=loss_roll, cf=loss_cf, sigreg=loss_sig)

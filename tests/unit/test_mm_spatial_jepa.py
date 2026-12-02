@@ -5,6 +5,7 @@ import torch
 from go2nav.models.mm_spatial_jepa import (
     MultiModalJEPAConfig,
     MultiModalSpatialJEPA,
+    mm_cf_branch_losses,
     mm_episode_losses,
     sectorize_lidar,
 )
@@ -97,3 +98,20 @@ def test_clearance360_readout_and_expected_risk_costs():
     total, terms = p.expected_risk_costs({}, np.array([5.0, 0.0]), xy, yaw, walls, pb, ps, gp)
     assert total[1] + 100.0 < total[0]
     assert bool(terms['breached'][0]) and not bool(terms['breached'][1])
+
+
+def test_mm_cf_branch_losses_pure_latent():
+    torch.manual_seed(0)
+    cfg = MultiModalJEPAConfig(
+        use_cam=False, use_lidar=True, lidar_dim=44, lidar_sectors=12,
+        latent_dim=24, pred_dim=32, history=4, depth=2, heads=2, head_dim=16, mlp_dim=64, rel_rank=8,
+    )
+    m = MultiModalSpatialJEPA(cfg)
+    xl_h = torch.randn(2, 4, 12, 44)
+    xl_f = torch.randn(2, 3, 4, 12, 44)
+    act = torch.randn(2, 3, 7, 3) * 0.1
+    terms = mm_cf_branch_losses(m, xl_h, xl_f, act, cf_weight=1.5)
+    assert torch.isfinite(terms['world']).item()
+    assert float(terms['cf'].detach()) > 0.0
+    terms['world'].backward()
+    m.update_ema()

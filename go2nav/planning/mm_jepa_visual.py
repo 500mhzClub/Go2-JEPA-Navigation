@@ -291,9 +291,17 @@ class MMJEPARiskPlannerModel:
             torch.backends.cuda.enable_flash_sdp(False)
             torch.backends.cuda.enable_mem_efficient_sdp(False)
 
+        if '|' in str(world_path) and readout_path is None:
+            world_path, readout_path = str(world_path).split('|', 1)
         world_p = Path(world_path)
-        default_ro = 'clearance360_ro.pt' if expected_risk and (world_p.parent / 'clearance360_ro.pt').exists() else 'clearance360.pt'
-        ro_p = Path(readout_path) if readout_path else world_p.parent / default_ro
+        if readout_path:
+            ro_p = Path(readout_path)
+        elif (world_p.parent / 'clearance360_cf.pt').exists():
+            ro_p = world_p.parent / 'clearance360_cf.pt'
+        elif expected_risk and (world_p.parent / 'clearance360_ro.pt').exists():
+            ro_p = world_p.parent / 'clearance360_ro.pt'
+        else:
+            ro_p = world_p.parent / 'clearance360.pt'
         self.model, self.cfg = load_mm_jepa(str(world_p), self.device)
         self.model.eval()
         for p in self.model.parameters():

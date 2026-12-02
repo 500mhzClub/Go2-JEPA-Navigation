@@ -600,8 +600,13 @@ class Planner:
         end = xy[:, -1]
         static = self.fields.value(self.fields.static(target), end)
         static = np.where(np.isfinite(static), static, 1e3)
-        progress = static / V_REF
         clean = survive[:, -1]
+        term_soft_s = float(os.environ.get('GO2NAV_TERMINAL_SOFT_S', '0.0'))
+        if term_soft_s > 0.0:
+            term_block = np.maximum(ps[:, -1], np.clip((1.2 - gp[:, -1]) / 1.0, 0.0, 1.0))
+            progress = static / V_REF + clean * term_soft_s * term_block
+        else:
+            progress = static / V_REF
         breached = clean < 0.5
         minimum = np.minimum(walls, gp).min(1)
         return time + soft + progress + discard, dict(
