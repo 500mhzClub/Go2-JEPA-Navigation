@@ -216,6 +216,27 @@ def make_model(name, seed=0):
         prefix, _, path = name.partition(':')
         mode = 'mean' if prefix == 'lifted_mean' else ('off' if prefix == 'lifted_off' else 'normal')
         return LiftedPlannerModel(path, interaction_mode=mode)
+    if name.startswith(('mmprob:', 'mmprob_zeroact:', 'mmprob_holdz:')):
+        from go2nav.planning.mm_jepa_visual import MMJEPARiskPlannerModel
+        prefix, _, path = name.partition(':')
+        mode = 'zero_act' if prefix == 'mmprob_zeroact' else ('hold_z' if prefix == 'mmprob_holdz' else 'normal')
+        return MMJEPARiskPlannerModel(path, mode=mode, expected_risk=True)
+    if name.startswith(('mmrisk:', 'mmrisk_zeroact:', 'mmrisk_holdz:')):
+        from go2nav.planning.mm_jepa_visual import MMJEPARiskPlannerModel
+        prefix, _, path = name.partition(':')
+        mode = 'zero_act' if prefix == 'mmrisk_zeroact' else ('hold_z' if prefix == 'mmrisk_holdz' else 'normal')
+        return MMJEPARiskPlannerModel(path, mode=mode, expected_risk=False)
+    if name.startswith(('mmjepa:', 'mmjepa_zeroact:', 'mmjepa_holdz:')):
+        from go2nav.planning.mm_jepa_visual import MMJEPAVisualPlannerModel
+        prefix, _, path = name.partition(':')
+        mode = 'zero_act' if prefix == 'mmjepa_zeroact' else ('hold_z' if prefix == 'mmjepa_holdz' else 'normal')
+        return MMJEPAVisualPlannerModel(path, mode=mode)
+    if name.startswith(('sjepa_cam:', 'sjepa_ring:', 'sjepa_zeroact:', 'sjepa_holdz:')):
+        from go2nav.planning.spatial_jepa_visual import SpatialJEPAVisualPlannerModel
+        prefix, _, path = name.partition(':')
+        ring_fb = prefix == 'sjepa_ring'
+        mode = 'zero_act' if prefix == 'sjepa_zeroact' else ('hold_z' if prefix == 'sjepa_holdz' else 'normal')
+        return SpatialJEPAVisualPlannerModel(path, mode=mode, ring_fallback=ring_fb)
     if name.startswith(('lifted_visual:', 'lifted_visual_mean:', 'lifted_visual_off:')):
         from go2nav.planning.lifted_visual import LiftedVisualPlannerModel
         prefix, _, path = name.partition(':')
@@ -456,7 +477,13 @@ class Planner:
                 return contingency_costs(self, snapshot, target, requested, xy, yaw, walls, walkers, weights, groups, c_info)
             return self.expected_costs(snapshot, target, xy, yaw, walls, walkers, weights, groups)
         clearance = walls
-        if walkers.shape[2]:
+        if hasattr(self.model, 'walker_risk') and getattr(self.model, 'expected_risk', False):
+            p_breach, p_soft, gap = self.model.walker_risk(snapshot, xy, yaw, alive, self.geometry, **extra)
+            return self.expected_risk_costs(snapshot, target, xy, yaw, walls, p_breach, p_soft, gap)
+        if hasattr(self.model, 'walker_clearance'):
+            gap = self.model.walker_clearance(snapshot, xy, yaw, alive, self.geometry, **extra)
+            clearance = np.minimum(walls, gap)
+        elif walkers.shape[2]:
             gap = kin.rectangle_gap(walkers, xy[:, :, None], yaw[:, :, None]).min(-1)-moving.RADIUS_M
             clearance = np.minimum(walls, gap)
         breach = clearance < FLOOR_M
@@ -546,6 +573,42 @@ class Planner:
         return time+soft+progress+discard, dict(time=time, clearance=soft, progress=progress,
                                                 sealed=sealed_aware & ~breached, breached=breached,
                                                 minimum_clearance=minimum, clean=clean, terminal=terminal)
+
+    def expected_risk_costs(self, snapshot, target, xy, yaw, walls, p_breach, p_soft, gap):
+        """Expected-cost rule directly over frozen-latent walker breach/soft probabilities `(K, T)`."""
+        count, frames = xy.shape[:2]
+        pb = np.clip(np.asarray(p_breach, float), 0.0, 1.0)
+        ps = np.clip(np.asarray(p_soft, float), 0.0, 1.0)
+        gp = np.asarray(gap, float)
+        cum_breach = np.maximum.accumulate(pb, axis=1)
+        clear = 1.0 - cum_breach
+        wall_breach = walls < FLOOR_M
+        wall_first = np.where(wall_breach.any(1), wall_breach.argmax(1), frames)
+        survive = np.where(np.arange(frames)[None] < wall_first[:, None], clear, 0.0)
+        before = np.concatenate((np.ones((count, 1)), survive[:, :-1]), axis=1)
+        breach_at = np.clip(before - survive, 0.0, 1.0)
+        late = (2.0 - np.arange(frames) / frames)[None]
+        walker = np.arange(frames)[None] < wall_first[:, None]
+        price = 300.0 if self.walker_price is None else self.walker_price
+        discard = (np.where(walker, price, DISCARD) * breach_at * late).sum(1)
+        away = np.linalg.norm(xy - np.asarray(target, float), axis=-1) > self.arrive_m
+        time = (survive * away).sum(1) * FRAME_S
+        wall_soft = np.clip((SOFT_M - walls) / (SOFT_M - FLOOR_M), 0.0, 1.0)
+        gap_soft = np.clip((SOFT_M - gp) / (SOFT_M - FLOOR_M), 0.0, 1.0)
+        nearness = np.maximum(ps, gap_soft)
+        soft = (survive * np.maximum(wall_soft, nearness)).sum(1) * FRAME_S * CLEARANCE_RATE
+        end = xy[:, -1]
+        static = self.fields.value(self.fields.static(target), end)
+        static = np.where(np.isfinite(static), static, 1e3)
+        progress = static / V_REF
+        clean = survive[:, -1]
+        breached = clean < 0.5
+        minimum = np.minimum(walls, gp).min(1)
+        return time + soft + progress + discard, dict(
+            time=time, clearance=soft, progress=progress,
+            sealed=np.zeros(count, bool), breached=breached,
+            minimum_clearance=minimum, clean=clean, terminal=progress,
+        )
 
     def choose(self, total, terms):
         """The tape taken: the cheapest (P22b's data explore by overriding this)."""
