@@ -42,6 +42,7 @@ def run_mission(set_name, maze, episode_index, *, walkers, kind, horizon_s, term
     """`probe` (optional): called after each plan as probe(planner, world, snapshot, target); it must not change them.
     `value` (optional): P22b's learned value (a path), told every frame's scan."""
     from go2nav.eval.mission import episode_spec
+    from go2nav.planning.fields import Fields
     from go2nav.planning.mission import RoundTripMission
     from go2nav.planning.sampling import REPLAN_FRAMES, Planner
     from go2nav.sim.kinematic import FRAME_S, World
@@ -49,11 +50,24 @@ def run_mission(set_name, maze, episode_index, *, walkers, kind, horizon_s, term
     world = World(spec, episode['home_se2_world'], placement_for(set_name, maze, episode_index, spec, episode, walkers, kind))
     mission = RoundTripMission(episode['beacon_xy_world'], episode['home_se2_world'][:2],
                                arrival_radius_m=ARRIVAL_RADIUS_M, navigation_frames=frames)
-    planner = Planner(world.geometry, horizon_s=horizon_s, terminal=terminal, seed=seed, model=model,
-                      max_speed=max_speed, cells=cells, value=value)
+    if str(model).startswith(('elm_hjepa:', 'elm_hjepa_nomem:', 'elm_hjepa_zeroact:')):
+        from go2nav.planning.elm_hjepa import ELMHJEPAPlanner
+        planner = ELMHJEPAPlanner(horizon_s=horizon_s, seed=seed, model=model, max_speed=max_speed)
+        eval_fields = Fields(world.geometry)
+        eval_cells = {c: np.asarray(c, float)*world.geometry.pitch for c in world.geometry.neighbours}
+    elif str(model).startswith(('mapfree_hjepa:', 'mapfree_hjepa_zeroact:')):
+        from go2nav.planning.mapfree_hjepa import MapFreeHJEPAPlanner
+        planner = MapFreeHJEPAPlanner(horizon_s=horizon_s, seed=seed, model=model, max_speed=max_speed)
+        eval_fields = Fields(world.geometry)
+        eval_cells = {c: np.asarray(c, float)*world.geometry.pitch for c in world.geometry.neighbours}
+    else:
+        planner = Planner(world.geometry, horizon_s=horizon_s, terminal=terminal, seed=seed, model=model,
+                          max_speed=max_speed, cells=cells, value=value)
+        eval_fields = planner.fields
+        eval_cells = planner.cells
     requested, queue, plans, spent, sealed_s, chosen = np.zeros(3, np.float32), [], 0, 0., 0., {}
     frame = 0
-    observes, tracked, valued = hasattr(planner.model, 'observe'), [], planner.value is not None
+    observes, tracked, valued = hasattr(planner.model, 'observe'), [], getattr(planner, 'value', None) is not None
     while True:
         state = mission.advance(world.xy, frame=frame, requested=requested)
         if state['terminal'] is not None:
@@ -86,17 +100,15 @@ def run_mission(set_name, maze, episode_index, *, walkers, kind, horizon_s, term
         if world.contact is not None:
             break
         if frame % 10 == 0 and world.walkers:      # how long the way has been sealed, for a mission that times out
-            fields = planner.fields
-            walk = float(fields.value(fields.with_walkers(mission.target(), world.walkers_xy()), world.xy[None])[0])
+            walk = float(eval_fields.value(eval_fields.with_walkers(mission.target(), world.walkers_xy()), world.xy[None])[0])
             sealed_s = sealed_s+1. if not np.isfinite(walk) else 0.
         frame += 1
     round_trip = state['terminal'] == 'OBSERVED_ROUND_TRIP_CANDIDATE'
     exit_ = 'round_trip' if round_trip else (f'contact_{world.contact}' if world.contact else 'timeout')
     reachable = None
     if exit_ == 'timeout' and world.walkers:
-        fields = planner.fields
-        field = fields.with_walkers(world.xy, world.walkers_xy())
-        reachable = int(sum(np.isfinite(float(fields.value(field, centre[None])[0])) for centre in planner.cells.values()))
+        field = eval_fields.with_walkers(world.xy, world.walkers_xy())
+        reachable = int(sum(np.isfinite(float(eval_fields.value(field, centre[None])[0])) for centre in eval_cells.values()))
     return dict(set=set_name, maze=int(maze), episode=int(episode_index), walkers=int(walkers), kind=kind,
                 horizon_s=horizon_s, terminal=terminal, model=model, max_speed=max_speed, cells=cells, exit=exit_,
                 round_trip=bool(round_trip),

@@ -216,6 +216,11 @@ def make_model(name, seed=0):
         prefix, _, path = name.partition(':')
         mode = 'mean' if prefix == 'lifted_mean' else ('off' if prefix == 'lifted_off' else 'normal')
         return LiftedPlannerModel(path, interaction_mode=mode)
+    if name.startswith(('hjepa:', 'hjepa_zeroact:', 'hjepa_l2only:')):
+        from go2nav.planning.spatial_hjepa_planner import SpatialHJEPAPlannerModel
+        prefix, _, path = name.partition(':')
+        mode = 'zero_act' if prefix == 'hjepa_zeroact' else 'normal'
+        return SpatialHJEPAPlannerModel(path, mode=mode, use_l3_terminal=(prefix != 'hjepa_l2only'))
     if name.startswith(('mmprob:', 'mmprob_zeroact:', 'mmprob_holdz:')):
         from go2nav.planning.mm_jepa_visual import MMJEPARiskPlannerModel
         prefix, _, path = name.partition(':')
@@ -478,8 +483,15 @@ class Planner:
             return self.expected_costs(snapshot, target, xy, yaw, walls, walkers, weights, groups)
         clearance = walls
         if hasattr(self.model, 'walker_risk') and getattr(self.model, 'expected_risk', False):
-            p_breach, p_soft, gap = self.model.walker_risk(snapshot, xy, yaw, alive, self.geometry, **extra)
-            return self.expected_risk_costs(snapshot, target, xy, yaw, walls, p_breach, p_soft, gap)
+            r_extra = dict(extra, target=target) if getattr(self.model, 'uses_target', False) else extra
+            r_out = self.model.walker_risk(snapshot, xy, yaw, alive, self.geometry, **r_extra)
+            if len(r_out) == 5:
+                p_breach, p_soft, gap, p_sealed, excess_m = r_out
+            else:
+                p_breach, p_soft, gap = r_out
+                p_sealed = excess_m = None
+            return self.expected_risk_costs(snapshot, target, xy, yaw, walls, p_breach, p_soft, gap,
+                                            p_sealed=p_sealed, excess_m=excess_m)
         if hasattr(self.model, 'walker_clearance'):
             gap = self.model.walker_clearance(snapshot, xy, yaw, alive, self.geometry, **extra)
             clearance = np.minimum(walls, gap)
@@ -574,8 +586,10 @@ class Planner:
                                                 sealed=sealed_aware & ~breached, breached=breached,
                                                 minimum_clearance=minimum, clean=clean, terminal=terminal)
 
-    def expected_risk_costs(self, snapshot, target, xy, yaw, walls, p_breach, p_soft, gap):
-        """Expected-cost rule directly over frozen-latent walker breach/soft probabilities `(K, T)`."""
+    def expected_risk_costs(self, snapshot, target, xy, yaw, walls, p_breach, p_soft, gap,
+                            p_sealed=None, excess_m=None):
+        """Expected-cost rule directly over frozen-latent walker breach/soft probabilities `(K, T)`
+        plus optional frozen H-JEPA terminal corridor-sealing `(p_sealed, excess_m)`."""
         count, frames = xy.shape[:2]
         pb = np.clip(np.asarray(p_breach, float), 0.0, 1.0)
         ps = np.clip(np.asarray(p_soft, float), 0.0, 1.0)
@@ -601,17 +615,25 @@ class Planner:
         static = self.fields.value(self.fields.static(target), end)
         static = np.where(np.isfinite(static), static, 1e3)
         clean = survive[:, -1]
+        progress = static / V_REF
+        sealed_flag = np.zeros(count, bool)
+        if p_sealed is not None:
+            psl = np.clip(np.asarray(p_sealed, float), 0.0, 1.0)
+            sealed_price = float(os.environ.get('GO2NAV_SEALED_PRICE', '120.0'))
+            progress = progress + clean * sealed_price * psl
+            sealed_flag = (psl > 0.5) & (clean >= 0.5)
+        if excess_m is not None:
+            ex = np.clip(np.asarray(excess_m, float), 0.0, 6.0)
+            progress = progress + clean * (ex / V_REF)
         term_soft_s = float(os.environ.get('GO2NAV_TERMINAL_SOFT_S', '0.0'))
         if term_soft_s > 0.0:
             term_block = np.maximum(ps[:, -1], np.clip((1.2 - gp[:, -1]) / 1.0, 0.0, 1.0))
-            progress = static / V_REF + clean * term_soft_s * term_block
-        else:
-            progress = static / V_REF
+            progress = progress + clean * term_soft_s * term_block
         breached = clean < 0.5
         minimum = np.minimum(walls, gp).min(1)
         return time + soft + progress + discard, dict(
             time=time, clearance=soft, progress=progress,
-            sealed=np.zeros(count, bool), breached=breached,
+            sealed=sealed_flag, breached=breached,
             minimum_clearance=minimum, clean=clean, terminal=progress,
         )
 

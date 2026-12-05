@@ -94,6 +94,9 @@ class MultiModalJEPAConfig:
     use_action_rel_bias: bool = True
     pushforward: bool = True
     detach_after: int = 3
+    lidar_circ_conv: bool = False      # 360° circular k=3 conv in LiDAR encoder (walker-vs-wall shape context)
+    innov_weight: float = 0.0          # Self-supervised temporal-innovation sector weighting (0 = uniform)
+    vel_weight: float = 0.0            # Pure-latent rollout velocity-difference (Δz) matching weight (0 = off)
 
     @property
     def n_cam(self) -> int:
@@ -163,6 +166,33 @@ class LocalModalityEncoder(nn.Module):
         return _rms_norm(z) if self.on_manifold_norm else z
 
 
+class CircularLiDAREncoder(nn.Module):
+    """360°-equivariant circular k=3 LiDAR sector encoder (pure-latent local walker-vs-wall context)."""
+
+    def __init__(self, in_dim: int, out_dim: int, hidden: int = 128, on_manifold_norm: bool = True):
+        super().__init__()
+        self.on_manifold_norm = on_manifold_norm
+        self.in_proj = nn.Sequential(nn.Linear(in_dim, hidden), nn.SiLU(), LayerNorm(hidden))
+        self.conv1 = nn.Conv1d(hidden, hidden, kernel_size=3, padding=1, padding_mode='circular')
+        self.norm1 = LayerNorm(hidden)
+        self.conv2 = nn.Conv1d(hidden, hidden, kernel_size=3, padding=1, padding_mode='circular')
+        self.norm2 = LayerNorm(hidden)
+        self.out_proj = nn.Linear(hidden, out_dim)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        orig = x.shape[:-2]
+        n_sec = x.shape[-2]
+        h = self.in_proj(x).reshape(-1, n_sec, self.conv1.in_channels)
+        # Layer 1 circular conv (30° receptive field)
+        c1 = self.conv1(h.transpose(1, 2)).transpose(1, 2)
+        h = self.norm1(h + F.silu(c1))
+        # Layer 2 circular conv (50° receptive field)
+        c2 = self.conv2(h.transpose(1, 2)).transpose(1, 2)
+        h = self.norm2(h + F.silu(c2))
+        z = self.out_proj(h).reshape(*orig, n_sec, -1)
+        return _rms_norm(z) if self.on_manifold_norm else z
+
+
 class MultiModalEncoder(nn.Module):
     """Encodes raw camera patches and/or raw 360° LiDAR sectors into unified JEPA tokens."""
 
@@ -171,8 +201,9 @@ class MultiModalEncoder(nn.Module):
         self.cfg = cfg
         self.cam_enc = LocalModalityEncoder(cfg.cam_dim, cfg.latent_dim, hidden=256,
                                             on_manifold_norm=cfg.on_manifold_norm) if cfg.use_cam else None
-        self.lid_enc = LocalModalityEncoder(cfg.lidar_dim, cfg.latent_dim, hidden=128,
-                                            on_manifold_norm=cfg.on_manifold_norm) if cfg.use_lidar else None
+        lid_cls = CircularLiDAREncoder if cfg.lidar_circ_conv else LocalModalityEncoder
+        self.lid_enc = lid_cls(cfg.lidar_dim, cfg.latent_dim, hidden=128,
+                               on_manifold_norm=cfg.on_manifold_norm) if cfg.use_lidar else None
         if cfg.global_pool:
             in_g = (cfg.cam_dim if cfg.use_cam else 0) + (cfg.lidar_dim if cfg.use_lidar else 0)
             self.global_enc = LocalModalityEncoder(in_g, cfg.latent_dim, hidden=256,
@@ -291,6 +322,27 @@ def _pair_loss(pred: torch.Tensor, tgt: torch.Tensor, cos_w: float) -> torch.Ten
     return l1
 
 
+def _innov_weights(delta_norm: torch.Tensor, innov_weight: float) -> torch.Tensor:
+    """Self-supervised per-sector innovation weights normalized to exact mean 1.0 across tokens."""
+    rel = delta_norm.float() / delta_norm.float().mean(dim=-1, keepdim=True).clamp_min(1e-4)
+    w = 1.0 + float(innov_weight) * (rel - 1.0).clamp_min(0.0)
+    return (w / w.mean(dim=-1, keepdim=True).clamp_min(1e-4)).to(dtype=delta_norm.dtype)
+
+
+def _velocity_loss(pred_seq: torch.Tensor, tgt_seq: torch.Tensor,
+                   anchor_pred: torch.Tensor, anchor_tgt: torch.Tensor) -> torch.Tensor:
+    """Pure-latent step-to-step velocity difference (`Δz_t = z_t - z_{t-1}`) L1 + dense-masked cosine loss."""
+    p_prev = torch.cat((anchor_pred, pred_seq[..., :-1, :, :]), dim=-3)
+    t_prev = torch.cat((anchor_tgt, tgt_seq[..., :-1, :, :]), dim=-3)
+    dp = pred_seq - p_prev
+    dt = tgt_seq - t_prev
+    l1 = (dp - dt).abs().mean()
+    w_act = (dt.float().norm(dim=-1) > 0.05).float()
+    c_vel = 1.0 - F.cosine_similarity(dp.float(), dt.float(), dim=-1, eps=1e-6)
+    l_cos = ((c_vel * w_act).sum() / w_act.sum().clamp_min(1.0)).to(dtype=l1.dtype)
+    return l1 + 0.5 * l_cos
+
+
 def mm_episode_losses(world: MultiModalSpatialJEPA, x_cam: torch.Tensor, x_lid: torch.Tensor,
                       actions: torch.Tensor, rollout_steps: int) -> dict:
     """Pure latent-space multimodal JEPA losses (balanced across camera & 360° LiDAR, ZERO `(x, y)` labels!)."""
@@ -303,13 +355,23 @@ def mm_episode_losses(world: MultiModalSpatialJEPA, x_cam: torch.Tensor, x_lid: 
 
     z_ctx = world.encode(xc_ctx, xl_ctx, target=False)
     z_tgt = world.encode(xc_tgt, xl_tgt, target=True).detach()
+    z_tgt_ro = z_tgt[:, n - 1:n - 1 + rollout_steps]
 
     pred_tf = world.predict_latent(z_ctx, actions[:, :n])
     rolled = world.rollout_latent(z_ctx, actions, rollout_steps, detach_feedback=c.pushforward,
                                   detach_after=c.detach_after)
 
     l_tf_tok = _pair_loss(pred_tf, z_tgt[:, :n], c.cos_loss_weight)    # (B, n, N)
-    l_ro_tok = _pair_loss(rolled, z_tgt[:, n - 1:n - 1 + rollout_steps], c.cos_loss_weight)
+    l_ro_tok = _pair_loss(rolled, z_tgt_ro, c.cos_loss_weight)         # (B, S, N)
+
+    if c.innov_weight > 0.0:
+        # Self-supervised temporal innovation from frozen EMA targets (mean weight = 1.0 per frame)
+        z_prev_ro = z_tgt[:, n - 2:n - 2 + rollout_steps]
+        w_ro = _innov_weights((z_tgt_ro - z_prev_ro).norm(dim=-1), c.innov_weight)
+        l_ro_tok = l_ro_tok * w_ro
+        z_prev_tf = torch.cat((z_ctx[:, :1].detach(), z_tgt[:, :n - 1]), dim=1)
+        w_tf = _innov_weights((z_tgt[:, :n] - z_prev_tf).norm(dim=-1), c.innov_weight)
+        l_tf_tok = l_tf_tok * w_tf
 
     if (not c.global_pool) and c.use_cam and c.use_lidar:
         nc = c.n_cam
@@ -318,6 +380,11 @@ def mm_episode_losses(world: MultiModalSpatialJEPA, x_cam: torch.Tensor, x_lid: 
     else:
         loss_pred = l_tf_tok.mean()
         loss_roll = l_ro_tok.mean()
+
+    if c.vel_weight > 0.0:
+        loss_vel = _velocity_loss(rolled, z_tgt_ro, z_ctx[:, -1:].detach(), z_tgt[:, n - 2:n - 1])
+    else:
+        loss_vel = actions.new_zeros(())
 
     if world.sigreg is not None:
         if (not c.global_pool) and c.use_cam and c.use_lidar:
@@ -331,8 +398,8 @@ def mm_episode_losses(world: MultiModalSpatialJEPA, x_cam: torch.Tensor, x_lid: 
     else:
         loss_sig = actions.new_zeros(())
 
-    total = loss_pred + loss_roll + c.sigreg_weight * loss_sig
-    return dict(world=total, pred=loss_pred, rollout=loss_roll, sigreg=loss_sig)
+    total = loss_pred + loss_roll + c.vel_weight * loss_vel + c.sigreg_weight * loss_sig
+    return dict(world=total, pred=loss_pred, rollout=loss_roll, vel=loss_vel, sigreg=loss_sig)
 
 
 def mm_cf_branch_losses(world: MultiModalSpatialJEPA, x_lid_hist: torch.Tensor, x_lid_fut: torch.Tensor,
@@ -362,7 +429,22 @@ def mm_cf_branch_losses(world: MultiModalSpatialJEPA, x_lid_hist: torch.Tensor, 
     rolled = world.rollout_latent(z_rep, act_flat, steps, detach_feedback=c.pushforward,
                                   detach_after=c.detach_after).reshape(b, k_br, steps, c.tokens, c.z_dim)
 
-    loss_roll = _pair_loss(rolled, z_tgt, c.cos_loss_weight).mean()
+    l_ro_tok = _pair_loss(rolled, z_tgt, c.cos_loss_weight)
+    z_anc_t = None
+    if c.innov_weight > 0.0 or c.vel_weight > 0.0:
+        xc_a = xc_h[:, -1:] if xc_h is not None else None
+        xl_a = xl_h[:, -1:] if xl_h is not None else None
+        z_anc_t = world.encode(xc_a, xl_a, target=True).detach()[:, None].expand(b, k_br, 1, c.tokens, c.z_dim)
+    if c.innov_weight > 0.0:
+        z_prev = torch.cat((z_anc_t, z_tgt[:, :, :-1]), dim=2)
+        l_ro_tok = l_ro_tok * _innov_weights((z_tgt - z_prev).norm(dim=-1), c.innov_weight)
+    loss_roll = l_ro_tok.mean()
+
+    if c.vel_weight > 0.0:
+        z_anc_p = z_hist[:, -1:].detach()[:, None].expand(b, k_br, 1, c.tokens, c.z_dim)
+        loss_vel = _velocity_loss(rolled, z_tgt, z_anc_p, z_anc_t)
+    else:
+        loss_vel = actions.new_zeros(())
 
     # Pairwise pure-latent counterfactual branch difference loss across all K*(K-1)/2 pairs
     cf_l1_sum, cf_cos_sum, n_pairs = actions.new_zeros(()), actions.new_zeros(()), 0
@@ -370,12 +452,15 @@ def mm_cf_branch_losses(world: MultiModalSpatialJEPA, x_lid_hist: torch.Tensor, 
         for j in range(i + 1, k_br):
             dp = rolled[:, i] - rolled[:, j]
             dt = z_tgt[:, i] - z_tgt[:, j]
-            cf_l1_sum = cf_l1_sum + (dp - dt).abs().mean()
-            # Focus directional cosine on tokens that actually diverge between branches
-            active = dt.float().norm(dim=-1) > 0.05
-            if active.any():
-                c_ij = 1.0 - F.cosine_similarity(dp.float()[active], dt.float()[active], dim=-1)
-                cf_cos_sum = cf_cos_sum + c_ij.mean().to(dtype=cf_l1_sum.dtype)
+            l1_tok = (dp - dt).abs().mean(dim=-1)
+            dt_n = dt.float().norm(dim=-1)
+            if c.innov_weight > 0.0:
+                l1_tok = l1_tok * _innov_weights(dt_n, c.innov_weight)
+            cf_l1_sum = cf_l1_sum + l1_tok.mean()
+            # Focus directional cosine on tokens that actually diverge between branches (dense mask -> no nonzero/IndexBackward)
+            w_act = (dt_n > 0.05).float()
+            c_ij = 1.0 - F.cosine_similarity(dp.float(), dt.float(), dim=-1, eps=1e-6)
+            cf_cos_sum = cf_cos_sum + ((c_ij * w_act).sum() / w_act.sum().clamp_min(1.0)).to(dtype=cf_l1_sum.dtype)
             n_pairs += 1
     loss_cf = (cf_l1_sum + 0.5 * cf_cos_sum) / max(n_pairs, 1)
 
@@ -385,5 +470,5 @@ def mm_cf_branch_losses(world: MultiModalSpatialJEPA, x_lid_hist: torch.Tensor, 
     else:
         loss_sig = actions.new_zeros(())
 
-    total = loss_roll + cf_weight * loss_cf + c.sigreg_weight * loss_sig
-    return dict(world=total, rollout=loss_roll, cf=loss_cf, sigreg=loss_sig)
+    total = loss_roll + cf_weight * loss_cf + c.vel_weight * loss_vel + c.sigreg_weight * loss_sig
+    return dict(world=total, rollout=loss_roll, cf=loss_cf, vel=loss_vel, sigreg=loss_sig)

@@ -74,8 +74,22 @@ def run_genesis_mission(set_name, maze, episode_index, *, walkers, kind, horizon
         session.settle(warm_renderer=render_rgb)
         mission = RoundTripMission(episode['beacon_xy_world'], episode['home_se2_world'][:2],
                                    arrival_radius_m=arrival_radius_m, navigation_frames=frames)
-        planner = Planner(geometry, horizon_s=horizon_s, terminal=terminal, seed=seed, model=model,
-                          max_speed=max_speed, cells=cells)
+        from go2nav.planning.fields import Fields
+        if str(model).startswith(('elm_hjepa:', 'elm_hjepa_nomem:', 'elm_hjepa_zeroact:')):
+            from go2nav.planning.elm_hjepa import ELMHJEPAPlanner
+            planner = ELMHJEPAPlanner(horizon_s=horizon_s, seed=seed, model=model, max_speed=max_speed)
+            eval_fields = Fields(geometry)
+            eval_cells = {c: np.asarray(c, float)*geometry.pitch for c in geometry.neighbours}
+        elif str(model).startswith(('mapfree_hjepa:', 'mapfree_hjepa_zeroact:')):
+            from go2nav.planning.mapfree_hjepa import MapFreeHJEPAPlanner
+            planner = MapFreeHJEPAPlanner(horizon_s=horizon_s, seed=seed, model=model, max_speed=max_speed)
+            eval_fields = Fields(geometry)
+            eval_cells = {c: np.asarray(c, float)*geometry.pitch for c in geometry.neighbours}
+        else:
+            planner = Planner(geometry, horizon_s=horizon_s, terminal=terminal, seed=seed, model=model,
+                              max_speed=max_speed, cells=cells)
+            eval_fields = planner.fields
+            eval_cells = planner.cells
 
         requested = np.zeros(3, np.float32)
         queue, plans, spent, chosen = [], 0, 0., {}
@@ -147,8 +161,7 @@ def run_genesis_mission(set_name, maze, episode_index, *, walkers, kind, horizon
                     session.step(requested)
 
                 if frame % 10 == 0 and len(w_xy):
-                    fields = planner.fields
-                    walk = float(fields.value(fields.with_walkers(mission.target(), w_xy), xy[None])[0])
+                    walk = float(eval_fields.value(eval_fields.with_walkers(mission.target(), w_xy), xy[None])[0])
                     sealed_s = sealed_s+1. if not np.isfinite(walk) else 0.
                 frame += 1
         except PhysicalStop as exc:
@@ -158,8 +171,8 @@ def run_genesis_mission(set_name, maze, episode_index, *, walkers, kind, horizon
         reachable = None
         if exit_ == 'timeout' and session.obstacles is not None:
             w_xy = np.array([w.xy for w in session.obstacles.walkers], float)
-            field = planner.fields.with_walkers(session.base_xy, w_xy)
-            reachable = int(sum(np.isfinite(float(planner.fields.value(field, c[None])[0])) for c in planner.cells.values()))
+            field = eval_fields.with_walkers(session.base_xy, w_xy)
+            reachable = int(sum(np.isfinite(float(eval_fields.value(field, c[None])[0])) for c in eval_cells.values()))
 
     return dict(
         set=set_name, maze=int(maze), episode=int(episode_index), walkers=int(walkers), kind=kind,
