@@ -69,14 +69,18 @@ class ELMHJEPAModel(MapFreeHJEPAModel):
         self.nomem = bool(nomem)
         self.mem_z = []                                                # list of (36, 128) float16 GPU tensors
         self.mem_pose = []                                             # list of (3,) float32 [x, y, yaw]
+        self.mem_t = []                                                # list of float32 timestamps (s)
         self._last_kf_xy = None
         self._last_kf_yaw = None
         self._last_kf_t = -999.0
+        self._cur_t = 0.0
 
     @torch.no_grad()
     def observe(self, t, scan, xy, yaw, geometry=None):
         """Encode current raw LiDAR scan into frozen H-JEPA latent and update spatially deduplicated episodic memory."""
         super().observe(t, scan, xy, yaw, geometry=None)
+        self._cur_t = float(t)
+        self.frames_buf[-1]['t'] = float(t)
         xy_f = np.asarray(xy, dtype=np.float32)
         yaw_f = float(yaw)
         need_kf = (
@@ -97,12 +101,14 @@ class ELMHJEPAModel(MapFreeHJEPAModel):
                     idx = int(same[d_xy[same].argmin()])
                     self.mem_z[idx] = z1_now
                     self.mem_pose[idx] = pose_now
+                    self.mem_t[idx] = float(t)
                     self._last_kf_xy = xy_f.copy()
                     self._last_kf_yaw = yaw_f
                     self._last_kf_t = float(t)
                     return
             self.mem_z.append(z1_now)
             self.mem_pose.append(pose_now)
+            self.mem_t.append(float(t))
             self._last_kf_xy = xy_f.copy()
             self._last_kf_yaw = yaw_f
             self._last_kf_t = float(t)
@@ -126,37 +132,56 @@ class ELMHJEPAModel(MapFreeHJEPAModel):
         return np.sort(np.asarray(selected, dtype=int))
 
     @torch.no_grad()
-    def belief_value(self, cur_xy: np.ndarray, cur_yaw: float, target_xy: np.ndarray, query_xy: np.ndarray):
-        """Evaluate learned belief-state optimistic cost-to-go `V_theta(M_t, q, g)` for `query_xy (Q, 2)`."""
+    def belief_value(self, cur_xy: np.ndarray, cur_yaw: float, target_xy: np.ndarray, query_xy: np.ndarray,
+                     cf_xy: np.ndarray = None, cf_yaw: np.ndarray = None, cf_z2: torch.Tensor = None):
+        """Evaluate learned belief-state optimistic cost-to-go `V_theta(M_t, q, g)` for `query_xy (Q, 2)`.
+
+        When `self.elm_cfg.use_dynamic_heads` is enabled and `(cf_xy, cf_yaw, cf_z2)` are provided,
+        also returns `(dyn_excess_m, p_sealed)` from the counterfactual dynamic heads in a single memory encode pass.
+        """
         cur_xy = np.asarray(cur_xy, dtype=np.float32)
         cur_yaw = float(cur_yaw)
         target_xy = np.asarray(target_xy, dtype=np.float32)
         query_xy = np.asarray(query_xy, dtype=np.float32)
+        use_dyn = bool(self.elm_cfg.use_dynamic_heads)
+        use_age = bool(self.elm_cfg.use_time_age)
 
-        # Always append the live current frame as the newest memory token
-        live_z = self.frames_buf[-1]['z1'].half()
-        live_p = np.array([cur_xy[0], cur_xy[1], cur_yaw], dtype=np.float32)
+        # Recent frames: 4 x 0.4 s temporal tail in v3 dynamic mode, or single live frame in v1/v2
+        if use_age:
+            rec_frames = [self._hist_frame(b) for b in (3, 2, 1, 0)]
+            tail_z = [fr['z1'].half() for fr in rec_frames]
+            tail_p = np.stack([fr['pose'] for fr in rec_frames], axis=0)
+            tail_age = np.array([1.2, 0.8, 0.4, 0.0], dtype=np.float32)
+        else:
+            tail_z = [self.frames_buf[-1]['z1'].half()]
+            tail_p = np.array([[cur_xy[0], cur_xy[1], cur_yaw]], dtype=np.float32)
+            tail_age = np.zeros((1,), dtype=np.float32)
+        n_tail = len(tail_z)
 
         if self.nomem or not self.mem_z:
-            z_list = [live_z]
-            p_arr = live_p[None]
+            z_list = tail_z
+            p_arr = tail_p
+            age_arr = tail_age
         else:
             max_m = int(self.elm_cfg.max_mem)
-            # Keep episodic buffer bounded via spatially diverse farthest-point selection + live current frame
+            cap_sp = max(max_m - n_tail, 0)
             n_hist = len(self.mem_z)
-            if n_hist < max_m:
-                z_list = self.mem_z + [live_z]
-                p_arr = np.concatenate((np.asarray(self.mem_pose, dtype=np.float32), live_p[None]), axis=0)
+            if n_hist <= cap_sp:
+                z_list = self.mem_z + tail_z
+                p_arr = np.concatenate((np.asarray(self.mem_pose, dtype=np.float32), tail_p), axis=0)
+                sp_age = np.maximum(self._cur_t - np.asarray(self.mem_t, dtype=np.float32), 0.0)
+                age_arr = np.concatenate((sp_age, tail_age), axis=0)
             else:
                 poses_all = np.asarray(self.mem_pose, dtype=np.float32)
-                pick = self._select_spatial_indices(poses_all, max_m - 1)
-                z_list = [self.mem_z[i] for i in pick] + [live_z]
-                p_arr = np.concatenate((poses_all[pick], live_p[None]), axis=0)
+                pick = self._select_spatial_indices(poses_all, cap_sp)
+                z_list = [self.mem_z[i] for i in pick] + tail_z
+                p_arr = np.concatenate((poses_all[pick], tail_p), axis=0)
+                sp_age = np.maximum(self._cur_t - np.asarray([self.mem_t[i] for i in pick], dtype=np.float32), 0.0)
+                age_arr = np.concatenate((sp_age, tail_age), axis=0)
 
         k_len = len(z_list)
         mem_z = torch.stack(z_list, dim=0).unsqueeze(0).float()        # (1, K, 36, 128) on device
 
-        # Express all memory poses, goal, and queries in the current robot ego frame (origin=cur_xy, heading=cur_yaw)
         c, s = math.cos(-cur_yaw), math.sin(-cur_yaw)
         dx, dy = p_arr[:, 0] - cur_xy[0], p_arr[:, 1] - cur_xy[1]
         m_xy = np.stack((c * dx - s * dy, s * dx + c * dy), axis=-1).astype(np.float32)
@@ -173,11 +198,14 @@ class ELMHJEPAModel(MapFreeHJEPAModel):
         mem_yaw_t = torch.from_numpy(m_yaw[None]).to(self.device)
         mem_mask_t = torch.ones((1, k_len), dtype=torch.bool, device=self.device)
         mem_rec_t = torch.from_numpy(m_rec[None]).to(self.device)
+        mem_age_t = torch.from_numpy(age_arr[None]).to(self.device) if use_age else None
         goal_xy_t = torch.from_numpy(g_xy).to(self.device)
 
         q_chunk = 2048
         with torch.autocast(self.device.type, dtype=torch.bfloat16, enabled=self.device.type == 'cuda'):
-            mem_state = self.elm.encode_memory(mem_z, mem_xy_t, mem_yaw_t, mem_mask_t, goal_xy_t, mem_recency=mem_rec_t)
+            mem_state = self.elm.encode_memory(
+                mem_z, mem_xy_t, mem_yaw_t, mem_mask_t, goal_xy_t, mem_recency=mem_rec_t, mem_age_s=mem_age_t,
+            )
             if len(q_xy) <= q_chunk:
                 out = self.elm.decode_queries(mem_state, torch.from_numpy(q_xy[None]).to(self.device), goal_xy_t)
                 val_m = out['value_m'][0].float().cpu().numpy()
@@ -191,6 +219,23 @@ class ELMHJEPAModel(MapFreeHJEPAModel):
                     pw_parts.append(torch.sigmoid(out['wall_logit'][0].float()).cpu().numpy())
                 val_m = np.concatenate(v_parts, axis=0)
                 p_wall = np.concatenate(pw_parts, axis=0)
+
+            if use_dyn and cf_xy is not None and cf_z2 is not None:
+                cf_xy_a = np.asarray(cf_xy, dtype=np.float32)
+                cf_yaw_a = np.asarray(cf_yaw, dtype=np.float32)
+                cdx, cdy = cf_xy_a[:, 0] - cur_xy[0], cf_xy_a[:, 1] - cur_xy[1]
+                c_xy = np.stack((c * cdx - s * cdy, s * cdx + c * cdy), axis=-1).astype(np.float32)
+                c_yaw = (((cf_yaw_a - cur_yaw + math.pi) % (2.0 * math.pi)) - math.pi).astype(np.float32)
+                out_cf = self.elm.decode_queries(
+                    mem_state,
+                    torch.from_numpy(c_xy[None]).to(self.device),
+                    goal_xy_t,
+                    query_yaw=torch.from_numpy(c_yaw[None]).to(self.device),
+                    query_z2=cf_z2.unsqueeze(0).to(self.device).float(),
+                )
+                dyn_excess = out_cf['dyn_excess_m'][0].float().cpu().numpy()
+                p_sealed = torch.sigmoid(out_cf['sealed_logit'][0].float()).cpu().numpy()
+                return val_m, p_wall, dyn_excess, p_sealed
         return val_m, p_wall
 
 
@@ -216,6 +261,7 @@ class ELMHJEPAPlanner:
         self.wall_steps = int(os.environ.get('GO2NAV_ELM_WALL_STEPS', '16'))
         self.wall_thresh = float(os.environ.get('GO2NAV_ELM_WALL_THRESH', '0.25'))
         self.wall_price = float(os.environ.get('GO2NAV_ELM_WALL_PRICE', '400.0'))
+        self.sealed_price = float(os.environ.get('GO2NAV_SEALED_PRICE', '120.0'))
         self.previous = None
         self.target = None
 
@@ -317,6 +363,17 @@ class ELMHJEPAPlanner:
                 specs.append((b, 0, frames, tf_turn, dy, False, s_fast))
                 names.append(f'lturn_{deg:+d}_{side}')
 
+        # 4b. Full-horizon (6.4 s) backing + backing-into-side-bay kinodynamic primitives
+        tf_back = min(int(round(2.4 / FRAME_S)), frames)
+        for deg in (180, 150, -150):
+            b = wrap(yaw0 + math.radians(deg))
+            specs.append((b, 0, frames, frames, 0.0, True, s_fast))
+            names.append(f'backfull_{deg:+d}')
+        b180 = wrap(yaw0 + math.pi)
+        for dy, side in ((math.pi / 2.0, 'L'), (-math.pi / 2.0, 'R')):
+            specs.append((b180, 0, frames, tf_back, dy, True, s_fast))
+            names.append(f'backlturn_{side}')
+
         # 5. Slow precision creep straight & ±90° (tight doorways)
         for deg in (0, 90, -90):
             b = wrap(yaw0 + math.radians(deg))
@@ -355,12 +412,21 @@ class ELMHJEPAPlanner:
         xy, yaw = integrate(snapshot, requested)
         pb, ps, gp, hard_ref = self.model.total_risk(xy, yaw, start_xy=snapshot['xy'], start_yaw=float(snapshot['yaw']))
 
-        # Query ELM-V along `wall_steps` waypoints (every ~0.4 s, <=0.18 m spacing) in one batched decode pass
+        # Query ELM-V along `wall_steps` waypoints (every ~0.4 s, <=0.18 m spacing) + optional v3 CF dynamic heads
         n_ws = max(1, min(self.wall_steps, frames))
         step_idx = np.linspace(max(frames // n_ws - 1, 0), frames - 1, n_ws).round().astype(int)
         step_idx[-1] = frames - 1
         pts_all = xy[:, step_idx].reshape(-1, 2)
-        v_all, pw_all = self.model.belief_value(snapshot['xy'], float(snapshot['yaw']), target, pts_all)
+        use_dyn = bool(getattr(getattr(self.model, 'elm_cfg', None), 'use_dynamic_heads', False)
+                       and getattr(self.model, 'last_ro2_end', None) is not None)
+        if use_dyn:
+            v_all, pw_all, dyn_excess, p_sealed = self.model.belief_value(
+                snapshot['xy'], float(snapshot['yaw']), target, pts_all,
+                cf_xy=xy[:, -1], cf_yaw=yaw[:, -1], cf_z2=self.model.last_ro2_end,
+            )
+        else:
+            v_all, pw_all = self.model.belief_value(snapshot['xy'], float(snapshot['yaw']), target, pts_all)
+            dyn_excess = p_sealed = None
         v_end = v_all.reshape(count, n_ws)[:, -1]
         pw_grid = np.clip(pw_all.reshape(count, n_ws), 0.0, 1.0)
         p_wall = pw_grid[:, -1]
@@ -394,18 +460,24 @@ class ELMHJEPAPlanner:
         d_end = np.linalg.norm(xy[:, -1] - target[None], axis=-1)
         near_tgt = (d_end < 0.60) & (v_end < 1.20)
         terminal_m = np.where(near_tgt, d_end, v_end)
+        clean = survive[:, -1]
         terminal = terminal_m / V_REF
+        sealed_flag = np.zeros(count, bool)
+        if use_dyn and p_sealed is not None:
+            psl = np.clip(np.asarray(p_sealed, float), 0.0, 1.0)
+            ex = np.clip(np.asarray(dyn_excess, float), 0.0, 8.0)
+            terminal = terminal + clean * (ex / V_REF + self.sealed_price * psl)
+            sealed_flag = (psl > 0.5) & (clean >= 0.5)
 
         # Exact danger-zone recovery tie-breaker ONLY below FLOOR_M + 4 cm (0.12 m)
         min_gp = gp.min(axis=1)
         escape_bonus = -20.0 * np.minimum(min_gp, FLOOR_M + 0.04)
 
-        clean = survive[:, -1]
         breached = clean < 0.5
         total = time_c + soft_c + terminal + discard + escape_bonus
         return total, dict(
             time=time_c, clearance=soft_c, progress=terminal,
-            sealed=np.zeros(count, bool), breached=breached,
+            sealed=sealed_flag, breached=breached,
             minimum_clearance=min_gp, clean=clean, terminal=terminal,
             p_wall=p_wall, p_wall_max=pw_grid.max(axis=1),
         )

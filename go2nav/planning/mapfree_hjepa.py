@@ -360,6 +360,7 @@ class MapFreeHJEPAModel:
         self.last_sec_med = np.full(self.n_sectors, LIDAR_MAX_M, dtype=np.float32)
         self.last_sec_min = np.full(self.n_sectors, LIDAR_MAX_M, dtype=np.float32)
         self.last_gap_now = float(GAP_CAP_M)
+        self.last_ro2_end = None
 
     @torch.no_grad()
     def observe(self, t, scan, xy, yaw, geometry=None):
@@ -426,7 +427,7 @@ class MapFreeHJEPAModel:
         ps0_f = float(torch.sigmoid(ls0).item())
 
         pb1_l, ps1_l, g1_l = [], [], []
-        pb2_l, ps2_l, g2_l = [], [], []
+        pb2_l, ps2_l, g2_l, ro2_end_l = [], [], [], []
         for j in range(0, count, self.chunk):
             bs = min(self.chunk, count - j)
             ab = act_t[j:j + bs]
@@ -434,6 +435,7 @@ class MapFreeHJEPAModel:
                 ro1 = self.model.l1.rollout_latent(z1_hist.expand(bs, -1, -1, -1), ab[:, 13:24], 8).float()
                 m2 = self.model.l2.encode_macro(ab[:, 12:32])
                 ro2 = self.model.l2.rollout(z2_hist.expand(bs, -1, -1, -1), m2, 4).float()
+            ro2_end_l.append(ro2[:, -1].half())
             gk1, lb1, ls1 = self.l1_total(ro1)
             g1_l.append(gk1.cpu().numpy())
             pb1_l.append(torch.sigmoid(lb1).cpu().numpy())
@@ -444,6 +446,7 @@ class MapFreeHJEPAModel:
             pb2_l.append(torch.sigmoid(lb2).cpu().numpy())
             ps2_l.append(torch.sigmoid(ls2).cpu().numpy())
 
+        self.last_ro2_end = torch.cat(ro2_end_l, dim=0)
         pb1, ps1, g1 = np.concatenate(pb1_l), np.concatenate(ps1_l), np.concatenate(g1_l)
         pb2, ps2, g2 = np.concatenate(pb2_l), np.concatenate(ps2_l), np.concatenate(g2_l)
 

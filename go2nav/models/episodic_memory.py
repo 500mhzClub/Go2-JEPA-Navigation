@@ -44,6 +44,8 @@ class EpisodicMemoryConfig:
     ray_dim: int = 32
     edge_head_dim: int = 12
     ring_mount_m: float = 0.30
+    use_time_age: bool = False
+    use_dynamic_heads: bool = False
 
 
 def rotate_ring_tokens(z: torch.Tensor, delta_yaw: torch.Tensor) -> torch.Tensor:
@@ -305,9 +307,10 @@ class EpisodicLatentMemoryValue(nn.Module):
         d = self.cfg.d_model
 
         self.ring_comp = RingLatentCompressor(self.cfg.z_dim, d_model=d, n_bins=12)
-        # Memory token spatial-temporal positional encoding: (rel_x, rel_y, dist_to_cur, dx_goal, dy_goal, dist_goal, recency)
+        # Memory token spatial-temporal positional encoding: (rel_x, rel_y, dist_to_cur, dx_goal, dy_goal, dist_goal, recency[, log_age])
+        mem_pos_in = 8 if self.cfg.use_time_age else 7
         self.mem_pos_mlp = nn.Sequential(
-            nn.Linear(7, d),
+            nn.Linear(mem_pos_in, d),
             nn.GELU(),
             nn.Linear(d, d),
         )
@@ -353,6 +356,18 @@ class EpisodicLatentMemoryValue(nn.Module):
         self.wall_head = nn.Sequential(nn.Linear(d, d // 2), nn.GELU(), nn.Linear(d // 2, 1))
         self.free_head = nn.Sequential(nn.Linear(d, d // 2), nn.GELU(), nn.Linear(d // 2, 1))
 
+        # Optional v3 counterfactual dynamic-blockage heads conditioned on predicted future H-JEPA latent `query_z2`
+        if self.cfg.use_dynamic_heads:
+            self.fut_ring_comp = RingLatentCompressor(self.cfg.z_dim, d_model=d, n_bins=12)
+            self.query_yaw_mlp = nn.Sequential(nn.Linear(2, d), nn.GELU(), nn.Linear(d, d))
+            self.dyn_excess_head = nn.Sequential(nn.Linear(d, d // 2), nn.GELU(), nn.Linear(d // 2, 1))
+            self.sealed_head = nn.Sequential(nn.Linear(d, d // 2), nn.GELU(), nn.Linear(d // 2, 1))
+        else:
+            self.fut_ring_comp = None
+            self.query_yaw_mlp = None
+            self.dyn_excess_head = None
+            self.sealed_head = None
+
     def _split_ray_edge(self, raw: torch.Tensor, pad_goal_col: bool = True):
         """Split `(B, Q, N, H + H*E_d)` into `bias (B, Q, K, H)` and `msg (B, Q, K, H, E_d)` (zero-padding Goal col)."""
         bsz, q_len, n_mem, _ = raw.shape
@@ -372,6 +387,7 @@ class EpisodicLatentMemoryValue(nn.Module):
         mem_mask: torch.Tensor,
         goal_xy: torch.Tensor,
         mem_recency: Optional[torch.Tensor] = None,
+        mem_age_s: Optional[torch.Tensor] = None,
     ):
         """Encode episodic latent memory + goal into contextualized memory tokens `(B, N+1, D)`.
 
@@ -385,7 +401,7 @@ class EpisodicLatentMemoryValue(nn.Module):
         z_aligned = rotate_ring_tokens(mem_z, mem_yaw)                 # (B, N, 36, z_dim)
         m_lat = self.ring_comp(z_aligned)                              # (B, N, D)
 
-        # 2. Spatial + goal-relative + recency positional features for each memory keyframe
+        # 2. Spatial + goal-relative + recency (+ optional continuous age) positional features for each memory keyframe
         d_cur = torch.linalg.norm(mem_xy, dim=-1, keepdim=True)
         g_off = mem_xy - goal_xy.unsqueeze(1)
         d_goal = torch.linalg.norm(g_off, dim=-1, keepdim=True)
@@ -393,7 +409,14 @@ class EpisodicLatentMemoryValue(nn.Module):
             mem_recency = torch.linspace(0.0, 1.0, n_mem, device=mem_xy.device, dtype=mem_xy.dtype)[None, :, None].expand(bsz, -1, 1)
         else:
             mem_recency = mem_recency.unsqueeze(-1).to(mem_xy.dtype)
-        m_feat = torch.cat((mem_xy / scale, d_cur / scale, g_off / scale, d_goal / scale, mem_recency), dim=-1)
+        if self.cfg.use_time_age:
+            if mem_age_s is None:
+                age_f = torch.zeros_like(mem_recency)
+            else:
+                age_f = torch.log1p(torch.clamp(mem_age_s.unsqueeze(-1).to(mem_xy.dtype), min=0.0)) / 4.0
+            m_feat = torch.cat((mem_xy / scale, d_cur / scale, g_off / scale, d_goal / scale, mem_recency, age_f), dim=-1)
+        else:
+            m_feat = torch.cat((mem_xy / scale, d_cur / scale, g_off / scale, d_goal / scale, mem_recency), dim=-1)
         m_tok = m_lat + self.mem_pos_mlp(m_feat) + self.type_mem
 
         # 3. Goal token at `goal_xy`
@@ -426,8 +449,15 @@ class EpisodicLatentMemoryValue(nn.Module):
         mem_state,
         query_xy: torch.Tensor,
         goal_xy: torch.Tensor,
+        query_yaw: Optional[torch.Tensor] = None,
+        query_z2: Optional[torch.Tensor] = None,
     ) -> dict:
-        """Query contextualized episodic memory at candidate positions `query_xy (B, Q, 2)`."""
+        """Query contextualized episodic memory at candidate positions `query_xy (B, Q, 2)`.
+
+        When `self.cfg.use_dynamic_heads` is enabled and counterfactual future H-JEPA latents
+        `query_z2 (B, Q, 36, z_dim)` + `query_yaw (B, Q)` are provided, also predicts
+        counterfactual dynamic detour excess (`dyn_excess_m`) and corridor sealing (`sealed_logit`).
+        """
         mem_ctx = mem_state['tokens']
         mem_pos_all = mem_state['pos_all']
         mem_mask_all = mem_state['mask_all']
@@ -437,6 +467,14 @@ class EpisodicLatentMemoryValue(nn.Module):
         d_goal = torch.linalg.norm(q_to_g, dim=-1, keepdim=True)
         q_feat = torch.cat((query_xy / scale, d_cur / scale, q_to_g / scale, d_goal / scale), dim=-1)
         q_tok = self.query_mlp(q_feat)                                 # (B, Q, D)
+
+        has_cf = bool(self.cfg.use_dynamic_heads and query_z2 is not None)
+        if has_cf:
+            q_y = torch.zeros(query_xy.shape[:2], device=query_xy.device, dtype=query_xy.dtype) if query_yaw is None else query_yaw.to(query_xy.dtype)
+            z2_aligned = rotate_ring_tokens(query_z2, q_y)             # (B, Q, 36, z_dim) -> ego compass frame
+            q_tok = q_tok + self.fut_ring_comp(z2_aligned) + self.query_yaw_mlp(
+                torch.stack((torch.cos(q_y), torch.sin(q_y)), dim=-1)
+            )
 
         geom_qm = _pairwise_geom_features(query_xy, mem_pos_all, scale)
         ray_bias_qm, ray_msg_qm = None, None
@@ -454,7 +492,11 @@ class EpisodicLatentMemoryValue(nn.Module):
         value_m = euclid + detour
         wall_logit = self.wall_head(q_tok).squeeze(-1)
         free_logit = self.free_head(q_tok).squeeze(-1)
-        return dict(value_m=value_m, detour_m=detour, wall_logit=wall_logit, free_logit=free_logit)
+        out = dict(value_m=value_m, detour_m=detour, wall_logit=wall_logit, free_logit=free_logit)
+        if has_cf:
+            out['dyn_excess_m'] = F.softplus(self.dyn_excess_head(q_tok).squeeze(-1))
+            out['sealed_logit'] = self.sealed_head(q_tok).squeeze(-1)
+        return out
 
     def forward(
         self,
@@ -465,9 +507,12 @@ class EpisodicLatentMemoryValue(nn.Module):
         goal_xy: torch.Tensor,
         query_xy: torch.Tensor,
         mem_recency: Optional[torch.Tensor] = None,
+        mem_age_s: Optional[torch.Tensor] = None,
+        query_yaw: Optional[torch.Tensor] = None,
+        query_z2: Optional[torch.Tensor] = None,
     ) -> dict:
-        mem_state = self.encode_memory(mem_z, mem_xy, mem_yaw, mem_mask, goal_xy, mem_recency)
-        return self.decode_queries(mem_state, query_xy, goal_xy)
+        mem_state = self.encode_memory(mem_z, mem_xy, mem_yaw, mem_mask, goal_xy, mem_recency, mem_age_s=mem_age_s)
+        return self.decode_queries(mem_state, query_xy, goal_xy, query_yaw=query_yaw, query_z2=query_z2)
 
     def config_dict(self) -> dict:
         return asdict(self.cfg)

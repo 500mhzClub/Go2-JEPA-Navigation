@@ -170,3 +170,53 @@ def test_elm_hjepa_planner_rejects_wall_tunneling_and_preserves_spatial_memory()
     assert len(pick) == 12
     assert np.all(np.diff(pick) > 0)                                   # strictly chronological
     assert set(range(10)).issubset(set(pick.tolist()))                 # retains all early spatial points
+
+
+def test_elm_v3_dynamic_heads_mask_isolation_and_grad():
+    torch.manual_seed(7)
+    cfg = EpisodicMemoryConfig(
+        d_model=96, n_heads=4, n_enc_layers=2, n_dec_layers=1,
+        use_ray_index=True, use_time_age=True, use_dynamic_heads=True,
+    )
+    model = EpisodicLatentMemoryValue(cfg).eval()
+    bsz, n_mem, n_q, n_cf = 2, 8, 12, 6
+    mem_z = torch.randn(bsz, n_mem, 36, 128)
+    mem_xy = torch.randn(bsz, n_mem, 2) * 2.0
+    mem_yaw = torch.randn(bsz, n_mem)
+    mem_age = torch.linspace(20.0, 0.0, n_mem)[None].expand(bsz, -1)
+    mem_mask = torch.ones(bsz, n_mem, dtype=torch.bool)
+    mem_mask[:, 5:] = False
+    goal_xy = torch.randn(bsz, 2) * 3.0
+    query_xy = torch.randn(bsz, n_q, 2) * 2.5
+    cf_xy = torch.randn(bsz, n_cf, 2) * 2.0
+    cf_yaw = torch.randn(bsz, n_cf)
+    cf_z2 = torch.randn(bsz, n_cf, 36, 128)
+
+    ms1 = model.encode_memory(mem_z, mem_xy, mem_yaw, mem_mask, goal_xy, mem_age_s=mem_age)
+    out_st = model.decode_queries(ms1, query_xy, goal_xy)
+    out_cf = model.decode_queries(ms1, cf_xy, goal_xy, query_yaw=cf_yaw, query_z2=cf_z2)
+    assert 'dyn_excess_m' not in out_st
+    assert out_cf['dyn_excess_m'].shape == (bsz, n_cf)
+    assert (out_cf['dyn_excess_m'] >= 0.0).all()
+    assert out_cf['sealed_logit'].shape == (bsz, n_cf)
+
+    # Zero leakage from padded memory slots into both static and dynamic heads
+    mem_z2, mem_xy2 = mem_z.clone(), mem_xy.clone()
+    mem_z2[:, 5:] = 77.0
+    mem_xy2[:, 5:] = -77.0
+    ms2 = model.encode_memory(mem_z2, mem_xy2, mem_yaw, mem_mask, goal_xy, mem_age_s=mem_age)
+    out_cf2 = model.decode_queries(ms2, cf_xy, goal_xy, query_yaw=cf_yaw, query_z2=cf_z2)
+    assert torch.allclose(out_cf['dyn_excess_m'], out_cf2['dyn_excess_m'], atol=1e-5)
+    assert torch.allclose(out_cf['sealed_logit'], out_cf2['sealed_logit'], atol=1e-5)
+
+    # Full gradient flow across every parameter (both static and dynamic heads)
+    model.train()
+    ms_tr = model.encode_memory(mem_z, mem_xy, mem_yaw, mem_mask, goal_xy, mem_age_s=mem_age)
+    o_st = model.decode_queries(ms_tr, query_xy, goal_xy)
+    o_cf = model.decode_queries(ms_tr, cf_xy, goal_xy, query_yaw=cf_yaw, query_z2=cf_z2)
+    loss = (o_st['value_m'].mean() + o_st['wall_logit'].mean() + o_st['free_logit'].mean()
+            + o_cf['dyn_excess_m'].mean() + o_cf['sealed_logit'].mean())
+    loss.backward()
+    grads = [p.grad.abs().sum().item() for p in model.parameters() if p.grad is not None]
+    assert len(grads) == sum(1 for _ in model.parameters())
+    assert min(grads) > 0.0
