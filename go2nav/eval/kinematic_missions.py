@@ -50,7 +50,12 @@ def run_mission(set_name, maze, episode_index, *, walkers, kind, horizon_s, term
     world = World(spec, episode['home_se2_world'], placement_for(set_name, maze, episode_index, spec, episode, walkers, kind))
     mission = RoundTripMission(episode['beacon_xy_world'], episode['home_se2_world'][:2],
                                arrival_radius_m=ARRIVAL_RADIUS_M, navigation_frames=frames)
-    if str(model).startswith(('elm_hjepa:', 'elm_hjepa_nomem:', 'elm_hjepa_zeroact:')):
+    if str(model).startswith('pajepa_elm:'):
+        from go2nav.planning.pajepa_planner import PoseAlignedJEPAPlanner
+        planner = PoseAlignedJEPAPlanner(horizon_s=horizon_s, seed=seed, model=model, max_speed=max_speed)
+        eval_fields = Fields(world.geometry)
+        eval_cells = {c: np.asarray(c, float)*world.geometry.pitch for c in world.geometry.neighbours}
+    elif str(model).startswith(('elm_hjepa:', 'elm_hjepa_nomem:', 'elm_hjepa_zeroact:')):
         from go2nav.planning.elm_hjepa import ELMHJEPAPlanner
         planner = ELMHJEPAPlanner(horizon_s=horizon_s, seed=seed, model=model, max_speed=max_speed)
         eval_fields = Fields(world.geometry)

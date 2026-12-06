@@ -75,7 +75,12 @@ def run_genesis_mission(set_name, maze, episode_index, *, walkers, kind, horizon
         mission = RoundTripMission(episode['beacon_xy_world'], episode['home_se2_world'][:2],
                                    arrival_radius_m=arrival_radius_m, navigation_frames=frames)
         from go2nav.planning.fields import Fields
-        if str(model).startswith(('elm_hjepa:', 'elm_hjepa_nomem:', 'elm_hjepa_zeroact:')):
+        if str(model).startswith('pajepa_elm:'):
+            from go2nav.planning.pajepa_planner import PoseAlignedJEPAPlanner
+            planner = PoseAlignedJEPAPlanner(horizon_s=horizon_s, seed=seed, model=model, max_speed=max_speed)
+            eval_fields = Fields(geometry)
+            eval_cells = {c: np.asarray(c, float)*geometry.pitch for c in geometry.neighbours}
+        elif str(model).startswith(('elm_hjepa:', 'elm_hjepa_nomem:', 'elm_hjepa_zeroact:')):
             from go2nav.planning.elm_hjepa import ELMHJEPAPlanner
             planner = ELMHJEPAPlanner(horizon_s=horizon_s, seed=seed, model=model, max_speed=max_speed)
             eval_fields = Fields(geometry)
