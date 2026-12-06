@@ -220,3 +220,37 @@ def test_elm_v3_dynamic_heads_mask_isolation_and_grad():
     grads = [p.grad.abs().sum().item() for p in model.parameters() if p.grad is not None]
     assert len(grads) == sum(1 for _ in model.parameters())
     assert min(grads) > 0.0
+
+
+def test_neural_belief_field_proposals_curve_around_walls_without_map():
+    import numpy as np
+    from go2nav.planning.elm_hjepa import ELMHJEPAPlanner
+    from go2nav.planning.sampling import integrate
+
+    class _CorridorBeliefStub:
+        frames_buf = [{}]
+
+        def total_risk(self, xy, yaw, start_xy=None, start_yaw=None):
+            z = np.zeros(xy.shape[:2], dtype=np.float64)
+            return z, z, np.full_like(z, 1.5), np.zeros(xy.shape[:2], dtype=bool)
+
+        def belief_value(self, cur_xy, cur_yaw, target_xy, query_xy):
+            # L-shaped corridor: free for (x in [-0.5, 1.5], y in [-0.4, 0.4]) OR (x in [0.7, 1.5], y in [-0.4, 2.0])
+            in_h = (query_xy[:, 0] >= -0.5) & (query_xy[:, 0] <= 1.5) & (np.abs(query_xy[:, 1]) <= 0.4)
+            in_v = (query_xy[:, 0] >= 0.7) & (query_xy[:, 0] <= 1.5) & (query_xy[:, 1] >= -0.4) & (query_xy[:, 1] <= 2.0)
+            pw = np.where(in_h | in_v, 0.02, 0.98).astype(np.float32)
+            # Monotone geodesic value along the L-corridor toward (1.1, 1.8)
+            v = np.where(query_xy[:, 1] > 0.4, np.abs(query_xy[:, 1] - 1.8), (1.1 - query_xy[:, 0]) + 1.8)
+            return np.clip(v, 0.0, 20.0).astype(np.float32), pw
+
+    planner = ELMHJEPAPlanner(horizon_s=6.4, seed=0, model=_CorridorBeliefStub())
+    snap = dict(xy=np.array([0.0, 0.0]), yaw=0.0, executed=np.zeros(3))
+    req, names = planner.proposals(snap, np.array([1.1, 1.8]))
+    assert any(n.startswith('nbf_goal') for n in names)
+    assert any(n.startswith('nbf_bay') for n in names)
+    xy, _ = integrate(snap, req)
+    k_goal = names.index('nbf_goal@0.4')
+    # Neural belief-field goal rollout turns the 90-deg corner into y > 0.7 without cutting through the wall!
+    assert float(xy[k_goal, -1, 1]) > 0.7
+    _, pw_path = _CorridorBeliefStub().belief_value(snap['xy'], 0.0, np.array([1.1, 1.8]), xy[k_goal])
+    assert float(pw_path.max()) < 0.50
